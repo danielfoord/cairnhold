@@ -48,7 +48,8 @@ impl Sim {
         gate.iter().all(|cell| {
             [1, -1].into_iter().all(|way| {
                 let beside = Cell::new(cell.x + ahead.0 * way, cell.y + ahead.1 * way);
-                gate.contains(&beside) || self.map.passable(beside)
+                let is_free = self.map.passable(beside) && !self.map.is_built_on(beside);
+                gate.contains(&beside) || is_free
             })
         })
     }
@@ -56,6 +57,7 @@ impl Sim {
     pub(crate) fn replace_walls(&mut self, player: PlayerId, stats: &BuildingStats, site: Site) {
         let cells = self.replaced(player, stats, site);
         if !cells.is_empty() {
+            self.map.clear(&cells);
             self.buildings
                 .retain(|b| !(b.stats.wall && cells.contains(&b.site.corner)));
         }

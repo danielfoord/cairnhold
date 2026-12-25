@@ -190,9 +190,12 @@ impl Sim {
             let way = map.for_player(owner);
             let in_sight = |enemy: &Seen| sees(players, map, owner, enemy.at);
             // Not those behind a wall, unless it can shoot them from here.
-            let (from, shooting) = (battalion.position, battalion.shooting_distance());
+            let (from, shooting) = (battalion.position, battalion.shoots_from(map));
+            // Nor does it come down from a wall, unless it is told to pursue.
+            let stays = map.is_on_wall(from) && battalion.stance != Stance::Pursue;
             let in_reach = |enemy: &Seen| {
-                (enemy.at - from).length() <= shooting || way.connects(from, enemy.at)
+                (enemy.at - from).length() <= shooting
+                    || way.connects(from, enemy.at) && (!stays || map.is_on_wall(enemy.at))
             };
             let had_target = battalion.target.is_some();
             let mut target = battalion
@@ -282,7 +285,8 @@ impl Sim {
                 soldier.struck = true;
                 // Not quite regular, so a line doesn't strike as one.
                 soldier.ready_in = wait + self.rng.below(5);
-                blows.push((foe.place, stats.attack, side(*facing, away), battalion.id));
+                let attack = stats.attack.times(self.map.damage_from(soldier.position));
+                blows.push((foe.place, attack, side(*facing, away), battalion.id));
             }
         }
         for (place, attack, side, by) in blows {

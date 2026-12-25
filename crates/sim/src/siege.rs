@@ -141,7 +141,7 @@ impl Sim {
                 continue;
             };
             let way = wall - from;
-            let near = battalion.shooting_distance().max(AT_THE_WALL);
+            let near = battalion.shoots_from(&self.map).max(AT_THE_WALL);
             battalion.march = None;
             if way.length() <= near {
                 battalion.hold(way);
@@ -195,12 +195,10 @@ impl Sim {
         if fallen.is_empty() {
             return;
         }
-        for building in &self.buildings {
-            if fallen.contains(&building.id) {
-                let cells: Vec<_> = building.site.cells(building.stats.size).collect();
-                self.map.clear(&cells);
-            }
-        }
+        let gone = self.buildings.iter().filter(|b| fallen.contains(&b.id));
+        let gone: Vec<_> = gone.flat_map(|b| b.site.cells(b.stats.size)).collect();
+        self.fall(&gone);
+        self.map.clear(&gone);
         self.buildings.retain(|b| !fallen.contains(&b.id));
         self.havens
             .retain(|haven| haven.building.is_none_or(|id| !fallen.contains(&id)));

@@ -24,6 +24,7 @@ mod shoot;
 mod siege;
 mod sight;
 mod steering;
+mod tops;
 mod training;
 mod upgrades;
 mod veterans;
@@ -40,7 +41,7 @@ pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
 pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
-pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WATER_LEVEL};
+pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
@@ -183,6 +184,7 @@ impl Sim {
         }
         self.raise();
         self.mind_gates();
+        self.open_tops();
         self.earn();
         self.train_all();
         self.improve();
@@ -231,10 +233,13 @@ impl Sim {
             return;
         };
         let battalion = &mut self.battalions[index];
+        let stands = battalion.soldiers.get(slot).map(|s| s.position);
+        let cover = stands.map_or(Fx::ONE, |at| self.map.taken_at(at));
         let dealt = self.damage.dealt(attack, battalion.stats.armour)
             * side
             * power
-            * battalion.bonus(|rank| rank.taken);
+            * battalion.bonus(|rank| rank.taken)
+            * cover;
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
             // Only what they had left counts.
             let taken = dealt.min(soldier.health.max(Fx::ZERO));

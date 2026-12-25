@@ -67,6 +67,9 @@ pub struct BuildingStats {
     /// the place of its owner's walls.
     #[serde(default)]
     pub gate: bool,
+    /// Whether soldiers get onto a wall by it. Its back is to the wall.
+    #[serde(default)]
+    pub stairs: bool,
 }
 
 fn short_sight() -> Fx {
@@ -100,6 +103,7 @@ pub enum Refusal {
     TooExpensive,
     OutOfSight,
     NoWayThrough,
+    NoWall,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -126,7 +130,8 @@ pub struct Building {
     pub(crate) owed: Fx,
     /// For gates: whether the owner wants it shut.
     pub(crate) locked: bool,
-    /// For gates: whether its owner's soldiers can pass.
+    /// For gates: whether its owner's soldiers can pass. For walls and stairs:
+    /// whether soldiers can stand on them.
     pub(crate) open: bool,
 }
 
@@ -143,15 +148,16 @@ impl fmt::Display for Refusal {
             Self::BlocksTheWay => "Would block the only way through",
             Self::TooExpensive => "Not enough money",
             Self::OutOfSight => "Out of sight",
+            Self::NoWall => "Needs a wall behind it",
             Self::NoWayThrough => "Needs a straight wall, with both sides free",
         })
     }
 }
 
 impl BuildingStats {
-    /// Walls and gates, which may close ground off.
+    /// Walls and what belongs to them, which may close ground off.
     pub fn is_barrier(&self) -> bool {
-        self.wall || self.gate
+        self.wall || self.gate || self.stairs
     }
 
     pub(crate) fn check(&self) -> Result<(), (&'static str, &'static str)> {
@@ -164,6 +170,11 @@ impl BuildingStats {
                 self.ranks.is_sorted_by_key(|rank| rank.experience),
                 "ranks",
                 "must be in order of experience",
+            ),
+            (
+                !self.stairs || self.size.1 == 2,
+                "stairs",
+                "must have a size of 2 from front to back",
             ),
             (
                 !self.wall || self.size == (1, 1),
@@ -416,6 +427,9 @@ impl Sim {
         if stats.gate && !self.has_room(size, site) {
             return Err(Refusal::NoWayThrough);
         }
+        if stats.stairs && !self.leads_up(player, size, site) {
+            return Err(Refusal::NoWall);
+        }
         let middle = site.middle(size);
         let near_enemy = self.buildings.iter().any(|building| {
             building.owner != player
@@ -537,6 +551,7 @@ impl Sim {
         let id = self.build(player, kind, site).ok_or(Refusal::NotYours)?;
         self.complete(id);
         self.mind_gates();
+        self.open_tops();
         self.look();
         Ok(id)
     }

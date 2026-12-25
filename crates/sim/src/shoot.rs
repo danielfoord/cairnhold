@@ -79,7 +79,8 @@ impl Sim {
                 };
                 let way = mark - soldier.position;
                 let distance = way.length();
-                if distance < ranged.min_range || distance > ranged.range {
+                let range = ranged.range * self.map.range_from(soldier.position);
+                if distance < ranged.min_range || distance > range {
                     continue;
                 }
                 soldier.foe = Some(way);
@@ -87,6 +88,7 @@ impl Sim {
                     continue;
                 }
                 soldier.struck = true;
+                let more = self.map.damage_from(soldier.position);
                 soldier.ready_in = wait + self.rng.below(12);
                 shots.push(Projectile {
                     id: self.next_projectile,
@@ -97,8 +99,8 @@ impl Sim {
                     to: mark,
                     shot: self.tick,
                     lands: self.tick + u64::from(ticks(distance / ranged.speed)).max(1),
-                    attack: ranged.attack,
-                    fire: ranged.fire,
+                    attack: ranged.attack.times(more),
+                    fire: ranged.fire.map(|fire| fire.times(more)),
                     at,
                 });
                 self.next_projectile += 1;

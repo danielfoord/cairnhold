@@ -13,7 +13,8 @@ use crate::{
     mounts::{self, fordlance, rootstag},
     settings::Settings,
     step_match,
-    terrain::{drawn_height, point},
+    terrain::point,
+    walls::standing_height,
 };
 
 /// Pictures in one walking cycle of two steps.
@@ -282,7 +283,7 @@ fn animate(
         drawn.turn = turn_towards(drawn.turn, wanted, 1.0 - (-10.0 * seconds).exp());
         drawn.walked += step.length() * ticks;
 
-        transform.translation = Vec3::new(at.x, drawn_height(map, at.x, at.y), -at.y);
+        transform.translation = Vec3::new(at.x, standing_height(map, at.x, at.y), -at.y);
         drawn.struck += seconds;
         // Lean into a blow and back.
         let lunge = ((drawn.struck / LUNGE).min(1.0) * TAU / 2.0).sin();

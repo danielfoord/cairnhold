@@ -399,3 +399,28 @@ fn a_click_locks_a_gate() {
         assert_eq!(game.sim().building(gate).unwrap().is_locked(), locked);
     }
 }
+
+#[test]
+fn a_right_click_on_a_wall_sends_soldiers_onto_it() {
+    use cairnhold_sim::{Cell, Site, WALL_TOP};
+    let mut sim = crate::first_match();
+    sim.found_wall(PLAYER, "wall", Cell::new(56, 34), Cell::new(70, 34));
+    let corner = Cell::new(62, 32);
+    sim.found(PLAYER, "stairs", Site { corner, turns: 0 })
+        .unwrap();
+    let own = sim.battalions()[0].id();
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[own], None);
+    let top = crate::walls::standing_height(game.sim().map(), 121.0, 69.0);
+    let world = game.0.world_mut();
+    let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
+    let (camera, eye) = cameras.single(world).unwrap();
+    let at = camera.world_to_viewport(eye, Vec3::new(121.0, top - 0.5, -69.0));
+    game.click(at.unwrap(), MouseButton::Right);
+    let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
+    assert_eq!(
+        game.sim().map().climb(Cell::containing(to)),
+        WALL_TOP,
+        "{to:?}"
+    );
+}

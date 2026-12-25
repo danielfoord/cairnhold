@@ -63,6 +63,9 @@ impl Sim {
                     continue;
                 }
                 let way = from - positions[other];
+                if self.map.is_on_wall(from) != self.map.is_on_wall(positions[other]) {
+                    continue;
+                }
                 let distance = way.length();
                 let set = foot.is_braced() && fight::side(foot.facing, way) == Fx::ONE;
                 if set && distance <= foot.stats.reach {

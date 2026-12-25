@@ -115,12 +115,16 @@ impl FlowField {
 
 /// Whether a step to a neighbour is possible. Diagonal steps don't cut corners.
 fn can_step(map: Passage, from: Cell, dx: i32, dy: i32) -> bool {
-    let open = |dx, dy| map.passable(Cell::new(from.x + dx, from.y + dy));
-    open(dx, dy) && open(dx, 0) && open(0, dy)
+    let at = |dx, dy| Cell::new(from.x + dx, from.y + dy);
+    let (to, sides) = (at(dx, dy), [at(dx, 0), at(0, dy)]);
+    let open = |cell| map.passable(cell);
+    let level = |side| map.is_level(from, side) && map.is_level(side, to);
+    open(to) && sides.into_iter().all(|side| open(side) && level(side))
 }
 
 /// Whether a soldier could walk straight from one point to the other: every
-/// cell the line touches, even at a corner, can be walked on.
+/// cell the line touches, even at a corner, can be walked on, and none is a wall's
+/// height above the next.
 pub fn line_is_clear(map: Passage, from: Vec2, to: Vec2) -> bool {
     // Covers rounding, which could otherwise put a point just over a cell's edge.
     let margin = Fx::ratio(1, 64);
@@ -133,6 +137,7 @@ pub fn line_is_clear(map: Passage, from: Vec2, to: Vec2) -> bool {
     };
     let way = east - west;
     // Column by column, checking the cells between where the line enters and leaves.
+    let mut before = None;
     (cell(west.x - margin)..=cell(east.x + margin)).all(|x| {
         let height_at = |edge: Fx| {
             let along = edge.clamp(west.x, east.x) - west.x;
@@ -145,7 +150,15 @@ pub fn line_is_clear(map: Passage, from: Vec2, to: Vec2) -> bool {
             (height_at(edge - margin), height_at(edge + size + margin))
         };
         let (low, high) = (enter.min(leave) - margin, enter.max(leave) + margin);
-        (cell(low)..=cell(high)).all(|y| map.passable(Cell::new(x, y)))
+        let rows = cell(low)..=cell(high);
+        let west = before.replace(rows.clone());
+        rows.clone().all(|y| {
+            let here = Cell::new(x, y);
+            let is_level = |x, y| map.is_level(Cell::new(x, y), here);
+            map.passable(here)
+                && (west.as_ref().is_none_or(|west| !west.contains(&y)) || is_level(x - 1, y))
+                && (!rows.contains(&(y - 1)) || is_level(x, y - 1))
+        })
     })
 }
 

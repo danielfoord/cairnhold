@@ -11,7 +11,7 @@ use crate::{
     loading::{MakeWorld, world_made},
     soldiers::{burr, flame},
     step_match,
-    terrain::drawn_height,
+    walls::standing_height,
 };
 
 /// Metres above the ground at which shots start and end.
@@ -126,7 +126,7 @@ fn follow_match(
     for (id, projectile) in new {
         let place = |at: cairnhold_sim::Vec2, above: f32| {
             let (x, y) = (at.x.to_f32(), at.y.to_f32());
-            Vec3::new(x, drawn_height(map, x, y) + above, -y)
+            Vec3::new(x, standing_height(map, x, y) + above, -y)
         };
         let from = place(projectile.from, HANDS);
         let shape = match projectile.faction {

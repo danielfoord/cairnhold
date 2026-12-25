@@ -1,0 +1,26 @@
+[workspace]
+members = ["crates/sim", "crates/game", "crates/headless"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+cairnhold-sim = { path = "crates/sim" }
+# Pinned exactly: Bevy's API changes between releases.
+bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# Line numbers in backtraces for our code, nothing for dependencies. Full
+# debug info for Bevy takes several gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2

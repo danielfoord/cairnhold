@@ -1,5 +1,5 @@
 // Battalion stats. Distances are in metres, speeds in metres per second.
-// These two are for movement only: the real rosters come with combat.
+// Health and damage are for each soldier. See damage.ron for types and armour.
 {
     "reedguard": (
         name: "Reedguard",
@@ -8,6 +8,9 @@
         files: 5,
         spacing: 1.4,
         speed: 4.0,
+        health: 100.0,
+        armour: Mail,
+        attack: (damage: 18.0, kind: Pike),
     ),
     "mossbound": (
         name: "Mossbound",
@@ -16,5 +19,8 @@
         files: 6,
         spacing: 1.2,
         speed: 4.6,
+        health: 80.0,
+        armour: Cloth,
+        attack: (damage: 16.0, kind: Crush),
     ),
 }

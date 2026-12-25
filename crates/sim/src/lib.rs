@@ -5,6 +5,7 @@
 
 mod battalion;
 mod command;
+mod damage;
 mod data;
 mod fixed;
 mod hash;
@@ -18,6 +19,7 @@ use std::collections::BTreeSet;
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier};
 pub use command::{Command, CommandQueue, PlayerId};
+pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{BattalionStats, DataError, Faction, GameData};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
@@ -34,6 +36,7 @@ pub struct Sim {
     tick: u64,
     rng: Rng,
     map: Map,
+    damage: DamageTable,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
     /// In order of their IDs.
@@ -53,6 +56,8 @@ impl Sim {
             tick: 0,
             rng: Rng::new(seed),
             map,
+            // It is part of the program and tested, so it can't fail in a match.
+            damage: DamageTable::builtin().unwrap_or_else(|error| panic!("{error}")),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
             battalions: Vec::new(),
@@ -111,6 +116,27 @@ impl Sim {
             battalion.step(&self.map);
         }
         steering::step(&self.map, &mut self.battalions);
+        self.remove_dead();
+    }
+
+    /// Takes health from one soldier. They leave at the end of the tick if none is
+    /// left, so everyone who is hit in a tick can still hit back in it.
+    pub fn hurt(&mut self, id: BattalionId, slot: usize, attack: Attack) {
+        let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
+            return;
+        };
+        let battalion = &mut self.battalions[index];
+        let dealt = self.damage.dealt(attack, battalion.stats.armour);
+        if let Some(soldier) = battalion.soldiers.get_mut(slot) {
+            soldier.health -= dealt;
+        }
+    }
+
+    fn remove_dead(&mut self) {
+        for battalion in &mut self.battalions {
+            battalion.remove_dead();
+        }
+        self.battalions.retain(|b| !b.soldiers.is_empty());
     }
 
     fn apply(&mut self, player: PlayerId, command: Command) {
@@ -194,6 +220,35 @@ mod tests {
         let positions = ids.map(|id| sim.battalion(id).unwrap().position());
         assert!(positions[0].x > at.x);
         assert_eq!(positions[1], at);
+    }
+
+    #[test]
+    fn armour_decides_who_dies_and_empty_battalions_go() {
+        let data = GameData::builtin().unwrap();
+        let mut sim = Sim::new(0);
+        let at = Vec2::from_ints(20, 20);
+        let [mail, cloth] = ["reedguard", "mossbound"]
+            .map(|kind| sim.spawn(PlayerId(0), &data.battalions[kind], at, Vec2::ZERO));
+        // 84 gets through mail, which leaves 16 of 100. Cloth lets 180 through.
+        let arrow = Attack {
+            damage: Fx::from_int(120),
+            kind: DamageType::Arrow,
+        };
+        for id in [mail, cloth] {
+            for slot in 0..30 {
+                sim.hurt(id, slot, arrow);
+            }
+        }
+        assert!(sim.battalion(cloth).is_some(), "gone before the tick ends");
+        sim.step();
+        assert_eq!(sim.battalion(mail).unwrap().soldiers().len(), 20);
+        assert_eq!(sim.battalion(cloth), None);
+        // Orders to it, and more damage, do nothing.
+        sim.hurt(cloth, 0, arrow);
+        let to = Destination { at, facing: None };
+        let battalions = vec![cloth, mail];
+        sim.order(PlayerId(0), Command::Move { battalions, to });
+        sim.step();
     }
 
     #[test]

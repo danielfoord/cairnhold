@@ -1,0 +1,140 @@
+//! What weapons do to armour.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+use crate::{DataError, Fx};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum DamageType {
+    Blade,
+    Pike,
+    Arrow,
+    Crush,
+    Siege,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum Armour {
+    Cloth,
+    Mail,
+    Plate,
+    Beast,
+    Building,
+}
+
+/// One blow or shot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attack {
+    /// Health taken when all of it gets through.
+    pub damage: Fx,
+    pub kind: DamageType,
+}
+
+/// The percentage of each type of damage that gets through each armour.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DamageTable(BTreeMap<DamageType, BTreeMap<Armour, u32>>);
+
+impl DamageType {
+    pub const ALL: [Self; 5] = [
+        Self::Blade,
+        Self::Pike,
+        Self::Arrow,
+        Self::Crush,
+        Self::Siege,
+    ];
+}
+
+impl Armour {
+    pub const ALL: [Self; 5] = [
+        Self::Cloth,
+        Self::Mail,
+        Self::Plate,
+        Self::Beast,
+        Self::Building,
+    ];
+}
+
+impl DamageTable {
+    /// The table that ships with the game.
+    pub fn builtin() -> Result<Self, DataError> {
+        Self::parse("damage.ron", include_str!("../../../data/damage.ron"))
+    }
+
+    /// Reads a table from text. `file` is only used in errors.
+    pub fn parse(file: &str, text: &str) -> Result<Self, DataError> {
+        let error = |problem: String| DataError {
+            file: file.into(),
+            problem,
+        };
+        let table = Self(ron::from_str(text).map_err(|e| error(e.to_string()))?);
+        for kind in DamageType::ALL {
+            for armour in Armour::ALL {
+                match table.percent(kind, armour) {
+                    None => return Err(error(format!("{kind:?} against {armour:?} is missing"))),
+                    Some(percent) if percent > 1000 => {
+                        let problem = format!("{kind:?} against {armour:?} must be at most 1000");
+                        return Err(error(problem));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        Ok(table)
+    }
+
+    fn percent(&self, kind: DamageType, armour: Armour) -> Option<u32> {
+        self.0.get(&kind)?.get(&armour).copied()
+    }
+
+    /// The health that an attack takes from someone in this armour.
+    pub fn dealt(&self, attack: Attack, armour: Armour) -> Fx {
+        let percent = self.percent(attack.kind, armour).unwrap_or(100);
+        attack.damage * Fx::ratio(percent as i32, 100)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Fx, b: Fx) -> bool {
+        (a - b).abs() < Fx::ratio(1, 100)
+    }
+
+    #[test]
+    fn builtin_table_has_every_pair() {
+        DamageTable::builtin().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn damage_depends_on_type_and_armour() {
+        let table = DamageTable::builtin().unwrap();
+        for (kind, armour, expected) in [
+            (DamageType::Blade, Armour::Cloth, Fx::ratio(25, 2)),
+            (DamageType::Blade, Armour::Plate, Fx::from_int(5)),
+            (DamageType::Pike, Armour::Beast, Fx::from_int(20)),
+            (DamageType::Arrow, Armour::Building, Fx::HALF),
+            (DamageType::Siege, Armour::Building, Fx::from_int(30)),
+        ] {
+            let damage = Fx::from_int(10);
+            let dealt = table.dealt(Attack { damage, kind }, armour);
+            assert!(close(dealt, expected), "{kind:?} on {armour:?}: {dealt:?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_or_unlikely_entry_is_named() {
+        let text = include_str!("../../../data/damage.ron");
+        for (from, to, expected) in [
+            ("Beast: 200, ", "", "Pike against Beast is missing"),
+            ("Beast: 200", "Beast: 2000", "Pike against Beast must be"),
+        ] {
+            assert!(text.contains(from));
+            let error = DamageTable::parse("test.ron", &text.replace(from, to)).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+}

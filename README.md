@@ -63,6 +63,8 @@ disk. Later builds take seconds.
 - Attack: right click an enemy
 - Move: right click. Drag to choose which way to face.
 - Graphics settings: F10, or the button in the corner
+- Attack-move: right click with Alt, to fight whatever is on the way
+- Stances: Z to hold, X to defend, C to pursue
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout

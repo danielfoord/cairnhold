@@ -19,7 +19,7 @@ mod steering;
 
 use std::collections::BTreeSet;
 
-pub use battalion::{Battalion, BattalionId, Destination, Soldier};
+pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
@@ -158,6 +158,17 @@ impl Sim {
                 self.surrendered.insert(player);
             }
             Command::Move { battalions, to } => self.move_battalions(player, &battalions, to),
+            Command::AttackMove { battalions, to } => {
+                self.move_battalions(player, &battalions, to);
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.engage_on_the_way();
+                }
+            }
+            Command::SetStance { battalions, stance } => {
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.stance = stance;
+                }
+            }
             Command::Attack { battalions, target } => {
                 if self
                     .battalion(target)
@@ -165,13 +176,22 @@ impl Sim {
                 {
                     return;
                 }
-                for battalion in &mut self.battalions {
-                    if battalion.owner == player && battalions.contains(&battalion.id) {
-                        battalion.attack(target);
-                    }
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.attack(target);
                 }
             }
         }
+    }
+
+    /// Those of the battalions that are the player's.
+    fn chosen(
+        &mut self,
+        player: PlayerId,
+        ids: &[BattalionId],
+    ) -> impl Iterator<Item = &mut Battalion> {
+        self.battalions
+            .iter_mut()
+            .filter(move |b| b.owner == player && ids.contains(&b.id))
     }
 
     pub fn seed(&self) -> u64 {

@@ -16,6 +16,12 @@ tasks:
     cmds:
       - 'cargo run -p cairnhold-headless -- {{.CLI_ARGS}}'
 
+  # Optimizes our own crates too. Libraries always are.
+  bench:
+    desc: Measure frame and tick times with 1,000 marching soldiers
+    cmds:
+      - 'cargo run --config profile.dev.opt-level=3 -p cairnhold-game -- --bench {{.CLI_ARGS}}'
+
   fmt:
     desc: Format the code
     cmds: [cargo fmt --all]

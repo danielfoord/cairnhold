@@ -23,18 +23,19 @@ const WARM_UP_FRAMES: u32 = 150;
 /// Blank pictures to allow before giving up.
 const MAX_BLANKS: u32 = 10;
 
+/// Draws to an image. Saves it and quits if there is a path.
 pub struct ScreenshotPlugin {
-    pub path: PathBuf,
+    pub path: Option<PathBuf>,
 }
 
 #[derive(Resource)]
 struct Target {
-    path: PathBuf,
+    path: Option<PathBuf>,
     image: Handle<Image>,
 }
 
-/// Bevy's plugins, without a window.
-pub fn windowless_plugins() -> PluginGroupBuilder {
+/// Bevy's plugins, without a window. A frame takes at least `frame`.
+pub fn windowless_plugins(frame: Duration) -> PluginGroupBuilder {
     DefaultPlugins
         .set(WindowPlugin {
             primary_window: None,
@@ -42,9 +43,7 @@ pub fn windowless_plugins() -> PluginGroupBuilder {
             ..default()
         })
         .disable::<WinitPlugin>()
-        .add(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(
-            1.0 / 60.0,
-        )))
+        .add(ScheduleRunnerPlugin::run_loop(frame))
 }
 
 impl Plugin for ScreenshotPlugin {
@@ -69,6 +68,9 @@ fn aim_camera(mut commands: Commands, cameras: Query<Entity, With<Camera3d>>, ta
 }
 
 fn capture(mut commands: Commands, mut frame: Local<u32>, target: Res<Target>) {
+    if target.path.is_none() {
+        return;
+    }
     *frame += 1;
     // Keeps trying: `save` quits at the first picture that isn't blank.
     if frame.is_multiple_of(WARM_UP_FRAMES) {
@@ -84,6 +86,7 @@ fn save(
     mut blanks: Local<u32>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    let Some(path) = &target.path else { return };
     if captured.image.data.as_deref().is_none_or(is_blank) {
         *blanks += 1;
         if *blanks == MAX_BLANKS {
@@ -100,13 +103,13 @@ fn save(
         .and_then(|image| {
             image
                 .to_rgb8()
-                .save(&target.path)
+                .save(path)
                 .map_err(|error| error.to_string())
         });
     exit.write(match saved {
         Ok(()) => AppExit::Success,
         Err(error) => {
-            error!("can't save {}: {error}", target.path.display());
+            error!("can't save {}: {error}", path.display());
             AppExit::error()
         }
     });

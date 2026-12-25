@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, BuildingStats, Fx};
+use crate::{Armour, Attack, BuildingStats, Fx, Rules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -20,6 +20,8 @@ pub struct BattalionStats {
     pub faction: Faction,
     /// Price of the battalion.
     pub cost: u32,
+    /// How much of its owner's limit it takes up.
+    pub command_points: u32,
     pub soldiers: u32,
     /// Soldiers side by side in a full rank.
     pub files: u32,
@@ -88,6 +90,7 @@ impl std::error::Error for DataError {}
 pub struct GameData {
     pub battalions: BTreeMap<String, BattalionStats>,
     pub buildings: BTreeMap<String, BuildingStats>,
+    pub rules: Rules,
 }
 
 impl GameData {
@@ -99,8 +102,8 @@ impl GameData {
         )
     }
 
-    /// Reads battalion stats from text, to use with the game's own buildings. `file`
-    /// is only used in errors.
+    /// Reads battalion stats from text, to use with the game's own buildings and
+    /// rules. `file` is only used in errors.
     pub fn parse(file: &str, text: &str) -> Result<Self, DataError> {
         let error = |problem: String| DataError {
             file: file.into(),
@@ -118,6 +121,7 @@ impl GameData {
         Ok(Self {
             battalions,
             buildings,
+            rules: Rules::builtin()?,
         })
     }
 }
@@ -223,7 +227,7 @@ impl BattalionStats {
 mod tests {
     use super::*;
 
-    const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, cost: 100, soldiers: 4, files: 2,
+    const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, cost: 100, command_points: 60, soldiers: 4, files: 2,
         spacing: 1.5, speed: 3.0, health: 50.0, armour: Soldier,
         attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0, morale: 100.0)}"#;
 

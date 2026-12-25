@@ -69,7 +69,14 @@ Players start with 1,500. A Millstead or a Rootdelve claims the land within 30 m
 pays 25 every 6 seconds if it gets all of it, or less in proportion. Other buildings
 claim 5 m. All of these are theirs too.
 
-Ours alone:
+## Command points
+
+Each player may use 100 command points, 100 more for each fortress and 50 more for
+each farm, and never more than 1,000. That is their limit for two players. A
+battalion takes 60, and Thornhedge takes 48. The patch changed several of these, and
+the numbers here are the ones it calls original.
+
+Ours alone, for buildings:
 
 - Sizes are near theirs, rounded to cells of 2 m. The source has no size for the
   farm, the fortresses, the barracks, the archery range, the cave, the fissure or

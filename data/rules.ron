@@ -1,0 +1,9 @@
+// The rules of a match between two players. The numbers are those of BFME2: see
+// docs/balance.md.
+(
+    starting_money: 1500,
+    // How many command points a player may use at first, and at most. Fortresses and
+    // farms add to it: see buildings.ron.
+    command_points: 100,
+    most_command_points: 1000,
+)

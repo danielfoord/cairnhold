@@ -18,6 +18,7 @@ mod morale;
 mod orders;
 mod path;
 mod rng;
+mod rules;
 mod shoot;
 mod steering;
 mod veterans;
@@ -29,11 +30,12 @@ pub use building::{Building, BuildingId, BuildingStats, Refusal, Site, TERRITORY
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
-pub use economy::{Claim, Income, STARTING_MONEY};
+pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
 pub use rng::Rng;
+pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
 
@@ -104,7 +106,7 @@ impl Sim {
 
     /// Adds a player with the usual money, who can then build.
     pub fn join(&mut self, player: PlayerId, faction: Faction) {
-        let money = STARTING_MONEY;
+        let money = self.data.rules.starting_money;
         self.players.insert(player, Player { faction, money });
     }
 

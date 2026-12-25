@@ -249,7 +249,7 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     ));
 }
 
-/// Shows the player's money, and which prices are more than that.
+/// Shows the player's money, the size of their army, and which prices are more than that.
 fn write_money(
     current: Res<Match>,
     mut money: Query<&mut Text, With<Money>>,
@@ -257,7 +257,8 @@ fn write_money(
 ) {
     let own = current.0.money(PLAYER);
     for mut text in &mut money {
-        let shown = format!("Money {own}");
+        let points = current.0.command_points(PLAYER);
+        let shown = format!("Money {own}\nArmy {}/{}", points.used, points.allowed);
         if text.0 != shown {
             text.0 = shown;
         }

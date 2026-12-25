@@ -20,6 +20,7 @@ mod path;
 mod rng;
 mod rules;
 mod shoot;
+mod siege;
 mod steering;
 mod training;
 mod veterans;
@@ -38,6 +39,7 @@ pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
+pub use siege::BuildingRank;
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
 
@@ -161,18 +163,22 @@ impl Sim {
         self.raise();
         self.earn();
         self.train_all();
+        self.repair();
         self.flee();
         self.chase();
+        self.besiege();
         for battalion in &mut self.battalions {
             battalion.step(&self.map);
         }
         let foes = fight::find_foes(&self.map, &self.battalions);
-        steering::step(&self.map, &mut self.battalions, &foes);
+        let walls = self.find_walls();
+        steering::step(&self.map, &mut self.battalions, &foes, &walls);
         self.trample();
-        self.strike(&foes);
+        self.strike(&foes, &walls);
         self.shoot();
         self.land();
         self.remove_dead();
+        self.remove_fallen();
         self.promote();
         self.feel();
         self.reinforce();
@@ -257,6 +263,11 @@ impl Sim {
             Command::Build { kind, site } => {
                 self.buy_building(player, &kind, site);
             }
+            Command::AttackBuilding {
+                battalions,
+                building,
+            } => self.attack_building(player, &battalions, building),
+            Command::Repair { building } => self.toggle_repair(player, building),
             Command::Train { building, kind } => self.train(player, building, &kind),
             Command::CancelTraining { building, place } => {
                 self.cancel_training(player, building, place);
@@ -266,7 +277,7 @@ impl Sim {
     }
 
     /// Those of the battalions that are the player's and take orders.
-    fn chosen(
+    pub(crate) fn chosen(
         &mut self,
         player: PlayerId,
         ids: &[BattalionId],

@@ -8,6 +8,7 @@
         cost: 5000,
         build_time: 120.0,
         health: 7500.0,
+        armour: Fortress,
         size: (8, 8),
         command_points: 100,
         haven: true,
@@ -18,10 +19,15 @@
         cost: 300,
         build_time: 15.0,
         health: 2000.0,
+        armour: Farm,
         size: (4, 4),
         claims: 30.0,
         income: Some((amount: 25, every: 6.0)),
         command_points: 50,
+        ranks: [
+            (experience: 1500, health: 500, income: 125),
+            (experience: 3000, health: 1000, income: 150),
+        ],
     ),
     "muster_hall": (
         name: "Muster Hall",
@@ -29,8 +35,13 @@
         cost: 300,
         build_time: 30.0,
         health: 3000.0,
+        armour: Hall,
         size: (5, 4),
         trains: ["bridgeward", "reedguard"],
+        ranks: [
+            (experience: 100, health: 1500, speed: 110),
+            (experience: 1000, health: 1500, speed: 125),
+        ],
     ),
     "weir_range": (
         name: "Weir Range",
@@ -38,8 +49,13 @@
         cost: 300,
         build_time: 30.0,
         health: 3000.0,
+        armour: Hall,
         size: (5, 4),
         trains: ["weirbow"],
+        ranks: [
+            (experience: 100, health: 1500, speed: 110),
+            (experience: 1000, health: 1500, speed: 125),
+        ],
     ),
     "ford_stables": (
         name: "Ford Stables",
@@ -47,8 +63,13 @@
         cost: 600,
         build_time: 30.0,
         health: 3000.0,
+        armour: Hall,
         size: (6, 4),
         trains: ["fordlance"],
+        ranks: [
+            (experience: 500, health: 1500, speed: 110),
+            (experience: 1000, health: 1500, speed: 125),
+        ],
     ),
     "hammer_mill": (
         name: "Hammer Mill",
@@ -56,7 +77,12 @@
         cost: 1000,
         build_time: 60.0,
         health: 1500.0,
+        armour: Workshop,
         size: (4, 3),
+        ranks: [
+            (experience: 750, health: 1500, speed: 110),
+            (experience: 4000, health: 1500, speed: 125),
+        ],
     ),
     "heartwood": (
         name: "Heartwood",
@@ -64,6 +90,7 @@
         cost: 5000,
         build_time: 120.0,
         health: 7500.0,
+        armour: Fortress,
         size: (8, 8),
         command_points: 100,
         haven: true,
@@ -74,10 +101,15 @@
         cost: 300,
         build_time: 15.0,
         health: 2000.0,
+        armour: Shelter,
         size: (4, 4),
         claims: 30.0,
         income: Some((amount: 25, every: 6.0)),
         command_points: 50,
+        ranks: [
+            (experience: 1500, health: 500, income: 125),
+            (experience: 3000, health: 1000, income: 150),
+        ],
     ),
     "moss_warren": (
         name: "Moss Warren",
@@ -85,8 +117,13 @@
         cost: 400,
         build_time: 30.0,
         health: 1500.0,
+        armour: Farm,
         size: (4, 4),
         trains: ["mossbound", "burrcaster"],
+        ranks: [
+            (experience: 2400, health: 1500, speed: 110),
+            (experience: 4800, health: 1500, speed: 125),
+        ],
     ),
     "thorn_hollow": (
         name: "Thorn Hollow",
@@ -94,8 +131,13 @@
         cost: 600,
         build_time: 30.0,
         health: 1500.0,
+        armour: Shelter,
         size: (4, 4),
         trains: ["thornhedge"],
+        ranks: [
+            (experience: 2400, health: 1500, speed: 110),
+            (experience: 4800, health: 1500, speed: 125),
+        ],
     ),
     "stag_ring": (
         name: "Stag Ring",
@@ -103,8 +145,13 @@
         cost: 600,
         build_time: 30.0,
         health: 1500.0,
+        armour: Hall,
         size: (5, 5),
         trains: ["rootstag"],
+        ranks: [
+            (experience: 2400, health: 1500, speed: 110),
+            (experience: 4800, health: 1500, speed: 125),
+        ],
     ),
     "ember_hoard": (
         name: "Ember Hoard",
@@ -112,6 +159,11 @@
         cost: 1000,
         build_time: 45.0,
         health: 1500.0,
+        armour: Workshop,
         size: (5, 5),
+        ranks: [
+            (experience: 2400, health: 1500, speed: 110),
+            (experience: 4800, health: 1500, speed: 125),
+        ],
     ),
 }

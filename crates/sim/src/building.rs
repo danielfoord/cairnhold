@@ -7,9 +7,11 @@ use serde::Deserialize;
 
 use crate::economy::{Claim, Income};
 use crate::path::FlowField;
+use crate::siege::BuildingRank;
 use crate::training::{Rally, Training};
 use crate::{
-    Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
+    Armour, Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND,
+    Vec2,
 };
 
 /// Metres that the ground under a building may rise or fall.
@@ -29,6 +31,7 @@ pub struct BuildingStats {
     /// Seconds.
     pub build_time: Fx,
     pub health: Fx,
+    pub armour: Armour,
     /// Cells across the front, and from front to back.
     pub size: (i32, i32),
     /// Metres around its middle where it claims land.
@@ -39,6 +42,9 @@ pub struct BuildingStats {
     /// The battalions it trains, by their names in the data.
     #[serde(default)]
     pub trains: Vec<String>,
+    /// What it gets for its use, from the first rank up.
+    #[serde(default)]
+    pub ranks: Vec<BuildingRank>,
     /// What it adds to its owner's limit.
     #[serde(default)]
     pub command_points: u32,
@@ -88,6 +94,13 @@ pub struct Building {
     pub(crate) earned_for: u32,
     pub(crate) queue: Vec<Training>,
     pub(crate) rally: Option<Rally>,
+    pub(crate) health: Fx,
+    /// Whether nothing has hit it yet.
+    pub(crate) unhurt: bool,
+    pub(crate) experience: u32,
+    pub(crate) repairing: bool,
+    /// The part of a coin that repairs still cost.
+    pub(crate) owed: Fx,
 }
 
 impl fmt::Display for Refusal {
@@ -114,6 +127,11 @@ impl BuildingStats {
             (self.build_time > Fx::ZERO, "build_time", "must be above 0"),
             (self.health > Fx::ZERO, "health", "must be above 0"),
             (
+                self.ranks.is_sorted_by_key(|rank| rank.experience),
+                "ranks",
+                "must be in order of experience",
+            ),
+            (
                 self.claims >= Fx::ONE && self.claims <= Fx::from_int(60),
                 "claims",
                 "must be from 1 to 60",
@@ -135,7 +153,7 @@ impl BuildingStats {
         }
     }
 
-    fn build_ticks(&self) -> u32 {
+    pub(crate) fn build_ticks(&self) -> u32 {
         (self.build_time * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32
     }
 }
@@ -237,6 +255,19 @@ impl Building {
 
     pub fn position(&self) -> Vec2 {
         self.site.middle(self.stats.size)
+    }
+
+    /// The point of its edge nearest to one outside.
+    pub(crate) fn nearest_point(&self, point: Vec2) -> Vec2 {
+        let (east, north) = self.site.extent(self.stats.size);
+        let near = |at: Fx, corner: i32, cells: i32| {
+            let side = |cell: i32| Fx::from_int(cell * CELL_SIZE);
+            at.clamp(side(corner), side(corner + cells))
+        };
+        Vec2::new(
+            near(point.x, self.site.corner.x, east),
+            near(point.y, self.site.corner.y, north),
+        )
     }
 
     /// Whether a point is inside it.
@@ -370,6 +401,7 @@ impl Sim {
         self.next_building += 1;
         let cells: Vec<Cell> = site.cells(stats.size).collect();
         self.map.build_on(&cells);
+        let health = stats.health;
         self.buildings.push(Building {
             id,
             owner: player,
@@ -381,6 +413,11 @@ impl Sim {
             earned_for: 0,
             queue: Vec::new(),
             rally: None,
+            health: Building::starting_health(health),
+            unhurt: true,
+            experience: 0,
+            repairing: false,
+            owed: Fx::ZERO,
         });
         self.share_land();
         self.find_new_routes();
@@ -397,7 +434,9 @@ impl Sim {
         self.can_stand(player, kind, site)?;
         let id = self.build(player, kind, site).ok_or(Refusal::NotYours)?;
         let index = self.buildings.len() - 1;
-        self.buildings[index].built = self.buildings[index].stats.build_ticks();
+        let building = &mut self.buildings[index];
+        building.built = building.stats.build_ticks();
+        building.health = building.stats.health;
         self.finish(index);
         Ok(id)
     }
@@ -406,7 +445,7 @@ impl Sim {
     pub(crate) fn raise(&mut self) {
         for index in 0..self.buildings.len() {
             if !self.buildings[index].is_finished() {
-                self.buildings[index].built += 1;
+                self.buildings[index].grow();
                 if self.buildings[index].is_finished() {
                     self.finish(index);
                 }
@@ -418,12 +457,16 @@ impl Sim {
         let building = &self.buildings[index];
         if building.stats.haven {
             let door = building.site.door(building.stats.size);
-            self.add_haven(building.owner, door);
+            let (id, owner) = (building.id, building.owner);
+            self.add_haven(owner, door);
+            if let Some(haven) = self.havens.last_mut() {
+                haven.building = Some(id);
+            }
         }
     }
 
     /// Keeps battalions from walking where they no longer can.
-    fn find_new_routes(&mut self) {
+    pub(crate) fn find_new_routes(&mut self) {
         let map = &self.map;
         for battalion in &mut self.battalions {
             let from = battalion.position;

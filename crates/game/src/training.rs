@@ -23,6 +23,7 @@ struct Panel;
 enum Action {
     Train(BuildingId, String),
     Cancel(BuildingId, usize),
+    Repair(BuildingId),
 }
 
 /// How far the first in the queue is.
@@ -45,6 +46,8 @@ struct Flag;
 struct Shown {
     building: BuildingId,
     finished: bool,
+    damaged: bool,
+    repairing: bool,
     queue: Vec<String>,
 }
 
@@ -117,6 +120,8 @@ fn show_panel(
     let next = building.map(|building| Shown {
         building: building.id(),
         finished: building.is_finished(),
+        damaged: building.is_damaged(),
+        repairing: building.is_repairing(),
         queue: building.queue().iter().map(|t| t.kind.clone()).collect(),
     });
     if *shown == next {
@@ -159,6 +164,18 @@ fn show_panel(
             }
         }
         panel.spawn((Progress, label("", 14.0, GOLD)));
+        if building.is_damaged() {
+            let text = if building.is_repairing() {
+                "Stop repairs"
+            } else {
+                "Repair"
+            };
+            panel.spawn((
+                Action::Repair(building.id()),
+                button_look(percent(100), JustifyContent::Center),
+                children![label(text, 14.0, TEXT)],
+            ));
+        }
         for (place, training) in building.queue().iter().enumerate() {
             panel.spawn((
                 Action::Cancel(building.id(), place),
@@ -213,11 +230,17 @@ fn status(building: &Building) -> String {
     if !building.is_finished() {
         return format!("Building: {}%", percent(building.progress().to_f32()));
     }
+    let rank = match building.rank() {
+        0 => String::new(),
+        rank => format!("  rank {rank}"),
+    };
+    let (health, full) = (building.health().to_f32(), building.full_health().to_f32());
+    let state = format!("{health:.0}/{full:.0} health{rank}");
     match building.queue() {
-        [] => String::new(),
+        [] => state,
         [first, waiting @ ..] => {
             let done = percent(first.progress().to_f32());
-            format!("Training: {done}%, {} waiting", waiting.len())
+            format!("{state}\nTraining: {done}%, {} waiting", waiting.len())
         }
     }
 }
@@ -226,6 +249,7 @@ fn act(click: On<Activate>, actions: Query<&Action>, mut current: ResMut<Match>)
     let command = match actions.get(click.entity).cloned() {
         Ok(Action::Train(building, kind)) => Command::Train { building, kind },
         Ok(Action::Cancel(building, place)) => Command::CancelTraining { building, place },
+        Ok(Action::Repair(building)) => Command::Repair { building },
         Err(_) => return,
     };
     current.0.order(PLAYER, command);
@@ -312,14 +336,14 @@ fn show_flag(
     }
 }
 
-/// The nearest of the player's buildings along a line of sight.
-pub fn building_under(sim: &Sim, ray: Ray3d) -> Option<BuildingId> {
+/// The nearest building along a line of sight: one of the player's, or an enemy's.
+pub fn building_under(sim: &Sim, ray: Ray3d, ours: bool) -> Option<BuildingId> {
     /// Metres above its yard that still count as part of a building.
     const TALL: f32 = 5.0;
     let own: Vec<(&Building, f32)> = sim
         .buildings()
         .iter()
-        .filter(|building| building.owner() == PLAYER)
+        .filter(|building| (building.owner() == PLAYER) == ours)
         .map(|building| {
             (
                 building,
@@ -357,9 +381,10 @@ mod tests {
             let at = building.position();
             down_on(at.x.to_f32(), -at.y.to_f32())
         };
-        assert_eq!(building_under(&sim, at(ours)), Some(ours.id()));
-        assert_eq!(building_under(&sim, at(theirs)), None, "not the player's");
-        assert_eq!(building_under(&sim, down_on(90.0, -90.0)), None);
+        assert_eq!(building_under(&sim, at(ours), true), Some(ours.id()));
+        assert_eq!(building_under(&sim, at(theirs), true), None);
+        assert_eq!(building_under(&sim, at(theirs), false), Some(theirs.id()));
+        assert_eq!(building_under(&sim, down_on(90.0, -90.0), true), None);
     }
 
     #[test]
@@ -370,7 +395,7 @@ mod tests {
         let near = sim.buildings()[0].position();
         let site = sim.nearest_site(PLAYER, "muster_hall", near, 0).unwrap();
         let hall = sim.found(PLAYER, "muster_hall", site).unwrap();
-        assert_eq!(status(sim.building(hall).unwrap()), "");
+        assert_eq!(status(sim.building(hall).unwrap()), "3000/3000 health");
         for kind in ["bridgeward", "bridgeward"] {
             let (building, kind) = (hall, kind.into());
             sim.order(PLAYER, Command::Train { building, kind });
@@ -379,6 +404,9 @@ mod tests {
             sim.step();
         }
         let shown = status(sim.building(hall).unwrap());
-        assert_eq!(shown, "Training: 25%, 0 waiting", "only one fits");
+        assert_eq!(
+            shown, "3000/3000 health\nTraining: 25%, 0 waiting",
+            "only one fits"
+        );
     }
 }

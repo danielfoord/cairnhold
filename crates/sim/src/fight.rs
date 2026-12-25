@@ -6,7 +6,7 @@ use crate::battalion::March;
 use crate::path::{FlowField, line_is_clear};
 use crate::steering::Crowd;
 use crate::{
-    Attack, Battalion, BattalionId, Cell, Destination, Fx, Map, PlayerId, Sim, Stance,
+    Attack, Battalion, BattalionId, BuildingId, Cell, Destination, Fx, Map, PlayerId, Sim, Stance,
     TICKS_PER_SECOND, Vec2,
 };
 
@@ -86,14 +86,14 @@ struct Seen {
 }
 
 /// A way around obstacles, if there are any.
-fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Arc<FlowField>> {
+pub(crate) fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Arc<FlowField>> {
     (!line_is_clear(map, from, to)).then(|| Arc::new(FlowField::new(map, Cell::containing(to))))
 }
 
 impl Battalion {
     /// A little less than the range, so that the last rank reaches too. Zero for
     /// those who don't shoot.
-    fn shooting_distance(&self) -> Fx {
+    pub(crate) fn shooting_distance(&self) -> Fx {
         self.stats
             .ranged
             .map_or(Fx::ZERO, |ranged| ranged.range * Fx::ratio(9, 10))
@@ -223,7 +223,8 @@ impl Sim {
     }
 
     /// Everyone who has an enemy in reach and is ready strikes.
-    pub(crate) fn strike(&mut self, foes: &[Option<Foe>]) {
+    pub(crate) fn strike(&mut self, foes: &[Option<Foe>], walls: &[Option<(BuildingId, Vec2)>]) {
+        let mut knocks: Vec<(BuildingId, Attack)> = Vec::new();
         let mut blows: Vec<(Place, Attack, Fx, BattalionId)> = Vec::new();
         let sides: Vec<(Vec2, Vec<Vec2>)> = self
             .battalions
@@ -231,6 +232,7 @@ impl Sim {
             .map(|b| (b.facing, b.soldiers.iter().map(|s| s.position).collect()))
             .collect();
         let mut foes = foes.iter();
+        let mut walls = walls.iter();
         for battalion in &mut self.battalions {
             battalion.fighting = 0;
             let stats = &battalion.stats;
@@ -240,11 +242,21 @@ impl Sim {
                 soldier.foe = None;
                 soldier.struck = false;
                 let foe = foes.next().copied().flatten();
+                let wall = walls.next().copied().flatten();
                 if soldier.down > 0 {
                     soldier.down -= 1;
                     continue;
                 }
                 let Some(foe) = foe.filter(|_| !battalion.routed) else {
+                    if let Some((building, point)) = wall {
+                        let way = point - soldier.position;
+                        soldier.foe = Some(way);
+                        if soldier.ready_in == 0 && way.length() <= stats.reach {
+                            soldier.struck = true;
+                            soldier.ready_in = wait + self.rng.below(5);
+                            knocks.push((building, stats.attack));
+                        }
+                    }
                     continue;
                 };
                 battalion.fighting += 1;
@@ -263,6 +275,9 @@ impl Sim {
         for (place, attack, side, by) in blows {
             let id = self.battalions[place.battalion].id;
             self.hurt_from(id, place.slot, attack, side, Some(by));
+        }
+        for (building, attack) in knocks {
+            self.hurt_building(building, attack);
         }
     }
 }

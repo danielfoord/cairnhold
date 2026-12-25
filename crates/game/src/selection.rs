@@ -227,7 +227,7 @@ fn select(
     selection.building = None;
     if picked.is_empty() && !adding && start.distance(pointer) < DRAG {
         let ray = camera.viewport_to_world(eye, pointer).ok();
-        selection.building = ray.and_then(|ray| building_under(&current.0, ray));
+        selection.building = ray.and_then(|ray| building_under(&current.0, ray, true));
     }
     selection.pick(picked, adding);
 }
@@ -324,6 +324,21 @@ fn order(
         current
             .0
             .order(PLAYER, Command::Attack { battalions, target });
+        return;
+    }
+    let walls = camera.viewport_to_world(eye, pointer).ok();
+    let walls = walls.and_then(|ray| building_under(&current.0, ray, false));
+    if start.distance(pointer) < DRAG
+        && let Some(building) = walls
+    {
+        let battalions = selection.chosen.iter().copied().collect();
+        current.0.order(
+            PLAYER,
+            Command::AttackBuilding {
+                battalions,
+                building,
+            },
+        );
         return;
     }
     let ground = |at: Vec2| {

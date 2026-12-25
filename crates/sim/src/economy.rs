@@ -91,7 +91,7 @@ impl Building {
     /// What it earns each time, once it is finished.
     pub fn earns(&self) -> u32 {
         let income = self.stats.income.map_or(0, |income| income.amount);
-        self.claim.of(income)
+        self.claim.of(income) * self.yields() / 100
     }
 }
 
@@ -123,6 +123,7 @@ impl Sim {
             if building.earned_for >= income.ticks() {
                 building.earned_for = 0;
                 let earned = building.earns();
+                building.learn(earned);
                 if let Some(player) = self.players.get_mut(&building.owner) {
                     player.money += earned;
                 }

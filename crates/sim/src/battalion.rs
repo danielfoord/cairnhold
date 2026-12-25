@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::path::{FlowField, line_is_clear};
-use crate::{BattalionStats, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, BuildingId, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -73,6 +73,8 @@ pub struct Battalion {
     pub(crate) post: Vec2,
     /// Where to go on to after a fight, for an attack-move.
     pub(crate) march: Option<March>,
+    /// The enemy building that it was told to attack.
+    pub(crate) siege: Option<BuildingId>,
     pub(crate) morale: Fx,
     /// Morale lost in this tick, until it is settled.
     pub(crate) shock: Fx,
@@ -134,6 +136,7 @@ impl Battalion {
             stance: Stance::default(),
             post: position,
             march: None,
+            siege: None,
             morale: stats.morale,
             shock: Fx::ZERO,
             calm: 0,
@@ -220,6 +223,7 @@ impl Battalion {
     }
 
     pub(crate) fn order(&mut self, destination: Destination, route: Arc<FlowField>) {
+        self.siege = None;
         self.destination = Some(destination);
         self.route = Some(route);
         self.target = None;
@@ -247,6 +251,7 @@ impl Battalion {
     }
 
     pub(crate) fn attack(&mut self, target: BattalionId) {
+        self.siege = None;
         self.stop();
         self.target = Some(target);
         self.told = true;
@@ -365,7 +370,12 @@ mod tests {
         for _ in 0..ticks {
             battalion.step(map);
             let foes = vec![None; battalion.soldiers.len()];
-            steering::step(map, std::slice::from_mut(battalion), &foes);
+            steering::step(
+                map,
+                std::slice::from_mut(battalion),
+                &foes,
+                &vec![None; foes.len()],
+            );
         }
     }
 

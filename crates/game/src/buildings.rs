@@ -16,6 +16,7 @@ use crate::{
     loading::{MakeWorld, loaded},
     menu::{FAINT, Menu, TEXT, button_look, label},
     models,
+    powers::Aiming,
     selection::{PLAYER, Selection, ground_under},
     terrain::{drawn_height, point},
     walls::{add_piece, draw_rubble, draw_walls, links, wall_cells},
@@ -107,9 +108,15 @@ impl Plugin for BuildingsPlugin {
     }
 }
 
-/// A run condition: clicks and keys are for placing a building.
-pub fn placing(placing: Res<Placing>) -> bool {
-    placing.0.is_some()
+/// A run condition: clicks and keys are for placing a building or aiming a power.
+pub fn placing(placing: Res<Placing>, aiming: Res<Aiming>) -> bool {
+    placing.0.is_some() || aiming.0.is_some()
+}
+
+impl Placing {
+    pub fn stop(&mut self) {
+        self.0 = None;
+    }
 }
 
 impl Looks {
@@ -380,8 +387,14 @@ fn color_prices(current: Res<Match>, mut prices: Query<(&Price, &mut TextColor)>
     }
 }
 
-fn choose(click: On<Activate>, choices: Query<&Choice>, mut placing: ResMut<Placing>) {
+fn choose(
+    click: On<Activate>,
+    choices: Query<&Choice>,
+    mut placing: ResMut<Placing>,
+    mut aiming: ResMut<Aiming>,
+) {
     if let Ok(Choice(kind)) = choices.get(click.entity) {
+        aiming.0 = None;
         let turns = placing.0.as_ref().map_or(0, |plan| plan.turns);
         let kind = kind.clone();
         placing.0 = Some(Plan {

@@ -19,6 +19,7 @@ mod map;
 mod morale;
 mod orders;
 mod path;
+mod powers;
 mod river;
 mod rng;
 mod rules;
@@ -45,6 +46,7 @@ pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use hero::{Ability, Effect, HeroStats, Led, Level};
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
+pub use powers::{CannotUse, Power, PowerEffect, Ring, Zone};
 pub use river::{Cycle, Forecast, River};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
@@ -68,6 +70,12 @@ pub struct Player {
     pub researched: BTreeSet<String>,
     /// Heroes who have fallen and aren't back, with their experience.
     pub(crate) fallen: BTreeMap<String, Fx>,
+    /// To spend on powers.
+    pub(crate) points: u32,
+    /// Harm done in battle since the last point.
+    pub(crate) battle: Fx,
+    /// The powers they have, with the ticks until each can be used again.
+    pub(crate) powers: BTreeMap<String, u32>,
     pub(crate) sight: Sight,
 }
 
@@ -84,6 +92,8 @@ pub struct Sim {
     havens: Vec<Haven>,
     /// How many soldiers have fallen on each cell.
     graves: BTreeMap<Cell, u32>,
+    /// Powers at work, in the order they began.
+    zones: Vec<Zone>,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
     players: BTreeMap<PlayerId, Player>,
@@ -116,6 +126,7 @@ impl Sim {
             ranks: Ranks::builtin().unwrap_or_else(|error| panic!("{error}")),
             havens: Vec::new(),
             graves: BTreeMap::new(),
+            zones: Vec::new(),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
             players: BTreeMap::new(),
@@ -139,6 +150,9 @@ impl Sim {
                 money,
                 researched: BTreeSet::new(),
                 fallen: BTreeMap::new(),
+                points: self.data.rules.starting_points,
+                battle: Fx::ZERO,
+                powers: BTreeMap::new(),
                 sight: Sight::nothing(&self.map),
             },
         );
@@ -217,6 +231,7 @@ impl Sim {
         self.ram();
         self.shoot();
         self.land();
+        self.run_powers();
         self.remove_dead();
         self.remove_fallen();
         self.promote();
@@ -272,6 +287,10 @@ impl Sim {
             let total = battalion.stats.health * Fx::from_int(battalion.stats.soldiers as i32);
             if let Some(by) = by {
                 self.battalions[by].learn(taken, total);
+                let (own, enemy) = (self.battalions[by].owner, self.battalions[index].owner);
+                if own != enemy {
+                    self.earn_points(own, veterans::WHOLE * taken / total);
+                }
             }
         }
     }
@@ -286,6 +305,7 @@ impl Sim {
             battalion.remove_dead();
             battalion.mourn(before - battalion.soldiers.len());
         }
+        self.pay_tithes();
         self.remember_heroes();
         self.battalions.retain(|b| !b.soldiers.is_empty());
     }
@@ -302,6 +322,8 @@ impl Sim {
                     battalion.engage_on_the_way();
                 }
             }
+            Command::ChoosePower { power } => self.choose_power(player, &power),
+            Command::UsePower { power, at } => self.use_power(player, &power, at),
             Command::UseAbility { hero, ability } => self.use_ability(player, hero, &ability),
             Command::SetStance { battalions, stance } => {
                 for battalion in self.chosen(player, &battalions) {

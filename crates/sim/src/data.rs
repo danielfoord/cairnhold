@@ -5,7 +5,9 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Rules, Upgrade};
+use crate::{
+    Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Power, Rules, Upgrade, powers,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -115,6 +117,7 @@ pub struct GameData {
     pub battalions: BTreeMap<String, BattalionStats>,
     pub buildings: BTreeMap<String, BuildingStats>,
     pub upgrades: BTreeMap<String, Upgrade>,
+    pub powers: BTreeMap<String, Power>,
     pub rules: Rules,
 }
 
@@ -165,10 +168,12 @@ impl GameData {
                 }
             }
         }
+        let powers = powers::parse("powers.ron", include_str!("../../../data/powers.ron"))?;
         Ok(Self {
             battalions,
             buildings,
             upgrades,
+            powers,
             rules: Rules::builtin()?,
         })
     }
@@ -444,6 +449,17 @@ mod tests {
         for faction in data.buildings.values().map(|b| b.faction) {
             let own = data.buildings.values().filter(|b| b.faction == faction);
             assert_eq!(own.filter(|b| b.haven).count(), 1, "{faction:?}");
+        }
+    }
+
+    #[test]
+    fn powers_bring_battalions_that_there_are() {
+        let data = GameData::builtin().unwrap();
+        for (id, power) in &data.powers {
+            if let crate::PowerEffect::Summon { kind, .. } = &power.does {
+                let stats = &data.battalions[kind];
+                assert_eq!(stats.faction, power.faction, "{id}");
+            }
         }
     }
 }

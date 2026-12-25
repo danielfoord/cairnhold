@@ -13,6 +13,10 @@ pub struct Rules {
     /// What nobody may go beyond, whatever they build.
     pub most_command_points: u32,
     pub river: Cycle,
+    /// Points for powers that each player has at first.
+    pub starting_points: u32,
+    /// How much experience in battle earns a point. A battalion destroyed is 100.
+    pub point_every: u32,
 }
 
 impl Rules {
@@ -35,6 +39,9 @@ impl Rules {
         if !rules.river.is_valid() {
             let problem = "each state of the river must last longer than its warning";
             return Err(error(problem.into()));
+        }
+        if rules.point_every == 0 {
+            return Err(error("point_every must be above 0".into()));
         }
         Ok(rules)
     }
@@ -80,7 +87,7 @@ mod tests {
             let river = format!("(calm: 60, flood: 40, ice: {ice}, warning: 30)");
             let text = format!(
                 "(starting_money: 1, command_points: {points}, most_command_points: 10, \
-                 river: {river})"
+                 river: {river}, starting_points: 5, point_every: 1)"
             );
             Rules::parse("test.ron", &text).map_err(|error| error.to_string())
         };

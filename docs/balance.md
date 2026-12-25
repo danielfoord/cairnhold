@@ -181,6 +181,31 @@ called replace a summoned beast: one battalion for each 20 who fell within 20 m,
 Ours alone: coming back costs 50% of the price at level 1 and rises evenly to 125% at
 level 10. Boromir costs 50% there and the Goblin King 125%, whatever their level.
 
+## Powers
+
+Fighting earns points, and points buy powers for the whole side. See `data/powers.ron`.
+
+| Points | Valemark | After | Hollow Court | After |
+| ---: | --- | --- | --- | --- |
+| 5 | Clear Springs | Heal | Moss Tide | Tainted Land |
+| 5 | | | Crow Eyes | Cave Bats |
+| 10 | Rallying Bells | Rallying Call | Barrow Tithe | Scavenger |
+| 10 | Masons' Oath | Rebuild | | |
+| 10 | Arrow Rain | Arrow Volley | Burr Storm | Arrow Volley |
+| 15 | Ford Riders | Rohan Allies | Stag Herd | a summons of that rank |
+| 25 | Broken Weir | Earthquake | Sinkhole | Earthquake |
+
+- The prices of the four ranks, the times between uses (3, 6, 9 and 12 minutes), the
+  ranges and the damage are from there.
+- A point takes 60 experience there, where a battalion of soldiers is worth 49. Here a
+  battalion is worth 100, so a point takes 122. Both sides start with 5 points.
+- Called riders stay for 120 seconds, like the allies there.
+
+Ours alone: the warning before a strike lands (4 and 6 seconds), how much is healed and
+mended (half), the range and time of Crow Eyes (30 m, 30 s), how long the bells help
+(30 s), the tithe (10% of a battalion's price), how many riders come (2), and that the
+bells and the moss help as a leader does.
+
 ## Walls
 
 A piece of the Valemark's wall is 2 m long. It costs 25 and takes 20 seconds, however

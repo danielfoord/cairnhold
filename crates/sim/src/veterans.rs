@@ -7,7 +7,7 @@ use crate::morale::CALM;
 use crate::{Battalion, BuildingId, DataError, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
 /// Experience for destroying a whole battalion.
-const WHOLE: Fx = Fx::from_int(100);
+pub(crate) const WHOLE: Fx = Fx::from_int(100);
 /// Metres from a haven within which battalions get replacements.
 pub const HAVEN_REACH: i32 = 18;
 /// Ticks between replacements.

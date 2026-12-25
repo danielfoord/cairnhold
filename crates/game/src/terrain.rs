@@ -72,15 +72,6 @@ fn point(x: f32, y: f32) -> SimVec2 {
     SimVec2::new(fixed(x), fixed(y))
 }
 
-/// Where a point on the map is drawn. East is +x and north is -z.
-pub fn to_world(map: &Map, point: SimVec2) -> Vec3 {
-    Vec3::new(
-        point.x.to_f32(),
-        map.height_at(point).to_f32(),
-        -point.y.to_f32(),
-    )
-}
-
 /// Height of the drawn ground, in metres east and north of the map's corner.
 ///
 /// It is the simulation's height wherever soldiers can walk. Crags get extra
@@ -94,7 +85,7 @@ pub fn drawn_height(map: &Map, x: f32, y: f32) -> f32 {
     let p = Vec2::new(x, y);
     if beyond > 0.0 {
         // Leave the river's valley open, so it runs off into the distance.
-        let land = ((height - 0.5) / 2.0).clamp(0.0, 1.0);
+        let land = ((height - 0.5) / 7.0).clamp(0.0, 1.0).powi(2);
         let rise = (beyond / 90.0).min(1.6).powf(1.4);
         return height + land * rise * (4.0 + 34.0 * noise::fractal(p / 70.0, 5, 5).powf(1.5));
     }

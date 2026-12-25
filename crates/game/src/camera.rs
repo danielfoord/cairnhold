@@ -1,0 +1,255 @@
+//! The player's view: a camera that circles a point on the ground.
+
+use std::f32::consts::TAU;
+
+use bevy::{
+    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
+    pbr::{DistanceFog, FogFalloff},
+    post_process::bloom::Bloom,
+    prelude::*,
+    window::PrimaryWindow,
+};
+use cairnhold_sim::Map;
+
+use crate::{HAZE, Match, options::View, terrain::drawn_height};
+
+const NEAREST: f32 = 14.0;
+const FARTHEST: f32 = 110.0;
+/// Lowest the camera may be above the ground, in metres.
+const CLEARANCE: f32 = 3.0;
+/// Pixels from the window's edge where the view starts to scroll.
+const EDGE: f32 = 6.0;
+
+pub struct CameraPlugin {
+    pub start: Option<View>,
+}
+
+/// What the camera looks at. The camera itself is placed from this.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Focus {
+    /// Metres east and north.
+    at: Vec2,
+    distance: f32,
+    /// Radians clockwise from looking north.
+    turn: f32,
+}
+
+/// Where the player is steering to. `Focus` follows it smoothly.
+#[derive(Resource)]
+struct Goal(Focus);
+
+impl Plugin for CameraPlugin {
+    fn build(&self, app: &mut App) {
+        let map = app.world().resource::<Match>().0.map();
+        let middle = map_size(map) / 2.0;
+        let start = self.start.unwrap_or(View {
+            east: middle.x,
+            north: middle.y,
+            distance: 62.0,
+            turn: 0.0,
+        });
+        let focus = Focus {
+            at: Vec2::new(start.east, start.north),
+            distance: start.distance,
+            turn: start.turn.to_radians(),
+        }
+        .limited(map);
+        app.insert_resource(focus)
+            .insert_resource(Goal(focus))
+            .add_systems(Startup, spawn)
+            .add_systems(Update, (steer, follow, place).chain());
+    }
+}
+
+fn map_size(map: &Map) -> Vec2 {
+    Vec2::new(map.size().x.to_f32(), map.size().y.to_f32())
+}
+
+impl Focus {
+    /// Kept on the map and within the zoom limits.
+    fn limited(self, map: &Map) -> Self {
+        Self {
+            at: self.at.clamp(Vec2::ZERO, map_size(map)),
+            distance: self.distance.clamp(NEAREST, FARTHEST),
+            turn: self.turn,
+        }
+    }
+
+    /// Moved by `amount` as seen on screen: x to the right, y away.
+    fn panned(self, amount: Vec2) -> Self {
+        let away = Vec2::new(self.turn.sin(), self.turn.cos());
+        let right = Vec2::new(away.y, -away.x);
+        Self {
+            at: self.at + right * amount.x + away * amount.y,
+            ..self
+        }
+    }
+
+    fn camera(self, map: &Map) -> Transform {
+        // Flatter when close, to see faces; steeper when far, to see the field.
+        let out = ((self.distance - NEAREST) / (FARTHEST - NEAREST)).sqrt();
+        let pitch = 24_f32.to_radians().lerp(54_f32.to_radians(), out);
+        let target = Vec3::new(
+            self.at.x,
+            drawn_height(map, self.at.x, self.at.y).max(0.0) + 1.0,
+            -self.at.y,
+        );
+        let back = Vec3::new(-self.turn.sin(), 0.0, self.turn.cos());
+        let mut eye = target + (back * pitch.cos() + Vec3::Y * pitch.sin()) * self.distance;
+        eye.y = eye
+            .y
+            .max(drawn_height(map, eye.x, -eye.z).max(0.0) + CLEARANCE);
+        Transform::from_translation(eye).looking_at(target, Vec3::Y)
+    }
+}
+
+fn spawn(mut commands: Commands, focus: Res<Focus>, current: Res<Match>) {
+    commands.spawn((
+        Camera3d::default(),
+        focus.camera(current.0.map()),
+        Bloom::NATURAL,
+        DistanceFog {
+            color: HAZE,
+            directional_light_color: Color::srgba(1.0, 0.85, 0.6, 0.35),
+            directional_light_exponent: 12.0,
+            falloff: FogFalloff::from_visibility_squared(900.0),
+        },
+    ));
+}
+
+/// Which way the pointer pushes the view: nonzero only at the window's edges.
+fn edge_push(pointer: Vec2, window: Vec2) -> Vec2 {
+    let push = |at: f32, size: f32| f32::from(at >= size - EDGE) - f32::from(at <= EDGE);
+    // Window positions count downwards.
+    Vec2::new(push(pointer.x, window.x), -push(pointer.y, window.y))
+}
+
+fn steer(
+    mut goal: ResMut<Goal>,
+    current: Res<Match>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    time: Res<Time>,
+) {
+    let (Some(keys), Some(buttons), Some(window)) = (keys, buttons, window) else {
+        return;
+    };
+    let axis = |more: [KeyCode; 2], less: [KeyCode; 2]| {
+        f32::from(keys.any_pressed(more)) - f32::from(keys.any_pressed(less))
+    };
+    let mut push = Vec2::new(
+        axis(
+            [KeyCode::KeyD, KeyCode::ArrowRight],
+            [KeyCode::KeyA, KeyCode::ArrowLeft],
+        ),
+        axis(
+            [KeyCode::KeyW, KeyCode::ArrowUp],
+            [KeyCode::KeyS, KeyCode::ArrowDown],
+        ),
+    );
+    if window.focused
+        && let Some(pointer) = window.cursor_position()
+    {
+        push += edge_push(pointer, window.size());
+    }
+    let mut next = goal.0;
+    let seconds = time.delta_secs();
+    // Faster from higher up, so the ground crosses the screen at a steady rate.
+    next = next.panned(push.clamp_length_max(1.0) * next.distance * 0.9 * seconds);
+    next.turn += axis([KeyCode::KeyE; 2], [KeyCode::KeyQ; 2]) * 1.8 * seconds;
+    if buttons.pressed(MouseButton::Middle) {
+        next.turn += motion.delta.x * 0.005;
+    }
+    let notches = match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+    };
+    next.distance *= 0.88_f32.powf(notches);
+    goal.0 = next.limited(current.0.map());
+}
+
+fn follow(mut focus: ResMut<Focus>, mut goal: ResMut<Goal>, time: Res<Time>) {
+    let share = 1.0 - (-14.0 * time.delta_secs()).exp();
+    focus.at = focus.at.lerp(goal.0.at, share);
+    focus.distance = focus.distance.lerp(goal.0.distance, share);
+    focus.turn = focus.turn.lerp(goal.0.turn, share);
+    // Unwind whole turns from both together, so nothing jumps.
+    if focus.turn.abs() > TAU {
+        let whole = TAU * focus.turn.signum();
+        focus.turn -= whole;
+        goal.0.turn -= whole;
+    }
+}
+
+fn place(
+    focus: Res<Focus>,
+    current: Res<Match>,
+    mut camera: Single<&mut Transform, With<Camera3d>>,
+) {
+    **camera = focus.camera(current.0.map());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn focus(x: f32, y: f32, distance: f32, turn: f32) -> Focus {
+        Focus {
+            at: Vec2::new(x, y),
+            distance,
+            turn,
+        }
+    }
+
+    #[test]
+    fn stays_on_the_map_and_within_zoom_limits() {
+        let map = Map::river_valley(0);
+        let far = focus(-50.0, 9_999.0, 9_999.0, 0.0).limited(&map);
+        assert_eq!(far, focus(0.0, map_size(&map).y, FARTHEST, 0.0));
+        assert_eq!(focus(9.0, 9.0, 0.0, 0.0).limited(&map).distance, NEAREST);
+    }
+
+    #[test]
+    fn stays_above_the_ground_everywhere() {
+        let map = Map::river_valley(0);
+        for i in 0..2_000 {
+            let place = focus(
+                (i * 37 % 193) as f32,
+                (i * 71 % 193) as f32,
+                [NEAREST, 30.0, FARTHEST][i % 3],
+                i as f32,
+            );
+            let eye = place.camera(&map).translation;
+            let above = eye.y - drawn_height(&map, eye.x, -eye.z);
+            assert!(above > CLEARANCE - 0.01, "{above} above ground: {place:?}");
+        }
+    }
+
+    #[test]
+    fn panning_follows_the_screen() {
+        let north = focus(50.0, 50.0, 50.0, 0.0).panned(Vec2::Y);
+        assert!(north.at.distance(Vec2::new(50.0, 51.0)) < 0.001);
+        // Turned to face east: away is east, and right is south.
+        let east = focus(50.0, 50.0, 50.0, TAU / 4.0);
+        assert!(east.panned(Vec2::Y).at.distance(Vec2::new(51.0, 50.0)) < 0.001);
+        assert!(east.panned(Vec2::X).at.distance(Vec2::new(50.0, 49.0)) < 0.001);
+    }
+
+    #[test]
+    fn camera_faces_the_way_it_is_turned() {
+        let map = Map::river_valley(0);
+        let forward = focus(90.0, 90.0, 50.0, TAU / 4.0).camera(&map).forward();
+        assert!(forward.x > 0.5 && forward.z.abs() < 0.01, "{forward:?}");
+    }
+
+    #[test]
+    fn scrolls_only_at_the_edges() {
+        let window = Vec2::new(800.0, 600.0);
+        assert_eq!(edge_push(Vec2::new(400.0, 300.0), window), Vec2::ZERO);
+        assert_eq!(edge_push(Vec2::new(799.0, 300.0), window), Vec2::X);
+        assert_eq!(edge_push(Vec2::new(400.0, 1.0), window), Vec2::Y);
+    }
+}

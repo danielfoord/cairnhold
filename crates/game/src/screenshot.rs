@@ -118,42 +118,13 @@ fn is_blank(pixels: &[u8]) -> bool {
     pixels.iter().all(|pixel| *pixel == pixels[0])
 }
 
-/// Reads the screenshot path, if one was asked for.
-pub fn path_from_args(args: impl IntoIterator<Item = String>) -> Result<Option<PathBuf>, String> {
-    let mut args = args.into_iter();
-    let mut path = None;
-    while let Some(flag) = args.next() {
-        if flag != "--screenshot" {
-            return Err(format!("unknown argument: {flag}"));
-        }
-        path = Some(args.next().ok_or("--screenshot needs a file")?.into());
-    }
-    Ok(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn parse(args: &[&str]) -> Result<Option<PathBuf>, String> {
-        path_from_args(args.iter().map(|arg| arg.to_string()))
-    }
 
     #[test]
     fn spots_a_blank_picture() {
         assert!(is_blank(&[0, 0, 0, 255, 0, 0, 0, 255]));
         assert!(!is_blank(&[0, 0, 0, 255, 0, 9, 0, 255]));
-    }
-
-    #[test]
-    fn reads_the_path() {
-        assert_eq!(parse(&[]), Ok(None));
-        assert_eq!(parse(&["--screenshot", "a.png"]), Ok(Some("a.png".into())));
-    }
-
-    #[test]
-    fn rejects_bad_arguments() {
-        assert!(parse(&["--screenshot"]).is_err());
-        assert!(parse(&["--picture", "a.png"]).is_err());
     }
 }

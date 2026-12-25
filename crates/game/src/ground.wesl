@@ -31,6 +31,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let broad = noise(p.xz / 170.0);
     let mid = noise(turned / 37.0);
     let fine = noise(p.xz / 7.0);
+    // Detail for close views. Smaller mipmaps fade it out with distance.
+    let close = noise(turned / 1.3);
     let rock_large = rock_noise(p, n, 1.0 / 19.0);
     let rock_small = rock_noise(p, n, 1.0 / 5.0);
 
@@ -44,8 +46,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var grass = mix(vec3(0.050, 0.085, 0.018), vec3(0.120, 0.150, 0.035), smoothstep(0.3, 0.7, broad.r));
     grass = mix(grass, vec3(0.185, 0.170, 0.060), smoothstep(0.48, 0.72, mid.r) * 0.65);
     grass *= 0.62 + 0.75 * fine.a * (0.6 + 0.8 * fine.g);
+    grass *= 0.45 + 1.1 * close.a;
 
-    let earth = mix(vec3(0.105, 0.068, 0.036), vec3(0.190, 0.135, 0.078), fine.r) * (0.75 + 0.5 * fine.g);
+    let earth = mix(vec3(0.105, 0.068, 0.036), vec3(0.190, 0.135, 0.078), fine.r) * (0.75 + 0.5 * fine.g) * (0.55 + 0.9 * close.g);
     let pebbles = smoothstep(0.0, 0.45, noise(turned / 2.7).b) * (0.55 + 0.45 * mid.g);
     let gravel = mix(vec3(0.120, 0.098, 0.068), vec3(0.310, 0.270, 0.205), fine.g * 0.45 + fine.r * 0.3 + pebbles * 0.25);
 

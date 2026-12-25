@@ -9,6 +9,7 @@ mod charge;
 mod command;
 mod damage;
 mod data;
+mod economy;
 mod fight;
 mod fixed;
 mod hash;
@@ -28,6 +29,7 @@ pub use building::{Building, BuildingId, BuildingStats, Refusal, Site, TERRITORY
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
+pub use economy::{Claim, Income, STARTING_MONEY};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
@@ -42,6 +44,7 @@ pub const TICKS_PER_SECOND: u32 = 20;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Player {
     pub faction: Faction,
+    pub money: u32,
 }
 
 /// A running match.
@@ -99,9 +102,10 @@ impl Sim {
         }
     }
 
-    /// Adds a player, who can then build.
+    /// Adds a player with the usual money, who can then build.
     pub fn join(&mut self, player: PlayerId, faction: Faction) {
-        self.players.insert(player, Player { faction });
+        let money = STARTING_MONEY;
+        self.players.insert(player, Player { faction, money });
     }
 
     /// Adds a battalion in formation, on the nearest ground that can be walked on.
@@ -151,6 +155,7 @@ impl Sim {
             }
         }
         self.raise();
+        self.earn();
         self.flee();
         self.chase();
         for battalion in &mut self.battalions {
@@ -245,7 +250,7 @@ impl Sim {
                 }
             }
             Command::Build { kind, site } => {
-                self.build(player, &kind, site);
+                self.buy_building(player, &kind, site);
             }
         }
     }

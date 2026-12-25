@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+use crate::economy::{Claim, Income};
 use crate::path::FlowField;
 use crate::{
     Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
@@ -29,9 +30,18 @@ pub struct BuildingStats {
     pub health: Fx,
     /// Cells across the front, and from front to back.
     pub size: (i32, i32),
+    /// Metres around its middle where it claims land.
+    #[serde(default = "small_claim")]
+    pub claims: Fx,
+    #[serde(default)]
+    pub income: Option<Income>,
     /// Whether battalions get replacements near it.
     #[serde(default)]
     pub haven: bool,
+}
+
+fn small_claim() -> Fx {
+    Fx::from_int(5)
 }
 
 /// A place for a building.
@@ -54,6 +64,7 @@ pub enum Refusal {
     EnemyLand,
     SoldiersInTheWay,
     BlocksTheWay,
+    TooExpensive,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -65,6 +76,9 @@ pub struct Building {
     pub(crate) site: Site,
     /// Ticks that it has been going up.
     pub(crate) built: u32,
+    pub(crate) claim: Claim,
+    /// Ticks since it last paid.
+    pub(crate) earned_for: u32,
 }
 
 impl fmt::Display for Refusal {
@@ -78,6 +92,7 @@ impl fmt::Display for Refusal {
             Self::EnemyLand => "Too close to an enemy building",
             Self::SoldiersInTheWay => "Soldiers are in the way",
             Self::BlocksTheWay => "Would block the only way through",
+            Self::TooExpensive => "Not enough money",
         })
     }
 }
@@ -89,6 +104,16 @@ impl BuildingStats {
             (!self.name.is_empty(), "name", "must not be empty"),
             (self.build_time > Fx::ZERO, "build_time", "must be above 0"),
             (self.health > Fx::ZERO, "health", "must be above 0"),
+            (
+                self.claims >= Fx::ONE && self.claims <= Fx::from_int(60),
+                "claims",
+                "must be from 1 to 60",
+            ),
+            (
+                self.income.is_none_or(|income| income.ticks() > 0),
+                "income.every",
+                "must be above 0",
+            ),
             (
                 sides.contains(&self.size.0) && sides.contains(&self.size.1),
                 "size",
@@ -244,6 +269,16 @@ fn ground_allows(map: &Map, size: (i32, i32), site: Site) -> Result<(), Refusal>
 impl Sim {
     /// Whether a player may put a building there now, and if not, why.
     pub fn can_build(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
+        self.can_stand(player, kind, site)?;
+        let cost = self.data.buildings.get(kind).map_or(0, |stats| stats.cost);
+        if cost > self.money(player) {
+            return Err(Refusal::TooExpensive);
+        }
+        Ok(())
+    }
+
+    /// The same, whatever it costs.
+    fn can_stand(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
         let own = self.players.get(&player);
         let stats = self.data.buildings.get(kind);
         let (Some(own), Some(stats)) = (own, stats) else {
@@ -278,7 +313,8 @@ impl Sim {
         Ok(())
     }
 
-    /// The nearest place to a point where a player may put a building now.
+    /// The nearest place to a point where a player may put a building now, if they
+    /// have the money.
     pub fn nearest_site(
         &self,
         player: PlayerId,
@@ -300,12 +336,21 @@ impl Sim {
         corners
             .into_iter()
             .map(|corner| Site { corner, turns })
-            .find(|&site| self.can_build(player, kind, site).is_ok())
+            .find(|&site| self.can_stand(player, kind, site).is_ok())
     }
 
-    /// Starts a building, if it may stand there.
-    pub(crate) fn build(&mut self, player: PlayerId, kind: &str, site: Site) -> Option<BuildingId> {
-        self.can_build(player, kind, site).ok()?;
+    /// Starts a building that a player pays for, if it may stand there.
+    pub(crate) fn buy_building(&mut self, player: PlayerId, kind: &str, site: Site) {
+        if self.can_build(player, kind, site).is_ok()
+            && let Some(id) = self.build(player, kind, site)
+            && let Some(cost) = self.building(id).map(|building| building.stats.cost)
+            && let Some(player) = self.players.get_mut(&player)
+        {
+            player.money -= cost;
+        }
+    }
+
+    fn build(&mut self, player: PlayerId, kind: &str, site: Site) -> Option<BuildingId> {
         let stats = self.data.buildings.get(kind)?.clone();
         let id = BuildingId(self.next_building);
         self.next_building += 1;
@@ -318,19 +363,22 @@ impl Sim {
             stats,
             site,
             built: 0,
+            claim: Claim::default(),
+            earned_for: 0,
         });
+        self.share_land();
         self.find_new_routes();
         Some(id)
     }
 
-    /// Adds a finished building. For setting up a match, not for use during one.
+    /// Adds a finished building for free. For setting up a match, not for use during one.
     pub fn found(
         &mut self,
         player: PlayerId,
         kind: &str,
         site: Site,
     ) -> Result<BuildingId, Refusal> {
-        self.can_build(player, kind, site)?;
+        self.can_stand(player, kind, site)?;
         let id = self.build(player, kind, site).ok_or(Refusal::NotYours)?;
         let index = self.buildings.len() - 1;
         self.buildings[index].built = self.buildings[index].stats.build_ticks();

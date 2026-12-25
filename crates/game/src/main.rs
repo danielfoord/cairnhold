@@ -108,6 +108,10 @@ fn main() -> AppExit {
             if options.fight {
                 start_fight(&mut sim);
             }
+            if options.upgraded {
+                let all: Vec<_> = sim.battalions().iter().map(|b| b.id()).collect();
+                all.into_iter().for_each(|id| sim.fit_out(id));
+            }
             if options.town {
                 found_town(&mut sim);
             }

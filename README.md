@@ -70,6 +70,8 @@ disk. Later builds take seconds.
   Shift places another, and Escape or a right click cancels.
 - Train: click a building, then pick from the list at the bottom right. Right click
   the ground or a battalion to say where new ones go.
+- Upgrades: research them in a Hammer Mill, then select battalions and buy them at the
+  bottom right
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout

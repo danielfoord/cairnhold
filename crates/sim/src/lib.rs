@@ -23,6 +23,7 @@ mod shoot;
 mod siege;
 mod steering;
 mod training;
+mod upgrades;
 mod veterans;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,7 @@ pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
 pub use siege::BuildingRank;
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
+pub use upgrades::{CannotUpgrade, Gain, Study, Upgrade};
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
 
 /// Simulation steps per second of game time.
@@ -51,6 +53,8 @@ pub const TICKS_PER_SECOND: u32 = 20;
 pub struct Player {
     pub faction: Faction,
     pub money: u32,
+    /// The upgrades they can buy for battalions, by their names in the data.
+    pub researched: BTreeSet<String>,
 }
 
 /// A running match.
@@ -111,7 +115,14 @@ impl Sim {
     /// Adds a player with the usual money, who can then build.
     pub fn join(&mut self, player: PlayerId, faction: Faction) {
         let money = self.data.rules.starting_money;
-        self.players.insert(player, Player { faction, money });
+        self.players.insert(
+            player,
+            Player {
+                faction,
+                money,
+                researched: BTreeSet::new(),
+            },
+        );
     }
 
     /// Adds a battalion in formation, on the nearest ground that can be walked on.
@@ -163,6 +174,7 @@ impl Sim {
         self.raise();
         self.earn();
         self.train_all();
+        self.improve();
         self.repair();
         self.flee();
         self.chase();
@@ -268,6 +280,12 @@ impl Sim {
                 building,
             } => self.attack_building(player, &battalions, building),
             Command::Repair { building } => self.toggle_repair(player, building),
+            Command::Research { building, upgrade } => self.research(player, building, &upgrade),
+            Command::CancelResearch { building } => self.cancel_research(player, building),
+            Command::Upgrade {
+                battalions,
+                upgrade,
+            } => self.upgrade(player, &battalions, &upgrade),
             Command::Train { building, kind } => self.train(player, building, &kind),
             Command::CancelTraining { building, place } => {
                 self.cancel_training(player, building, place);

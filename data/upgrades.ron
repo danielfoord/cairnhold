@@ -1,0 +1,11 @@
+// What a side can research, once, and then buy for each battalion. Times are in seconds.
+// What an upgrade does for a battalion is in battalions.ron.
+// See docs/balance.md for where the numbers are from.
+{
+    "river_steel": (name: "River Steel", faction: Valemark, research_cost: 1000, research_time: 30.0, cost: 300, time: 10.0),
+    "pitch_arrows": (name: "Pitch Arrows", faction: Valemark, research_cost: 1000, research_time: 30.0, cost: 300, time: 10.0),
+    "ford_plate": (name: "Ford Plate", faction: Valemark, research_cost: 1000, research_time: 30.0, cost: 300, time: 10.0),
+    "flint_edges": (name: "Flint Edges", faction: HollowCourt, research_cost: 1000, research_time: 30.0, cost: 250, time: 10.0),
+    "ember_burrs": (name: "Ember Burrs", faction: HollowCourt, research_cost: 1000, research_time: 30.0, cost: 250, time: 10.0),
+    "ironbark": (name: "Ironbark", faction: HollowCourt, research_cost: 1000, research_time: 30.0, cost: 250, time: 10.0),
+}

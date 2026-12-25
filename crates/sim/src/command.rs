@@ -45,6 +45,18 @@ pub enum Command {
     Train { building: BuildingId, kind: String },
     /// Take a battalion out of a queue and get its price back. 0 is the first.
     CancelTraining { building: BuildingId, place: usize },
+    /// Pay for research in a building.
+    Research {
+        building: BuildingId,
+        upgrade: String,
+    },
+    /// Stop a building's research and get its price back.
+    CancelResearch { building: BuildingId },
+    /// Buy an upgrade for each of some battalions.
+    Upgrade {
+        battalions: Vec<BattalionId>,
+        upgrade: String,
+    },
     /// Say where a building's new battalions go.
     SetRally { building: BuildingId, rally: Rally },
 }

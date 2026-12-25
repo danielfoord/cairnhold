@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, BuildingStats, Fx, Rules};
+use crate::{Armour, Attack, BuildingStats, Fx, Gain, Rules, Upgrade};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -57,6 +57,9 @@ pub struct BattalionStats {
     /// For archers and the like, who fight hand to hand only when they have to.
     #[serde(default)]
     pub ranged: Option<Ranged>,
+    /// What each upgrade does for it, by the upgrades' names in the data.
+    #[serde(default)]
+    pub upgrades: BTreeMap<String, Gain>,
 }
 
 /// Shooting. Distances are in metres.
@@ -64,6 +67,9 @@ pub struct BattalionStats {
 #[serde(deny_unknown_fields)]
 pub struct Ranged {
     pub attack: Attack,
+    /// What a burning shot does besides.
+    #[serde(default)]
+    pub fire: Option<Attack>,
     pub range: Fx,
     /// Enemies nearer than this can't be shot.
     pub min_range: Fx,
@@ -92,6 +98,7 @@ impl std::error::Error for DataError {}
 pub struct GameData {
     pub battalions: BTreeMap<String, BattalionStats>,
     pub buildings: BTreeMap<String, BuildingStats>,
+    pub upgrades: BTreeMap<String, Upgrade>,
     pub rules: Rules,
 }
 
@@ -120,12 +127,37 @@ impl GameData {
         }
         let buildings =
             parse_buildings("buildings.ron", include_str!("../../../data/buildings.ron"))?;
+        let upgrades = parse_upgrades()?;
+        for (id, stats) in &battalions {
+            for upgrade in stats.upgrades.keys() {
+                if upgrades.get(upgrade).map(|u| u.faction) != Some(stats.faction) {
+                    return Err(error(format!("{id}: no upgrade {upgrade} for its faction")));
+                }
+            }
+        }
         Ok(Self {
             battalions,
             buildings,
+            upgrades,
             rules: Rules::builtin()?,
         })
     }
+}
+
+fn parse_upgrades() -> Result<BTreeMap<String, Upgrade>, DataError> {
+    let error = |problem: String| DataError {
+        file: "upgrades.ron".into(),
+        problem,
+    };
+    let text = include_str!("../../../data/upgrades.ron");
+    let upgrades: BTreeMap<String, Upgrade> =
+        ron::from_str(text).map_err(|e| error(e.to_string()))?;
+    for (id, stats) in &upgrades {
+        stats
+            .check()
+            .map_err(|(field, rule)| error(format!("{id}: {field} {rule}")))?;
+    }
+    Ok(upgrades)
 }
 
 fn parse_buildings(file: &str, text: &str) -> Result<BTreeMap<String, BuildingStats>, DataError> {
@@ -313,6 +345,33 @@ mod tests {
             error,
             "test.ron: hut: size must be from 1 to 12 cells each way"
         );
+    }
+
+    #[test]
+    fn every_upgrade_can_be_researched_and_helps_someone() {
+        let data = GameData::builtin().unwrap();
+        for (id, upgrade) in &data.upgrades {
+            let workshops = data
+                .buildings
+                .values()
+                .filter(|b| b.researches.contains(id));
+            let factions: Vec<_> = workshops.map(|b| b.faction).collect();
+            assert_eq!(factions, [upgrade.faction], "{id}");
+            let mut battalions = data.battalions.values();
+            assert!(battalions.any(|b| b.upgrades.contains_key(id)), "{id}");
+        }
+        let researched = data.buildings.values().flat_map(|b| &b.researches);
+        for id in researched {
+            assert!(data.upgrades.contains_key(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn upgrades_must_be_known() {
+        let text = include_str!("../../../data/battalions.ron");
+        let error = GameData::parse("test.ron", &text.replace("\"ironbark\"", "\"iron\""));
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains("no upgrade iron"), "{error}");
     }
 
     #[test]

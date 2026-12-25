@@ -18,7 +18,19 @@ pub struct Projectile {
     pub shot: u64,
     pub lands: u64,
     pub(crate) attack: Attack,
+    pub(crate) fire: Option<Attack>,
     pub(crate) at: Mark,
+}
+
+impl Projectile {
+    /// Whether it is on fire.
+    pub fn burns(&self) -> bool {
+        self.fire.is_some()
+    }
+
+    fn attacks(&self) -> impl Iterator<Item = Attack> {
+        [self.attack].into_iter().chain(self.fire)
+    }
 }
 
 /// What something was shot at.
@@ -86,6 +98,7 @@ impl Sim {
                     shot: self.tick,
                     lands: self.tick + u64::from(ticks(distance / ranged.speed)).max(1),
                     attack: ranged.attack,
+                    fire: ranged.fire,
                     at,
                 });
                 self.next_projectile += 1;
@@ -105,7 +118,9 @@ impl Sim {
             let at = match projectile.at {
                 Mark::Soldier(at) => at,
                 Mark::Building(building) => {
-                    self.hurt_building(building, projectile.attack);
+                    for attack in projectile.attacks() {
+                        self.hurt_building(building, attack);
+                    }
                     continue;
                 }
             };
@@ -116,7 +131,9 @@ impl Sim {
             });
             if let Some((id, slot, facing)) = hit {
                 let side = fight::side(facing, projectile.from - projectile.to);
-                self.hurt_from(id, slot, projectile.attack, side, Some(projectile.by));
+                for attack in projectile.attacks() {
+                    self.hurt_from(id, slot, attack, side, Some(projectile.by));
+                }
             }
         }
     }

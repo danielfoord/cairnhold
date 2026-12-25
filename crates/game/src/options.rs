@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::settings::Preset;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -16,7 +16,8 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --fight       start with the two armies attacking each other
   --build       start with a kind of building ready to place, such as millstead
   --town        start with one of each building, and battalions in training
-  --select      start with a kind of building selected, such as muster_hall";
+  --select      start with a kind of building selected, such as muster_hall
+  --upgraded    start with every upgrade on every battalion";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +40,7 @@ pub struct Options {
     pub build: Option<String>,
     pub town: bool,
     pub select: Option<String>,
+    pub upgraded: bool,
 }
 
 impl Options {
@@ -55,6 +57,7 @@ impl Options {
                 "--settings" => options.settings = true,
                 "--fight" => options.fight = true,
                 "--build" => options.build = Some(value()?),
+                "--upgraded" => options.upgraded = true,
                 "--town" => options.town = true,
                 "--select" => options.select = Some(value()?),
                 "--quality" => {

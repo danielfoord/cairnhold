@@ -20,6 +20,10 @@
         attack_every: 1.5,
         morale: 110.0,
         revenge: 10.0,
+        upgrades: {
+            "river_steel": (attack: Some(80.0)),
+            "ford_plate": (armour: Some(HeavySoldier)),
+        },
     ),
     "reedguard": (
         name: "Reedguard",
@@ -39,6 +43,10 @@
         morale: 100.0,
         revenge: 250.0,
         braces: true,
+        upgrades: {
+            "river_steel": (attack: Some(100.0)),
+            "ford_plate": (armour: Some(HeavyPikeman)),
+        },
     ),
     "weirbow": (
         name: "Weirbow",
@@ -64,6 +72,10 @@
             speed: 32.0,
             every: 2.75,
         )),
+        upgrades: {
+            "pitch_arrows": (fire: Some(25.0)),
+            "ford_plate": (armour: Some(HeavyArcher)),
+        },
     ),
     "fordlance": (
         name: "Fordlance",
@@ -82,6 +94,10 @@
         attack_every: 1.5,
         morale: 110.0,
         trample: Some((damage: 80.0, kind: Crush)),
+        upgrades: {
+            "river_steel": (attack: Some(120.0)),
+            "ford_plate": (armour: Some(HeavyRider)),
+        },
     ),
     "mossbound": (
         name: "Mossbound",
@@ -100,6 +116,10 @@
         attack_every: 0.767,
         morale: 90.0,
         revenge: 10.0,
+        upgrades: {
+            "flint_edges": (attack: Some(35.0)),
+            "ironbark": (armour: Some(HeavySwarm)),
+        },
     ),
     "thornhedge": (
         name: "Thornhedge",
@@ -119,6 +139,10 @@
         morale: 95.0,
         revenge: 250.0,
         braces: true,
+        upgrades: {
+            "flint_edges": (attack: Some(175.0)),
+            "ironbark": (armour: Some(HeavyBrute)),
+        },
     ),
     "burrcaster": (
         name: "Burrcaster",
@@ -144,6 +168,10 @@
             speed: 30.0,
             every: 2.75,
         )),
+        upgrades: {
+            "ember_burrs": (fire: Some(25.0)),
+            "ironbark": (armour: Some(HeavySwarmArcher)),
+        },
     ),
     "rootstag": (
         name: "Rootstag",
@@ -162,5 +190,8 @@
         attack_every: 2.2,
         morale: 100.0,
         trample: Some((damage: 160.0, kind: Crush)),
+        upgrades: {
+            "flint_edges": (attack: Some(240.0)),
+        },
     ),
 }

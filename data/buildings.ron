@@ -79,6 +79,7 @@
         health: 1500.0,
         armour: Workshop,
         size: (4, 3),
+        researches: ["river_steel", "pitch_arrows", "ford_plate"],
         ranks: [
             (experience: 750, health: 1500, speed: 110),
             (experience: 4000, health: 1500, speed: 125),
@@ -161,6 +162,7 @@
         health: 1500.0,
         armour: Workshop,
         size: (5, 5),
+        researches: ["flint_edges", "ember_burrs", "ironbark"],
         ranks: [
             (experience: 2400, health: 1500, speed: 110),
             (experience: 4800, health: 1500, speed: 125),

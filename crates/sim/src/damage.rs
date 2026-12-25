@@ -37,6 +37,10 @@ pub enum Armour {
     HeavySwarm,
     HeavyBrute,
     HeavySwarmArcher,
+    /// Engines, with their crews, and giants.
+    Ram,
+    Thrower,
+    Giant,
     /// Where battalions are trained.
     Hall,
     Workshop,
@@ -73,7 +77,7 @@ impl DamageType {
 }
 
 impl Armour {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 24] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -89,6 +93,9 @@ impl Armour {
         Self::HeavySwarm,
         Self::HeavyBrute,
         Self::HeavySwarmArcher,
+        Self::Ram,
+        Self::Thrower,
+        Self::Giant,
         Self::Hall,
         Self::Workshop,
         Self::Farm,

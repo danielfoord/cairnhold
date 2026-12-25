@@ -263,7 +263,7 @@ impl Site {
     }
 
     /// Metres from a point to the nearest edge, or zero inside.
-    fn distance(&self, size: (i32, i32), point: Vec2) -> Fx {
+    pub(crate) fn distance(&self, size: (i32, i32), point: Vec2) -> Fx {
         let (east, north) = self.extent(size);
         let outside = |at: Fx, corner: i32, cells: i32| {
             let low = Fx::from_int(corner * CELL_SIZE);
@@ -594,7 +594,7 @@ impl Sim {
         let map = &self.map;
         for battalion in &mut self.battalions {
             let from = battalion.position;
-            let map = map.for_player(battalion.owner);
+            let map = map.for_battalion(battalion);
             let route = |at: Vec2| Some(Arc::new(FlowField::new(map, Cell::containing(at))));
             battalion.post = map.nearest_open_point(battalion.post, from);
             if let Some(to) = &mut battalion.destination {

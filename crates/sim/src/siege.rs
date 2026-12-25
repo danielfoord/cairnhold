@@ -115,6 +115,7 @@ impl Battalion {
             && self.target.is_none()
             && self.destination.is_none()
             && self.stats.ranged.is_none()
+            && !self.stats.crewed
     }
 }
 
@@ -131,7 +132,7 @@ impl Sim {
             let (from, owner) = (battalion.position, battalion.owner);
             let building = self.building(id).filter(|b| b.owner != owner);
             let wall = building.map(|building| building.nearest_point(from));
-            let map = self.map.for_player(owner);
+            let map = self.map.for_battalion(battalion);
             let battalion = &mut self.battalions[index];
             let Some(wall) = wall else {
                 battalion.siege = None;
@@ -141,8 +142,25 @@ impl Sim {
                 continue;
             };
             let way = wall - from;
-            let near = battalion.shoots_from(&self.map).max(AT_THE_WALL);
+            let near = match battalion.stats.ranged {
+                Some(_) => battalion.shoots_from(&self.map),
+                // A little less than its reach.
+                None if battalion.stats.crewed => battalion.stats.reach * Fx::ratio(9, 10),
+                None => AT_THE_WALL,
+            };
+            let too_near = battalion.stats.ranged.map_or(Fx::ZERO, |r| r.min_range);
             battalion.march = None;
+            if way.length() < too_near {
+                // Back, until it can shoot. If there's no room, it waits.
+                let back = too_near + Fx::from_int(3) - way.length();
+                let away = map.nearest_open_point(from - way.normalized() * back, from);
+                battalion.destination = Some(Destination {
+                    at: away,
+                    facing: Some(way),
+                });
+                battalion.route = route(map, from, away);
+                continue;
+            }
             if way.length() <= near {
                 battalion.hold(way);
                 battalion.post = from;

@@ -98,6 +98,9 @@ pub struct Battalion {
     pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
     pub(crate) route: Option<Arc<FlowField>>,
+    /// For engines: ticks until it can strike or shoot again, and how many it waits in
+    /// all.
+    pub(crate) reload: (u32, u32),
     /// A soldier's place in this list is their slot in the formation.
     pub(crate) soldiers: Vec<Soldier>,
 }
@@ -156,6 +159,7 @@ impl Battalion {
             replace_in: 0,
             fighting: 0,
             route: None,
+            reload: (0, 0),
             soldiers: Vec::new(),
             stats,
         };
@@ -286,9 +290,16 @@ impl Battalion {
         self.target
     }
 
+    /// For engines: how much of the time since the last blow or shot has passed, from
+    /// 0 to 1.
+    pub fn readiness(&self) -> Fx {
+        let (left, all) = self.reload;
+        Fx::ONE - Fx::ratio(left as i32, all.max(1) as i32)
+    }
+
     /// Whether its soldiers may leave their slots to fight.
     pub(crate) fn may_fight(&self) -> bool {
-        !self.routed && (self.target.is_some() || self.destination.is_none())
+        !self.stats.crewed && !self.routed && (self.target.is_some() || self.destination.is_none())
     }
 
     /// Metres walked in a tick.
@@ -416,6 +427,8 @@ mod tests {
             trample: None,
             braces: false,
             revenge: Fx::ZERO,
+            crewed: false,
+            grounded: false,
             upgrades: Default::default(),
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));

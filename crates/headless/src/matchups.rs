@@ -117,7 +117,8 @@ pub fn rosters(data: &GameData) -> Vec<Roster<'_>> {
         let mut own = data
             .battalions
             .iter()
-            .filter(|(_, stats)| stats.faction == faction);
+            // Without engines and giants.
+            .filter(|(_, stats)| stats.faction == faction && !stats.grounded);
         own.find(|(_, stats)| role(stats))
             .map(|(id, _)| id.as_str())
     };
@@ -180,7 +181,9 @@ fn together<T: Sync, R: Send>(
 /// A table of how often each unit beats each other one, in percent, and how many
 /// seconds that takes.
 pub fn table(data: &GameData, rounds: u64) -> Result<String, String> {
-    let units: Vec<&String> = data.battalions.keys().collect();
+    // Engines are for buildings.
+    let units = data.battalions.iter().filter(|(_, stats)| !stats.crewed);
+    let units: Vec<&String> = units.map(|(kind, _)| kind).collect();
     let rows = together(&units, |unit| -> Result<Vec<Matchup>, String> {
         let row = units.iter();
         row.map(|enemy| fight(data, &[unit], &[enemy], rounds))
@@ -230,7 +233,8 @@ mod tests {
     fn every_faction_has_all_four_roles() {
         let data = GameData::builtin().unwrap();
         assert_eq!(rosters(&data).len(), 2);
-        assert_eq!(data.battalions.len(), 8);
+        let rest = data.battalions.values().filter(|stats| !stats.grounded);
+        assert_eq!(rest.count(), 8);
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub(crate) fn step(
     // in which they are handled makes no difference.
     let mut index = 0;
     for battalion in battalions {
-        let passage = map.for_player(battalion.owner);
+        let passage = map.for_battalion(battalion);
         let lineup = Lineup::of(passage, battalion);
         // A little faster than the formation, so that stragglers catch up.
         let hurry = battalion.stride() * Fx::ratio(5, 4);

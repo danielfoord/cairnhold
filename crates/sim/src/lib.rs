@@ -21,11 +21,13 @@ mod rng;
 mod rules;
 mod shoot;
 mod siege;
+mod sight;
 mod steering;
 mod training;
 mod upgrades;
 mod veterans;
 
+use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
@@ -41,6 +43,7 @@ pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
 pub use siege::BuildingRank;
+pub use sight::{View, Visibility};
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use upgrades::{CannotUpgrade, Gain, Study, Upgrade};
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
@@ -55,6 +58,7 @@ pub struct Player {
     pub money: u32,
     /// The upgrades they can buy for battalions, by their names in the data.
     pub researched: BTreeSet<String>,
+    pub(crate) sight: Sight,
 }
 
 /// A running match.
@@ -121,6 +125,7 @@ impl Sim {
                 faction,
                 money,
                 researched: BTreeSet::new(),
+                sight: Sight::nothing(&self.map),
             },
         );
     }
@@ -150,6 +155,7 @@ impl Sim {
             battalion.soldiers[slot].position = steering::place(&self.map, &battalion, slot);
         }
         self.battalions.push(battalion);
+        self.look();
         id
     }
 
@@ -194,6 +200,7 @@ impl Sim {
         self.promote();
         self.feel();
         self.reinforce();
+        self.keep_looking();
     }
 
     /// Takes health from one soldier. They leave at the end of the tick if none is
@@ -263,6 +270,7 @@ impl Sim {
             }
             Command::Attack { battalions, target } => {
                 if self
+                    .view(player)
                     .battalion(target)
                     .is_none_or(|enemy| enemy.owner == player)
                 {

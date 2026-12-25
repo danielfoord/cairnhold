@@ -399,6 +399,7 @@ mod tests {
             files,
             spacing: Fx::from_int(2),
             speed: Fx::from_int(4),
+            sight: Fx::from_int(40),
             health: Fx::from_int(10),
             armour: Armour::Soldier,
             attack: Attack {

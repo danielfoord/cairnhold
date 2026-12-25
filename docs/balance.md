@@ -69,6 +69,23 @@ Players start with 1,500. A Millstead or a Rootdelve claims the land within 30 m
 pays 25 every 6 seconds if it gets all of it, or less in proportion. Other buildings
 claim 5 m. All of these are theirs too.
 
+## Sight
+
+How far everyone sees is their range for clearing the shroud, which hills and trees
+don't block:
+
+| | Metres |
+| --- | ---: |
+| Bridgeward, Reedguard, Weirbow | 40 |
+| Burrcaster | 45 |
+| Fordlance, Mossbound, Thornhedge, Rootstag | 30 |
+| Fortresses | 80 |
+| Millstead, Rootdelve | 30 |
+| Other buildings | 16 |
+
+Ours alone: new buildings can only be placed in sight, because no builder has to walk
+there.
+
 ## Upgrades
 
 Research costs 1,000 and takes 30 seconds. After that an upgrade costs 300 for each

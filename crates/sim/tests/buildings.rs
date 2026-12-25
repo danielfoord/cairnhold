@@ -11,7 +11,9 @@ const THEM: PlayerId = PlayerId(1);
 fn on(map: Map) -> Sim {
     let mut sim = Sim::on_map(0, map);
     sim.join(US, Faction::Valemark);
+    sim.reveal_map(US);
     sim.join(THEM, Faction::HollowCourt);
+    sim.reveal_map(THEM);
     sim
 }
 

@@ -4,6 +4,7 @@ mod bench;
 mod builder;
 mod buildings;
 mod camera;
+mod fog;
 mod loading;
 mod menu;
 mod models;
@@ -29,13 +30,14 @@ use cairnhold_sim::{
 use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
+use fog::FogPlugin;
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use options::{Options, View};
 use projectiles::ProjectilesPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
-use selection::SelectionPlugin;
+use selection::{PLAYER, SelectionPlugin};
 use settings::{Preset, Settings, SettingsPlugin, drawn_size};
 use soldiers::SoldiersPlugin;
 use terrain::TerrainPlugin;
@@ -47,6 +49,13 @@ const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
 /// The running match, advanced at a fixed rate whatever the frame rate.
 #[derive(Resource)]
 struct Match(Sim);
+
+impl Match {
+    /// What the player at this computer may see. Everything drawn comes from here.
+    fn view(&self) -> cairnhold_sim::View<'_> {
+        self.0.view(PLAYER)
+    }
+}
 
 fn main() -> AppExit {
     let options = match Options::parse(std::env::args().skip(1)) {
@@ -108,6 +117,11 @@ fn main() -> AppExit {
             if options.fight {
                 start_fight(&mut sim);
             }
+            if options.reveal || options.fight {
+                for player in [0, 1] {
+                    sim.reveal_map(PlayerId(player));
+                }
+            }
             if options.upgraded {
                 let all: Vec<_> = sim.battalions().iter().map(|b| b.id()).collect();
                 all.into_iter().for_each(|id| sim.fit_out(id));
@@ -125,7 +139,7 @@ fn main() -> AppExit {
         .add_plugins((
             LoadingPlugin,
             SettingsPlugin { settings },
-            TerrainPlugin,
+            (TerrainPlugin, FogPlugin),
             SceneryPlugin,
             SoldiersPlugin,
             ProjectilesPlugin,

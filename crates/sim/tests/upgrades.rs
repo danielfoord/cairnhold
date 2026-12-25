@@ -11,7 +11,9 @@ const THEM: PlayerId = PlayerId(1);
 fn open_ground() -> Sim {
     let mut sim = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(120); 120]));
     sim.join(US, Faction::Valemark);
+    sim.reveal_map(US);
     sim.join(THEM, Faction::HollowCourt);
+    sim.reveal_map(THEM);
     sim.grant(US, 5000);
     sim
 }

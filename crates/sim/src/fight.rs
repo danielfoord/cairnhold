@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::battalion::March;
 use crate::path::{FlowField, line_is_clear};
+use crate::sight::sees;
 use crate::steering::Crowd;
 use crate::{
     Attack, Battalion, BattalionId, BuildingId, Cell, Destination, Fx, Map, PlayerId, Sim, Stance,
@@ -100,7 +101,7 @@ impl Battalion {
     }
 
     /// The nearest enemy that its stance lets it go after.
-    fn notices<'a>(&self, seen: &'a [Seen]) -> Option<&'a Seen> {
+    fn notices<'a>(&self, seen: &'a [Seen], in_sight: impl Fn(&Seen) -> bool) -> Option<&'a Seen> {
         let shooting = self.shooting_distance();
         let (center, notice) = match self.stance {
             Stance::Hold => (self.position, shooting),
@@ -110,6 +111,7 @@ impl Battalion {
         seen.iter()
             .filter(|enemy| enemy.owner != self.owner)
             .filter(|enemy| (enemy.at - center).length() <= notice)
+            .filter(|enemy| in_sight(enemy))
             .min_by_key(|enemy| ((enemy.at - self.position).length(), enemy.id))
     }
 
@@ -170,7 +172,7 @@ impl Sim {
                 rides: b.stats.trample.is_some(),
             })
             .collect();
-        let (map, tick) = (&self.map, self.tick);
+        let (map, tick, players) = (&self.map, self.tick, &self.players);
         for battalion in &mut self.battalions {
             if battalion.routed {
                 continue;
@@ -183,17 +185,20 @@ impl Sim {
                 battalion.post = battalion.position;
                 continue;
             }
+            let owner = battalion.owner;
+            let in_sight = |enemy: &Seen| sees(players, map, owner, enemy.at);
             let had_target = battalion.target.is_some();
             let mut target = battalion
                 .target
                 .and_then(|id| seen.iter().find(|enemy| enemy.id == id))
+                .filter(|enemy| in_sight(enemy))
                 .filter(|enemy| battalion.told || battalion.minds(enemy.at));
             if target.is_none() {
                 if had_target {
                     battalion.stand_down(map);
                 }
                 battalion.keep_post();
-                target = battalion.notices(&seen);
+                target = battalion.notices(&seen, in_sight);
                 battalion.told = false;
             }
             let Some(&Seen { id, at, rides, .. }) = target else {

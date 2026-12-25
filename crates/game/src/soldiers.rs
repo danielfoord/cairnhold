@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{BattalionId, BattalionStats, Faction};
+use cairnhold_sim::{BattalionId, BattalionStats, Cell, Faction, Visibility};
 
 use crate::{
     Match,
@@ -13,7 +13,7 @@ use crate::{
     mounts::{self, fordlance, rootstag},
     settings::Settings,
     step_match,
-    terrain::drawn_height,
+    terrain::{drawn_height, point},
 };
 
 /// Pictures in one walking cycle of two steps.
@@ -178,7 +178,8 @@ fn follow_match(
     mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
     let mut soldiers = HashMap::new();
-    for battalion in current.0.battalions() {
+    let view = current.view();
+    for battalion in view.battalions() {
         let facing = battalion.facing();
         let look = look(battalion.stats());
         let gear = Gear {
@@ -213,6 +214,12 @@ fn follow_match(
                 drawn.from = drawn.to;
                 drawn.to = at;
                 drawn.rest = rest;
+            }
+            None if view.visibility(Cell::containing(point(drawn.to.x, drawn.to.y)))
+                != Visibility::Visible =>
+            {
+                // Out of sight, not dead.
+                commands.entity(entity).despawn();
             }
             None => {
                 commands.entity(entity).remove::<Drawn>().insert(Fallen {

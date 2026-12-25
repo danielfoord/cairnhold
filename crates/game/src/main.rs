@@ -23,6 +23,7 @@ mod settings;
 mod soldiers;
 mod terrain;
 mod training;
+mod walls;
 
 use std::time::Duration;
 

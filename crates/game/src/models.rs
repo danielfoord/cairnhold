@@ -9,15 +9,15 @@ use cairnhold_sim::{BuildingStats, CELL_SIZE, Faction};
 use crate::builder::Builder;
 
 /// Metres that the footings go down.
-const FOOTING: f32 = 2.4;
+pub const FOOTING: f32 = 2.4;
 
 const PLASTER: Vec3 = Vec3::new(0.560, 0.500, 0.370);
 const TEAL: Vec3 = Vec3::new(0.012, 0.130, 0.140);
 const SLATE: Vec3 = Vec3::new(0.030, 0.105, 0.115);
 const WOOD: Vec3 = Vec3::new(0.210, 0.125, 0.060);
 const DARK_WOOD: Vec3 = Vec3::new(0.110, 0.066, 0.034);
-const STONE: Vec3 = Vec3::new(0.300, 0.285, 0.250);
-const PALE_STONE: Vec3 = Vec3::new(0.430, 0.405, 0.345);
+pub const STONE: Vec3 = Vec3::new(0.300, 0.285, 0.250);
+pub const PALE_STONE: Vec3 = Vec3::new(0.430, 0.405, 0.345);
 const STRAW: Vec3 = Vec3::new(0.520, 0.390, 0.130);
 const IRON: Vec3 = Vec3::new(0.110, 0.115, 0.125);
 const EARTH: Vec3 = Vec3::new(0.190, 0.150, 0.092);
@@ -1029,6 +1029,10 @@ mod tests {
     #[test]
     fn every_building_has_a_shape_that_fits_its_site() {
         for (kind, stats) in GameData::builtin().unwrap().buildings {
+            // Walls are shaped by the pieces beside them.
+            if stats.wall {
+                continue;
+            }
             let mesh = building(&kind, &stats).unwrap_or_else(|| panic!("{kind} has no shape"));
             let Some(VertexAttributeValues::Float32x3(points)) =
                 mesh.attribute(Mesh::ATTRIBUTE_POSITION)

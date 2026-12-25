@@ -191,8 +191,13 @@ fn marks(map: &Map, view: View, selection: &Selection, sight: Option<[Vec2; 4]>)
         let half = Vec2::new(extent.0 as f32, extent.1 as f32) * CELL_SIZE as f32 / 2.0;
         let chosen = selection.building() == Some(building.id());
         let middle = metres(building.position());
+        let color = side(building.owner() == PLAYER, chosen);
+        if building.stats().wall {
+            canvas.rectangle(middle, half * 0.9, color);
+            continue;
+        }
         canvas.rectangle(middle, half, DARK);
-        canvas.rectangle(middle, half - 1.0, side(building.owner() == PLAYER, chosen));
+        canvas.rectangle(middle, half - 1.0, color);
     }
     for battalion in view.battalions() {
         let chosen = selection.battalions().contains(&battalion.id());

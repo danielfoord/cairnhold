@@ -66,7 +66,7 @@ impl Claimed {
     /// Takes what is still free for a building. The river and rocks give nothing.
     fn claim(&mut self, map: &Map, stats: &BuildingStats, site: Site) -> Claim {
         let mut claim = Claim::default();
-        for cell in wanted(stats, site) {
+        for cell in wanted(stats, site).filter(|_| !stats.wall) {
             claim.wanted += 1;
             let barren = matches!(map.ground(cell), Ground::Rock | Ground::Water);
             if barren || !map.contains(cell) {

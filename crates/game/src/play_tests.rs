@@ -25,6 +25,7 @@ use crate::{
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
     training::{Action, TrainingPlugin},
+    walls::DrawnWall,
 };
 
 struct Game(App);
@@ -113,9 +114,16 @@ impl Game {
     }
 
     fn click(&mut self, at: Vec2, button: MouseButton) {
-        self.point(at);
+        self.drag(at, at, button);
+    }
+
+    fn drag(&mut self, from: Vec2, to: Vec2, button: MouseButton) {
+        self.point(from);
         let (window, _) = self.window();
         for state in [ButtonState::Pressed, ButtonState::Released] {
+            if state == ButtonState::Released && from != to {
+                self.point(to);
+            }
             let input = MouseButtonInput {
                 button,
                 state,
@@ -348,4 +356,30 @@ fn a_building_goes_where_it_is_put() {
         }
     }
     panic!("nothing was built");
+}
+
+#[test]
+fn a_wall_goes_up_along_a_drag() {
+    let mut game = Game::new(crate::first_match(), SMALLEST);
+    let world = game.0.world_mut();
+    let mut choices = world.query::<(Entity, &Choice)>();
+    let found = choices.iter(world).find(|(_, choice)| choice.0 == "wall");
+    let choice = found.unwrap().0;
+    let buttons = game.places::<Button>();
+    let (_, button) = buttons
+        .iter()
+        .find(|(entity, _)| *entity == choice)
+        .unwrap();
+    game.click(button.center(), MouseButton::Left);
+
+    let money = game.sim().money(PLAYER);
+    let (from, to) = (Vec2::new(420.0, 330.0), Vec2::new(600.0, 260.0));
+    game.drag(from, to, MouseButton::Left);
+    let walls = game.sim().buildings().iter().filter(|b| b.stats().wall);
+    let walls = walls.count() as u32;
+    assert!(walls > 3, "{walls} pieces");
+    assert_eq!(money - game.sim().money(PLAYER), walls * 25);
+    let world = game.0.world_mut();
+    let mut drawn = world.query::<&DrawnWall>();
+    assert_eq!(drawn.iter(world).count() as u32, walls);
 }

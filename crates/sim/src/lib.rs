@@ -26,6 +26,7 @@ mod steering;
 mod training;
 mod upgrades;
 mod veterans;
+mod wall;
 
 use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +48,7 @@ pub use sight::{View, Visibility};
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use upgrades::{CannotUpgrade, Gain, Study, Upgrade};
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
+pub use wall::WallPlan;
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -279,6 +281,9 @@ impl Sim {
                 for battalion in self.chosen(player, &battalions) {
                     battalion.attack(target);
                 }
+            }
+            Command::BuildWall { kind, from, to } => {
+                self.buy_wall(player, &kind, from, to);
             }
             Command::Build { kind, site } => {
                 self.buy_building(player, &kind, site);

@@ -217,7 +217,7 @@ impl Sim {
         }
     }
 
-    fn pay(&mut self, player: PlayerId, cost: u32) {
+    pub(crate) fn pay(&mut self, player: PlayerId, cost: u32) {
         if let Some(player) = self.players.get_mut(&player) {
             player.money -= cost;
         }

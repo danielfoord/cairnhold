@@ -123,9 +123,18 @@ the numbers here are the ones it calls original.
 Up to nine can wait in a building, and cancelling gives the whole price back. Both
 of those are ours: the files don't say what theirs are.
 
+## Walls
+
+A piece of the Valemark's wall is 2 m long. It costs 25 and takes 20 seconds, however
+many are placed at once, and has 1,500 health. That is half the price of theirs, a
+segment of the men's wall, which is 4 m long. The Hollow Court has no walls, as the
+goblins have none.
+
+Ours alone: theirs start from hubs, which cost 200 each, and ours don't need any.
+
 ## Buildings under attack
 
-`data/damage.ron` has five kinds of armour for them:
+`data/damage.ron` has six kinds of armour for them:
 
 | | Theirs | Blade | Pike | Arrow | Crush | Rider | Siege |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -134,6 +143,7 @@ of those are ours: the files don't say what theirs are.
 | Farm (Millstead, Moss Warren) | `ResourceArmor` | 50% | 50% | 10% | 1% | 50% | 150% |
 | Shelter (Rootdelve, Thorn Hollow) | `StructureArmor` | 40% | 40% | 20% | 1% | 40% | 150% |
 | Fortress | `FortressArmor` | 10% | 10% | 5% | 1% | 10% | 100% |
+| Wall | `MenWallArmor` | 10% | 10% | 1% | 10% | 10% | 100% |
 
 Comments there that only say "originally" or "changed from" aren't the patch's marks, so
 we use the values in force.

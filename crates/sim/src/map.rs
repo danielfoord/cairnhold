@@ -222,12 +222,15 @@ impl Map {
         (cell.y * self.width + cell.x) as usize
     }
 
-    /// Closes the cells under a new building.
+    /// Closes the cells under a new building. Call `find_regions` afterwards.
     pub(crate) fn build_on(&mut self, cells: &[Cell]) {
         for &cell in cells {
             let index = self.index(cell);
             self.built_on[index] = true;
         }
+    }
+
+    pub(crate) fn find_regions(&mut self) {
         self.regions = self.regions_without(&[]);
     }
 

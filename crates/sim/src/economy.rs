@@ -6,9 +6,6 @@ use crate::{
     Building, BuildingStats, Cell, Fx, Ground, Map, PlayerId, Sim, Site, TICKS_PER_SECOND,
 };
 
-/// What each player has at the start.
-pub const STARTING_MONEY: u32 = 1500;
-
 /// What a building earns if all the land it wants is free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]

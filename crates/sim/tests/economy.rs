@@ -1,10 +1,9 @@
 //! Earning and spending, through the public interface.
 
-use cairnhold_sim::{
-    Cell, Command, Faction, Map, PlayerId, Refusal, STARTING_MONEY, Sim, Site, TICKS_PER_SECOND,
-};
+use cairnhold_sim::{Cell, Command, Faction, Map, PlayerId, Refusal, Sim, Site, TICKS_PER_SECOND};
 
 const US: PlayerId = PlayerId(0);
+const STARTING_MONEY: u32 = 1500;
 const PAYMENT: u32 = 6 * TICKS_PER_SECOND;
 
 fn on(rows: &[String]) -> Sim {

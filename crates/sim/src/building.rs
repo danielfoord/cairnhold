@@ -35,6 +35,9 @@ pub struct BuildingStats {
     pub claims: Fx,
     #[serde(default)]
     pub income: Option<Income>,
+    /// What it adds to its owner's limit.
+    #[serde(default)]
+    pub command_points: u32,
     /// Whether battalions get replacements near it.
     #[serde(default)]
     pub haven: bool,

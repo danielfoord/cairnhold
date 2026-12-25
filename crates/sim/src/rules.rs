@@ -1,0 +1,90 @@
+//! The limits of a match, and how much of them each player uses.
+
+use serde::Deserialize;
+
+use crate::{DataError, PlayerId, Sim};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    pub starting_money: u32,
+    /// What each player may use without any buildings.
+    pub command_points: u32,
+    /// What nobody may go beyond, whatever they build.
+    pub most_command_points: u32,
+}
+
+impl Rules {
+    /// The rules that ship with the game.
+    pub fn builtin() -> Result<Self, DataError> {
+        Self::parse("rules.ron", include_str!("../../../data/rules.ron"))
+    }
+
+    /// Reads rules from text. `file` is only used in errors.
+    pub fn parse(file: &str, text: &str) -> Result<Self, DataError> {
+        let error = |problem: String| DataError {
+            file: file.into(),
+            problem,
+        };
+        let rules: Self = ron::from_str(text).map_err(|e| error(e.to_string()))?;
+        if rules.command_points > rules.most_command_points {
+            let problem = "command_points must be at most most_command_points";
+            return Err(error(problem.into()));
+        }
+        Ok(rules)
+    }
+}
+
+/// How large a player's army is, and how large it may be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommandPoints {
+    pub used: u32,
+    pub allowed: u32,
+}
+
+impl CommandPoints {
+    /// Whether something that needs this many still fits.
+    pub fn fits(&self, points: u32) -> bool {
+        self.used + points <= self.allowed
+    }
+}
+
+impl Sim {
+    pub fn command_points(&self, player: PlayerId) -> CommandPoints {
+        let rules = &self.data.rules;
+        let own = self.battalions.iter().filter(|b| b.owner == player);
+        let finished = self
+            .buildings
+            .iter()
+            .filter(|b| b.owner == player && b.is_finished());
+        let bonus: u32 = finished.map(|b| b.stats.command_points).sum();
+        CommandPoints {
+            used: own.map(|b| b.stats.command_points).sum(),
+            allowed: (rules.command_points + bonus).min(rules.most_command_points),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bad_rules_are_refused() {
+        let text = "(starting_money: 1, command_points: 20, most_command_points: 10)";
+        let error = Rules::parse("test.ron", text).unwrap_err().to_string();
+        let expected = "test.ron: command_points must be at most most_command_points";
+        assert_eq!(error, expected);
+        assert!(Rules::parse("test.ron", "(starting_money: 1)").is_err());
+    }
+
+    #[test]
+    fn exactly_enough_points_fit() {
+        let points = CommandPoints {
+            used: 140,
+            allowed: 200,
+        };
+        assert!(points.fits(60));
+        assert!(!points.fits(61));
+    }
+}

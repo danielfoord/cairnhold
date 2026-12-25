@@ -14,6 +14,7 @@ use crate::{
     builder::Builder,
     loading::MakeWorld,
     noise,
+    settings::{Crown, GrassLayer, Level},
     terrain::{self, GroundMaterialHandle, SURROUNDINGS, drawn_height},
 };
 
@@ -26,6 +27,8 @@ pub struct SceneryPlugin;
 struct Tree {
     wood: Mesh,
     crown: Mesh,
+    /// With fewer leaves, for lower settings.
+    sparse: Mesh,
     /// A solid shape that casts the crown's shadow. Leaves have so many
     /// see-through pixels that casting their own takes most of a frame.
     shade: Mesh,
@@ -153,6 +156,7 @@ fn broadleaf(seed: u64) -> Tree {
     }
     Tree {
         wood: wood.build(),
+        sparse: crown.fewer_leaves().build(),
         crown: crown.build(),
         shade: shade.build(),
     }
@@ -216,6 +220,7 @@ fn conifer(seed: u64) -> Tree {
     }
     Tree {
         wood: wood.build(),
+        sparse: crown.fewer_leaves().build(),
         crown: crown.build(),
         shade: shade.build(),
     }
@@ -276,7 +281,7 @@ fn spawn_trees(
         (0..4)
             .map(|seed| {
                 let tree = make(seed);
-                [tree.wood, tree.crown, tree.shade].map(|mesh| meshes.add(mesh))
+                [tree.wood, tree.crown, tree.sparse, tree.shade].map(|mesh| meshes.add(mesh))
             })
             .collect()
     };
@@ -287,7 +292,7 @@ fn spawn_trees(
         // Each wood is mostly of one kind.
         let mix = noise::fractal(at / 60.0, 2, 63) + dice.between(-0.12, 0.12);
         let kinds = if mix > 0.52 { &tall } else { &broad };
-        let [trunk, crown, shade] = &kinds[dice.0.below(4) as usize];
+        let [trunk, crown, sparse, shade] = &kinds[dice.0.below(4) as usize];
         commands
             .spawn((
                 Mesh3d(trunk.clone()),
@@ -299,6 +304,10 @@ fn spawn_trees(
             .with_children(|tree| {
                 tree.spawn((
                     Mesh3d(crown.clone()),
+                    Crown {
+                        full: crown.clone(),
+                        sparse: sparse.clone(),
+                    },
                     MeshMaterial3d(leaves.clone()),
                     NotShadowCaster,
                 ));
@@ -330,8 +339,10 @@ fn spawn_grass(
     let mut dice = Dice::new(90);
     for i in 0..patches * patches {
         let corner = Vec2::new((i % patches * PATCH) as f32, (i / patches * PATCH) as f32);
-        let mut patch = Builder::default();
-        for _ in 0..TUFTS {
+        // Half of the tufts in each layer.
+        let mut layers = [Builder::default(), Builder::default()];
+        for tuft in 0..TUFTS {
+            let patch = &mut layers[tuft as usize % 2];
             let at = corner
                 + Vec2::new(
                     dice.between(0.0, PATCH as f32),
@@ -367,12 +378,15 @@ fn spawn_grass(
                 patch.indices.extend([a, b, c]);
             }
         }
-        if !patch.indices.is_empty() {
-            commands.spawn((
-                Mesh3d(meshes.add(patch.build())),
-                MeshMaterial3d(material.clone()),
-                NotShadowCaster,
-            ));
+        for (layer, level) in layers.into_iter().zip([Level::Low, Level::High]) {
+            if !layer.indices.is_empty() {
+                commands.spawn((
+                    Mesh3d(meshes.add(layer.build())),
+                    MeshMaterial3d(material.clone()),
+                    GrassLayer(level),
+                    NotShadowCaster,
+                ));
+            }
         }
     }
 }

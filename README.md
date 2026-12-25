@@ -49,6 +49,8 @@ disk. Later builds take seconds.
 - `task headless`: run a match in the terminal.
   `task headless -- --seed 3 --ticks 100` sets the seed and length.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
+- `task bench:all`: the same, with each graphics preset.
+- `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.
 - `task fmt`: format the code.
 - `task ci`: run every check that GitHub Actions runs.
 

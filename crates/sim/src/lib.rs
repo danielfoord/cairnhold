@@ -5,12 +5,14 @@
 
 mod command;
 mod fixed;
+mod hash;
 mod rng;
 
 use std::collections::BTreeSet;
 
 pub use command::{Command, CommandQueue, PlayerId};
 pub use fixed::{Fx, Vec2};
+pub use hash::first_difference;
 pub use rng::Rng;
 
 /// Simulation steps per second of game time.
@@ -72,6 +74,11 @@ impl Sim {
     /// Ticks played so far.
     pub fn tick(&self) -> u64 {
         self.tick
+    }
+
+    /// A hash of everything that affects the rest of the match.
+    pub fn state_hash(&self) -> u64 {
+        hash::stable_hash(self)
     }
 
     pub fn has_surrendered(&self, player: PlayerId) -> bool {

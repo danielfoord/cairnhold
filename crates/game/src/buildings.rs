@@ -52,7 +52,7 @@ struct Price(u32);
 struct BuildList;
 
 #[derive(Component)]
-struct Choice(String);
+pub struct Choice(pub String);
 
 #[derive(Resource)]
 struct Looks {

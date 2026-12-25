@@ -16,9 +16,9 @@ use cairnhold_sim::{BattalionId, BuildingId, Rally, Sim, Stance};
 
 use crate::{
     Match,
-    buildings::BuildingsPlugin,
+    buildings::{BuildingsPlugin, Choice},
     camera::{CameraPlugin, Goal},
-    hud::{HudPlugin, SMALLEST, Solid},
+    hud::{HudPlugin, SMALLEST, Solid, Tip},
     loading::{Loading, MakeWorld},
     menu::MenuPlugin,
     minimap::{MinimapPlugin, Surface},
@@ -309,4 +309,43 @@ fn clicks_on_buttons_give_orders() {
     game.click(map.center(), MouseButton::Right);
     let rally = game.sim().building(hall).unwrap().rally();
     assert!(matches!(rally, Some(Rally::To(_))), "{rally:?}");
+}
+
+#[test]
+fn a_building_goes_where_it_is_put() {
+    let mut game = Game::new(crate::first_match(), SMALLEST);
+    let world = game.0.world_mut();
+    let mut choices = world.query::<(Entity, &Choice)>();
+    let found = choices
+        .iter(world)
+        .find(|(_, choice)| choice.0 == "millstead");
+    let choice = found.unwrap().0;
+    let buttons = game.places::<Button>();
+    let (_, button) = buttons
+        .iter()
+        .find(|(entity, _)| *entity == choice)
+        .unwrap();
+
+    game.point(button.center());
+    let world = game.0.world_mut();
+    let mut tips = world.query::<(&Tip, &Text)>();
+    let shown = tips
+        .iter(world)
+        .any(|(_, text)| text.0.starts_with("Earns up to"));
+    assert!(shown, "says what it is for");
+
+    let count = |game: &Game| game.sim().buildings().len();
+    let before = count(&game);
+    game.click(button.center(), MouseButton::Left);
+    assert_eq!(count(&game), before, "not under the list");
+    // The first open place, going along the middle of the window.
+    for x in 0..12 {
+        game.click(Vec2::new(300.0 + x as f32 * 40.0, 300.0), MouseButton::Left);
+        if count(&game) > before {
+            let built = game.sim().buildings().last().unwrap();
+            assert_eq!((built.kind(), built.owner()), ("millstead", PLAYER));
+            return;
+        }
+    }
+    panic!("nothing was built");
 }

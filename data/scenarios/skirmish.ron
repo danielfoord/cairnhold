@@ -1,0 +1,30 @@
+// A battle for the headless runner. The first army is player 0. Places are in
+// metres east and north. Battalions with nothing to do go for the nearest enemy.
+(
+    // Open ground of this many metres, or Valley for the game's own map.
+    map: Open(east: 200, north: 160),
+    // Seconds before the battle is called a draw.
+    limit: 300,
+    armies: [
+        (
+            facing: (1, 0),
+            battalions: [
+                (kind: "reedguard", at: (50, 66)),
+                (kind: "reedguard", at: (50, 80)),
+                (kind: "reedguard", at: (50, 94)),
+                (kind: "weirbow", at: (38, 80)),
+                (kind: "fordlance", at: (46, 112)),
+            ],
+        ),
+        (
+            facing: (-1, 0),
+            battalions: [
+                (kind: "mossbound", at: (150, 66)),
+                (kind: "mossbound", at: (150, 80)),
+                (kind: "mossbound", at: (150, 94)),
+                (kind: "burrcaster", at: (162, 80)),
+                (kind: "rootstag", at: (154, 112)),
+            ],
+        ),
+    ],
+)

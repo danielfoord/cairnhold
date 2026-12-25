@@ -149,6 +149,11 @@ Ours alone:
 
 - Theirs start from hubs, which cost 200 each, and ours don't need any.
 - Stairs cost and take as much as the 4 m of wall they stand against.
+- The river is calm for 180 seconds, in flood for 45, calm for 180 and frozen for 60,
+  over and over. Players see each change coming, and it counts as near 30 seconds
+  before.
+- When the ice breaks, soldiers over deep water are lost. When a flood comes, soldiers
+  in a ford lose half of a soldier's full health and are washed ashore.
 - Walls and gates leave rubble, which soldiers walk over at full speed. A new wall can
   be built on it.
 - When a wall falls, those on it lose half of a soldier's full health and are down for

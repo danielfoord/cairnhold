@@ -143,6 +143,9 @@ fn main() -> AppExit {
             if options.town {
                 found_town(&mut sim);
             }
+            for _ in 0..options.skip * TICKS_PER_SECOND {
+                sim.step();
+            }
             sim
         }))
         .insert_resource(GlobalAmbientLight {

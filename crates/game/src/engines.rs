@@ -12,7 +12,8 @@ use crate::{
     buildings::Falling,
     loading::{MakeWorld, world_made},
     step_match,
-    terrain::{drawn_height, point},
+    terrain::point,
+    walls::standing_height,
 };
 
 const WOOD: Vec3 = Vec3::new(0.210, 0.125, 0.060);
@@ -286,7 +287,7 @@ fn animate(
     for (engine, mut transform) in &mut engines {
         let at = engine.from.lerp(engine.to, share);
         let ahead = engine.facing.normalize_or(Vec2::Y);
-        let height = |at: Vec2| drawn_height(map, at.x, at.y);
+        let height = |at: Vec2| standing_height(map, at.x, at.y);
         // It leans with the ground under its front and back wheels.
         let (front, back) = (height(at + ahead * 1.8), height(at - ahead * 1.8));
         transform.translation = Vec3::new(at.x, (front + back) / 2.0, -at.y);

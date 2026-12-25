@@ -7,7 +7,7 @@ use bevy::math::UVec2;
 use crate::settings::Preset;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--size WIDTHxHEIGHT]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -21,6 +21,7 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --select      start with a kind of building selected, such as muster_hall
   --upgraded    start with every upgrade on every battalion
   --reveal      show the whole map, as --fight does
+  --skip        start this many seconds into the match, such as 160 to see a flood come
   --size        the window's size, such as 1920x1080";
 
 /// Where the camera starts.
@@ -46,6 +47,7 @@ pub struct Options {
     pub select: Option<String>,
     pub upgraded: bool,
     pub reveal: bool,
+    pub skip: u32,
     pub size: Option<UVec2>,
 }
 
@@ -65,6 +67,12 @@ impl Options {
                 "--build" => options.build = Some(value()?),
                 "--size" => options.size = Some(parse_size(&value()?)?),
                 "--reveal" => options.reveal = true,
+                "--skip" => {
+                    let seconds = value()?;
+                    options.skip = seconds.parse().map_err(|_| {
+                        format!("--skip needs a whole number of seconds, got {seconds}")
+                    })?;
+                }
                 "--upgraded" => options.upgraded = true,
                 "--town" => options.town = true,
                 "--select" => options.select = Some(value()?),
@@ -119,6 +127,7 @@ mod tests {
         assert!(!options.select_all);
         let size = parse(&["--size", "1920x1080"]).unwrap().size;
         assert_eq!(size, Some(UVec2::new(1920, 1080)));
+        assert_eq!(parse(&["--skip", "160"]).unwrap().skip, 160);
         assert!(parse(&["--select-all"]).unwrap().select_all);
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
@@ -135,6 +144,7 @@ mod tests {
             &["--view", "1,2,3"],
             &["--quality", "best"],
             &["--view", "1,2,3,NaN"],
+            &["--skip", "soon"],
             &["--size", "1920"],
             &["--size", "0x1080"],
         ] {

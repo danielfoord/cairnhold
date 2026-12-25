@@ -10,10 +10,10 @@ const TAKEN: Fx = Fx::ratio(4, 5);
 /// How much farther they shoot and see.
 const RANGE: Fx = Fx::ratio(11, 10);
 const SIGHT: Fx = Fx::ratio(23, 20);
-/// The part of their health that a fall costs soldiers when a wall goes.
-const FALL: Fx = Fx::HALF;
+/// The part of their health that a fall costs soldiers when a wall goes, or a flood.
+pub(crate) const FALL: Fx = Fx::HALF;
 /// Ticks until they are up again.
-const DAZED: u32 = 2 * TICKS_PER_SECOND;
+pub(crate) const DAZED: u32 = 2 * TICKS_PER_SECOND;
 
 const SIDES: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 

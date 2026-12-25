@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{Building, BuildingId, Cell, Map, PlayerId, Visibility, WALL_TOP};
+use cairnhold_sim::{
+    Building, BuildingId, Cell, Map, PlayerId, River, Visibility, WALL_TOP, WATER_LEVEL,
+};
 
 use crate::{
     Match,
@@ -21,9 +23,12 @@ const HALF: f32 = 0.85;
 /// Pieces from one turret to the next.
 const TURRETS: i32 = 9;
 
-/// The height at which one stands somewhere: on the ground, on stairs or on a wall.
+/// The height at which one stands somewhere: on the ground, ice, stairs or a wall.
 pub fn standing_height(map: &Map, x: f32, y: f32) -> f32 {
-    let ground = drawn_height(map, x, y);
+    let mut ground = drawn_height(map, x, y);
+    if map.river() == River::Ice {
+        ground = ground.max(WATER_LEVEL.to_f32());
+    }
     let cell = Cell::containing(point(x, y));
     let climb = map.climb(cell);
     if climb == 0 || climb == WALL_TOP {

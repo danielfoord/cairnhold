@@ -93,6 +93,71 @@ impl Builder {
         }
     }
 
+    /// A box. `half` is half its size each way.
+    pub fn block(&mut self, center: Vec3, half: Vec3, turn: Quat, color: Vec3) {
+        for (out, right) in [
+            (Vec3::X, Vec3::Z),
+            (Vec3::NEG_X, Vec3::Y),
+            (Vec3::Y, Vec3::X),
+            (Vec3::NEG_Y, Vec3::Z),
+            (Vec3::Z, Vec3::Y),
+            (Vec3::NEG_Z, Vec3::X),
+        ] {
+            let up = out.cross(right);
+            let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+            let corners = corners.map(|(x, y)| center + turn * ((out + right * x + up * y) * half));
+            self.face(&corners, color);
+        }
+    }
+
+    /// A roof with its ridge from side to side. `size` is half its width, its height
+    /// and half its depth. The ends are walls.
+    pub fn gable(&mut self, at: Vec3, size: Vec3, color: Vec3, wall: Vec3) {
+        const THICK: f32 = 0.14;
+        let point = |x: f32, y: f32, z: f32| at + Vec3::new(x, y, z) * size;
+        for side in [-1.0, 1.0] {
+            let down = Vec3::Y * THICK;
+            let slope = [
+                point(-side, 0.0, side),
+                point(side, 0.0, side),
+                point(side, 1.0, 0.0),
+                point(-side, 1.0, 0.0),
+            ];
+            self.face(&slope, color);
+            let [a, b, c, d] = slope;
+            self.face(&[b - down, a - down, d - down, c - down], color * 0.6);
+            self.face(&[a - down, b - down, b, a], color * 0.8);
+            let end = side * 0.92;
+            let near = [
+                point(end, 0.0, side),
+                point(end, 0.0, -side),
+                point(end, 0.98, 0.0),
+            ];
+            self.face(&near, wall);
+        }
+        self.face(
+            &[
+                point(-1.0, 0.0, 1.0),
+                point(-1.0, 0.0, -1.0),
+                point(1.0, 0.0, -1.0),
+                point(1.0, 0.0, 1.0),
+            ],
+            color * 0.5,
+        );
+    }
+
+    /// A flat shape with its corners counterclockwise, seen from outside.
+    pub fn face(&mut self, corners: &[Vec3], color: Vec3) {
+        let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+        let first = self.positions.len() as u32;
+        for &corner in corners {
+            self.vertex(corner, normal, [0.0, 0.0], color);
+        }
+        for i in 2..corners.len() as u32 {
+            self.indices.extend([first, first + i - 1, first + i]);
+        }
+    }
+
     /// Every second square of leaves, larger to make up for the others.
     pub fn fewer_leaves(&self) -> Self {
         let mut fewer = Self::default();

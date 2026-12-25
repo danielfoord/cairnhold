@@ -4,6 +4,7 @@
 //! the same state. It therefore doesn't depend on Bevy.
 
 mod battalion;
+mod building;
 mod charge;
 mod command;
 mod damage;
@@ -20,9 +21,10 @@ mod shoot;
 mod steering;
 mod veterans;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
+pub use building::{Building, BuildingId, BuildingStats, Refusal, Site, TERRITORY};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
@@ -36,6 +38,12 @@ pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 20;
 
+/// Someone who takes part in a match.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Player {
+    pub faction: Faction,
+}
+
 /// A running match.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Sim {
@@ -43,11 +51,16 @@ pub struct Sim {
     tick: u64,
     rng: Rng,
     map: Map,
+    data: GameData,
     damage: DamageTable,
     ranks: Ranks,
     havens: Vec<Haven>,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
+    players: BTreeMap<PlayerId, Player>,
+    /// In order of their IDs.
+    buildings: Vec<Building>,
+    next_building: u32,
     /// In order of their IDs.
     battalions: Vec<Battalion>,
     next_battalion: u32,
@@ -69,17 +82,26 @@ impl Sim {
             rng: Rng::new(seed),
             map,
             // These are part of the program and tested, so they can't fail in a match.
+            data: GameData::builtin().unwrap_or_else(|error| panic!("{error}")),
             damage: DamageTable::builtin().unwrap_or_else(|error| panic!("{error}")),
             ranks: Ranks::builtin().unwrap_or_else(|error| panic!("{error}")),
             havens: Vec::new(),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
+            players: BTreeMap::new(),
+            buildings: Vec::new(),
+            next_building: 0,
             battalions: Vec::new(),
             next_battalion: 0,
             next_soldier: 0,
             projectiles: Vec::new(),
             next_projectile: 0,
         }
+    }
+
+    /// Adds a player, who can then build.
+    pub fn join(&mut self, player: PlayerId, faction: Faction) {
+        self.players.insert(player, Player { faction });
     }
 
     /// Adds a battalion in formation, on the nearest ground that can be walked on.
@@ -128,6 +150,7 @@ impl Sim {
                 self.apply(player, command);
             }
         }
+        self.raise();
         self.flee();
         self.chase();
         for battalion in &mut self.battalions {
@@ -221,6 +244,9 @@ impl Sim {
                     battalion.attack(target);
                 }
             }
+            Command::Build { kind, site } => {
+                self.build(player, &kind, site);
+            }
         }
     }
 
@@ -237,6 +263,14 @@ impl Sim {
 
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    pub fn data(&self) -> &GameData {
+        &self.data
+    }
+
+    pub fn player(&self, player: PlayerId) -> Option<&Player> {
+        self.players.get(&player)
     }
 
     pub fn map(&self) -> &Map {

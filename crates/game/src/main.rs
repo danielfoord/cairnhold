@@ -2,10 +2,11 @@
 
 mod bench;
 mod builder;
+mod buildings;
 mod camera;
-mod camps;
 mod loading;
 mod menu;
+mod models;
 mod mounts;
 mod noise;
 mod options;
@@ -20,11 +21,13 @@ mod terrain;
 use std::time::Duration;
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
-use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use cairnhold_sim::{
+    Command, Destination, Faction, Fx, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
+};
 
 use bench::BenchPlugin;
+use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
-use camps::CampsPlugin;
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use options::{Options, View};
@@ -113,7 +116,9 @@ fn main() -> AppExit {
             SceneryPlugin,
             SoldiersPlugin,
             ProjectilesPlugin,
-            CampsPlugin,
+            BuildingsPlugin {
+                placing: options.build,
+            },
             CameraPlugin {
                 // The benchmark's view must not depend on where armies start.
                 start: options.view.or(options.bench.then_some(View {
@@ -151,6 +156,7 @@ fn first_match() -> Sim {
         (1, ["mossbound", "thornhedge"], 122, 100, -1),
     ] {
         let (player, facing) = (PlayerId(player), Vec2::from_ints(0, facing));
+        found_fortress(&mut sim, player);
         let battalions = (0..3)
             .map(|i| {
                 let kind = if i == 1 { pikes } else { infantry };
@@ -163,8 +169,6 @@ fn first_match() -> Sim {
             facing: Some(facing),
         };
         sim.order(player, Command::Move { battalions, to });
-        let camp = [(150, 42), (130, 127)][usize::from(player.0)];
-        sim.add_haven(player, Vec2::from_ints(camp.0, camp.1));
         // Archers behind them.
         let at = Vec2::from_ints(east, north) - facing * Fx::from_int(12);
         let archers = ["weirbow", "burrcaster"][usize::from(player.0)];
@@ -177,6 +181,20 @@ fn first_match() -> Sim {
     // Gives out the orders, so the camera can start where the army is going.
     sim.step();
     sim
+}
+
+/// Puts a player's fortress behind where their army starts.
+fn found_fortress(sim: &mut Sim, player: PlayerId) {
+    let (faction, kind, east, north, turns) = if player == PlayerId(0) {
+        (Faction::Valemark, "bridgehold", 146, 30, 2)
+    } else {
+        (Faction::HollowCourt, "heartwood", 124, 138, 0)
+    };
+    sim.join(player, faction);
+    if let Some(site) = sim.nearest_site(player, kind, Vec2::from_ints(east, north), turns) {
+        sim.found(player, kind, site)
+            .unwrap_or_else(|refusal| panic!("{refusal}"));
+    }
 }
 
 /// Sends each battalion after the one opposite.

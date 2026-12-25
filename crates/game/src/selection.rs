@@ -8,6 +8,7 @@ use cairnhold_sim::{Battalion, BattalionId, Command, Destination, Map, PlayerId,
 use crate::{
     Match,
     builder::Builder,
+    buildings::placing,
     loading::loaded,
     menu::{Menu, playing},
     soldiers::Drawn,
@@ -77,8 +78,12 @@ impl Plugin for SelectionPlugin {
             .add_systems(
                 Update,
                 (
-                    (select, use_groups, order, set_stance)
-                        .run_if(resource_exists::<Menu>.and_then(loaded).and_then(playing)),
+                    (select, use_groups, order, set_stance).run_if(
+                        resource_exists::<Menu>
+                            .and_then(loaded)
+                            .and_then(playing)
+                            .and_then(not(placing)),
+                    ),
                     show_box,
                     describe,
                     add_rings,
@@ -139,7 +144,7 @@ fn in_box(
 }
 
 /// Where a line of sight meets the ground, in metres east and north.
-fn ground_under(map: &Map, ray: Ray3d) -> Option<Vec2> {
+pub fn ground_under(map: &Map, ray: Ray3d) -> Option<Vec2> {
     const STEP: f32 = 0.5;
     let above = |distance: f32| {
         let p = ray.get_point(distance);

@@ -8,12 +8,12 @@ use bevy::{
 
 use crate::settings::{Level, Preset, Settings};
 
-const PANEL: Color = Color::srgba(0.035, 0.050, 0.050, 0.94);
-const EDGE: Color = Color::srgb(0.36, 0.30, 0.18);
+pub const PANEL: Color = Color::srgba(0.035, 0.050, 0.050, 0.94);
+pub const EDGE: Color = Color::srgb(0.36, 0.30, 0.18);
 const BUTTON: Color = Color::srgb(0.090, 0.125, 0.120);
 const HOVERED: Color = Color::srgb(0.160, 0.260, 0.240);
-const TEXT: Color = Color::srgb(0.86, 0.82, 0.70);
-const FAINT: Color = Color::srgb(0.58, 0.57, 0.50);
+pub const TEXT: Color = Color::srgb(0.86, 0.82, 0.70);
+pub const FAINT: Color = Color::srgb(0.58, 0.57, 0.50);
 
 pub struct MenuPlugin {
     /// Start with the screen open.
@@ -56,7 +56,7 @@ pub enum Action {
 }
 
 /// A run condition: clicks and keys are meant for the match.
-pub fn playing(menu: Res<Menu>, buttons: Query<&Hovered, With<Action>>) -> bool {
+pub fn playing(menu: Res<Menu>, buttons: Query<&Hovered, With<Button>>) -> bool {
     !menu.open && !buttons.iter().any(|hovered| hovered.get())
 }
 
@@ -234,14 +234,14 @@ fn write_values(settings: Res<Settings>, mut values: Query<(&Item, &mut Text)>) 
 }
 
 fn light_buttons(
-    mut buttons: Query<(&Hovered, &mut BackgroundColor), (With<Action>, Changed<Hovered>)>,
+    mut buttons: Query<(&Hovered, &mut BackgroundColor), (With<Button>, Changed<Hovered>)>,
 ) {
     for (hovered, mut color) in &mut buttons {
         color.0 = if hovered.get() { HOVERED } else { BUTTON };
     }
 }
 
-fn label(text: &str, size: f32, color: Color) -> impl Bundle {
+pub fn label(text: &str, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(text),
         TextFont::from_font_size(size),
@@ -249,22 +249,29 @@ fn label(text: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn button(text: &str, action: Action, width: Val) -> impl Bundle {
+/// A button without what is on it.
+pub fn button_look(width: Val, across: JustifyContent) -> impl Bundle {
     (
         Button,
         Hovered::default(),
-        action,
         Node {
             width,
             height: px(28),
             padding: UiRect::horizontal(px(12)),
             border: UiRect::all(px(1)),
             align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
+            justify_content: across,
             ..default()
         },
         BackgroundColor(BUTTON),
         BorderColor::all(EDGE),
+    )
+}
+
+fn button(text: &str, action: Action, width: Val) -> impl Bundle {
+    (
+        action,
+        button_look(width, JustifyContent::Center),
         children![label(text, 15.0, TEXT)],
     )
 }

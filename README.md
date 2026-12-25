@@ -10,3 +10,38 @@ opening and closing the routes between them.
 The world, factions, units, maps, art and music are made for this game.
 
 Work is tracked in this repository's issues, one epic per milestone.
+
+## Set up
+
+You need [rustup](https://rustup.rs) and [Task](https://taskfile.dev/installation/)
+(`brew install go-task` on a Mac). rustup installs the right Rust version by
+itself, from `rust-toolchain.toml`.
+
+On Linux, Bevy also needs some system libraries: see the install step in
+`.github/workflows/ci.yml`.
+
+```sh
+git clone git@github.com:danielfoord/cairnhold.git
+cd cairnhold
+task run
+```
+
+The first build compiles Bevy, which takes several minutes and about 2 GB of
+disk. Later builds take seconds.
+
+## Commands
+
+- `task run`: start the game. `task run -- --screenshot shot.png` saves a
+  picture of the window and quits.
+- `task headless`: run a match in the terminal.
+  `task headless -- --seed 3 --ticks 100` sets the seed and length.
+- `task fmt`: format the code.
+- `task ci`: run every check that GitHub Actions runs.
+
+## Layout
+
+- `crates/sim`: the rules of the game. Deterministic, and doesn't use Bevy.
+- `crates/game`: the window: rendering, input and interface.
+- `crates/headless`: runs matches without a window.
+
+Working rules are in [AGENTS.md](AGENTS.md).

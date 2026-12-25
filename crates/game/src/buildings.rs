@@ -3,21 +3,16 @@
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
 
-use bevy::{
-    light::NotShadowCaster,
-    picking::hover::Hovered,
-    prelude::*,
-    ui_widgets::{Activate, Button},
-    window::PrimaryWindow,
-};
+use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate, window::PrimaryWindow};
 use cairnhold_sim::{BuildingId, BuildingStats, Claim, Command, Income, Map, Site};
 
 use crate::{
     Match,
+    hud::{About, GAP, Interface, RIGHT, about_building, panel, tip_line},
     loading::{MakeWorld, loaded},
-    menu::{EDGE, FAINT, Menu, PANEL, TEXT, button_look, label, playing},
+    menu::{FAINT, Menu, TEXT, button_look, label},
     models,
-    selection::{PLAYER, ground_under},
+    selection::{PLAYER, Selection, ground_under},
     terrain::{drawn_height, point},
 };
 
@@ -48,9 +43,6 @@ struct Preview;
 /// Says why a building can't be placed, or what it would earn.
 #[derive(Component)]
 struct Reason;
-
-#[derive(Component)]
-struct Money;
 
 /// The price on a button.
 #[derive(Component)]
@@ -84,7 +76,8 @@ impl Plugin for BuildingsPlugin {
                 (
                     draw_buildings.run_if(resource_exists::<Looks>),
                     sink,
-                    write_money,
+                    show_list,
+                    color_prices,
                 ),
             )
             // After the selection has had its clicks, so that the click that places
@@ -257,27 +250,20 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     own.sort_by_key(|(_, stats)| (stats.cost, &stats.name));
     let list = (
         BuildList,
-        Node {
+        panel(Node {
             position_type: PositionType::Absolute,
-            top: px(10),
-            right: px(10),
-            width: px(200),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5),
-            padding: UiRect::all(px(10)),
-            border: UiRect::all(px(1)),
+            bottom: px(GAP),
+            right: px(GAP),
+            width: px(RIGHT),
             ..default()
-        },
-        BackgroundColor(PANEL),
-        BorderColor::all(EDGE),
-        GlobalZIndex(20),
+        }),
     );
     commands.spawn(list).with_children(|list| {
-        list.spawn((Money, label("", 20.0, GOLD)));
         list.spawn(label("Build", 16.0, TEXT));
         for (kind, stats) in own {
             list.spawn((
                 Choice(kind.clone()),
+                About(about_building(current.0.data(), stats)),
                 button_look(percent(100), JustifyContent::SpaceBetween),
                 children![
                     label(&stats.name, 14.0, TEXT),
@@ -288,7 +274,8 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
                 ],
             ));
         }
-        list.spawn(label("R turns it, Esc cancels", 12.0, FAINT));
+        let tip = "Click one, then where it goes. R turns it, Esc cancels.";
+        list.spawn(tip_line(tip));
     });
     commands.spawn((
         Reason,
@@ -302,20 +289,24 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     ));
 }
 
-/// Shows the player's money, the size of their army, and which prices are more than that.
-fn write_money(
-    current: Res<Match>,
-    mut money: Query<&mut Text, With<Money>>,
-    mut prices: Query<(&Price, &mut TextColor)>,
+/// The build list shows when nothing is selected.
+fn show_list(
+    selection: Res<Selection>,
+    placing: Res<Placing>,
+    mut lists: Query<&mut Visibility, With<BuildList>>,
 ) {
-    let own = current.0.money(PLAYER);
-    for mut text in &mut money {
-        let points = current.0.command_points(PLAYER);
-        let shown = format!("Money {own}\nArmy {}/{}", points.used, points.allowed);
-        if text.0 != shown {
-            text.0 = shown;
-        }
+    for mut visibility in &mut lists {
+        visibility.set_if_neq(if selection.is_empty() || placing.0.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
+}
+
+/// Shows which prices are more than the player has.
+fn color_prices(current: Res<Match>, mut prices: Query<(&Price, &mut TextColor)>) {
+    let own = current.0.money(PLAYER);
     for (price, mut color) in &mut prices {
         color.set_if_neq(TextColor(if price.0 > own { WARNING } else { FAINT }));
     }
@@ -337,8 +328,9 @@ fn place(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     menu: Res<Menu>,
-    hovered: Query<&Hovered, With<Button>>,
+    interface: Interface,
     looks: Res<Looks>,
+    scale: Res<UiScale>,
     previews: Query<Entity, With<Preview>>,
     reason: Single<(&mut Text, &mut TextColor, &mut Node), With<Reason>>,
     mut current: ResMut<Match>,
@@ -349,7 +341,7 @@ fn place(
     }
     let (mut text, mut color, mut node) = reason.into_inner();
     text.0.clear();
-    if !playing(menu, hovered) {
+    if menu.is_open() {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) || buttons.just_pressed(MouseButton::Right) {
@@ -358,6 +350,9 @@ fn place(
     let Some(plan) = &mut placing.0 else { return };
     if keys.just_pressed(KeyCode::KeyR) {
         plan.turns = (plan.turns + 1) % 4;
+    }
+    if interface.is_under_pointer() {
+        return;
     }
     let Some(stats) = current.0.data().buildings.get(&plan.kind) else {
         return;
@@ -378,8 +373,9 @@ fn place(
         (Ok(()), Some((income, claim))) => (earning(income, claim), GOLD),
         (Ok(()), None) => (String::new(), GOLD),
     };
-    node.left = px(pointer.x + 18.0);
-    node.top = px(pointer.y + 14.0);
+    let beside = pointer / scale.0 + Vec2::new(18.0, 14.0);
+    node.left = px(beside.x);
+    node.top = px(beside.y);
     if let Some(shape) = looks.shapes.get(&plan.kind) {
         let look = if answer.is_ok() {
             &looks.allowed

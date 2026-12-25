@@ -3,16 +3,15 @@
 use std::collections::BTreeSet;
 
 use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
-use cairnhold_sim::{
-    Battalion, BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Sim, Stance,
-};
+use cairnhold_sim::{BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Stance};
 
 use crate::{
     Match,
     builder::Builder,
     buildings::placing,
+    hud::Interface,
     loading::loaded,
-    menu::{Menu, playing},
+    menu::{Menu, closed},
     soldiers::Drawn,
     terrain::{drawn_height, point},
     training::building_under,
@@ -56,10 +55,6 @@ struct Ring;
 #[derive(Component)]
 struct SelectionBox;
 
-/// Says what is selected.
-#[derive(Component)]
-struct Description;
-
 #[derive(Component)]
 struct OrderMark(Timer);
 
@@ -90,14 +85,15 @@ impl Plugin for SelectionPlugin {
             .add_systems(
                 Update,
                 (
-                    (select, use_groups, order, set_stance).run_if(
-                        resource_exists::<Menu>
-                            .and_then(loaded)
-                            .and_then(playing)
-                            .and_then(not(placing)),
-                    ),
+                    (clear, select, use_groups, order, set_stance)
+                        .chain()
+                        .run_if(
+                            resource_exists::<Menu>
+                                .and_then(loaded)
+                                .and_then(closed)
+                                .and_then(not(placing)),
+                        ),
                     show_box,
-                    describe,
                     add_rings,
                     show_rings,
                     fade_marks,
@@ -108,10 +104,22 @@ impl Plugin for SelectionPlugin {
 }
 
 impl Selection {
+    pub fn is_empty(&self) -> bool {
+        self.chosen.is_empty() && self.building.is_none()
+    }
+
     #[cfg(test)]
     pub fn of(battalions: impl IntoIterator<Item = BattalionId>) -> Self {
         Self {
             chosen: battalions.into_iter().collect(),
+            ..default()
+        }
+    }
+
+    #[cfg(test)]
+    pub fn of_building(building: BuildingId) -> Self {
+        Self {
+            building: Some(building),
             ..default()
         }
     }
@@ -126,13 +134,28 @@ impl Selection {
 
     /// Replaces the selection. When adding, picks what isn't chosen yet; if all of
     /// it is, takes it out instead.
-    fn pick(&mut self, picked: BTreeSet<BattalionId>, adding: bool) {
+    pub fn pick(&mut self, picked: BTreeSet<BattalionId>, adding: bool) {
         if !adding {
             self.chosen = picked;
         } else if picked.is_subset(&self.chosen) {
             self.chosen.retain(|id| !picked.contains(id));
         } else {
             self.chosen.extend(picked);
+        }
+    }
+
+    /// The command that sends the selection somewhere. From a building, that is where
+    /// new battalions go.
+    pub fn go(&self, to: Destination, fighting: bool) -> Option<Command> {
+        if let Some(building) = self.building {
+            let rally = Rally::To(to.at);
+            return Some(Command::SetRally { building, rally });
+        }
+        let battalions: Vec<_> = self.chosen.iter().copied().collect();
+        match (battalions.is_empty(), fighting) {
+            (true, _) => None,
+            (_, true) => Some(Command::AttackMove { battalions, to }),
+            (_, false) => Some(Command::Move { battalions, to }),
         }
     }
 
@@ -196,7 +219,20 @@ pub fn ground_under(map: &Map, ray: Ray3d) -> Option<Vec2> {
     Some(Vec2::new(p.x, -p.z))
 }
 
+fn clear(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut presses: ResMut<Presses>,
+    mut selection: ResMut<Selection>,
+) {
+    if keys.just_pressed(KeyCode::Escape) {
+        selection.chosen.clear();
+        selection.building = None;
+        presses.select = None;
+    }
+}
+
 fn select(
+    interface: Interface,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -206,15 +242,11 @@ fn select(
     mut presses: ResMut<Presses>,
     mut selection: ResMut<Selection>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
-        selection.chosen.clear();
-        selection.building = None;
-        presses.select = None;
-    }
     let Some(pointer) = window.cursor_position() else {
         return;
     };
-    if buttons.just_pressed(MouseButton::Left) {
+    // A drag may end on the interface, but not start there.
+    if buttons.just_pressed(MouseButton::Left) && !interface.is_under_pointer() {
         presses.select = Some(pointer);
     }
     if !buttons.just_released(MouseButton::Left) {
@@ -277,6 +309,7 @@ fn use_groups(keys: Res<ButtonInput<KeyCode>>, mut selection: ResMut<Selection>)
 /// Right click sends the selection somewhere, or after an enemy. Dragging sets
 /// which way to face. With Alt, it fights the enemies it meets on the way.
 fn order(
+    interface: Interface,
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -291,7 +324,7 @@ fn order(
     let Some(pointer) = window.cursor_position() else {
         return;
     };
-    if buttons.just_pressed(MouseButton::Right) {
+    if buttons.just_pressed(MouseButton::Right) && !interface.is_under_pointer() {
         presses.order = Some(pointer);
     }
     if !buttons.just_released(MouseButton::Right) {
@@ -368,14 +401,10 @@ fn order(
         facing: facing.map(|facing| point(facing.x, facing.y)),
     };
     let height = drawn_height(current.0.map(), at.x, at.y).max(0.0);
-    let battalions = selection.chosen.iter().copied().collect();
     let fighting = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
-    let command = if fighting {
-        Command::AttackMove { battalions, to }
-    } else {
-        Command::Move { battalions, to }
-    };
-    current.0.order(PLAYER, command);
+    if let Some(command) = selection.go(to, fighting) {
+        current.0.order(PLAYER, command);
+    }
     commands.spawn((
         Mesh3d(look.ring.clone()),
         MeshMaterial3d(if fighting {
@@ -408,54 +437,6 @@ fn set_stance(
                 .order(PLAYER, Command::SetStance { battalions, stance });
         }
     }
-}
-
-/// Writes what is selected, how many soldiers are left and how they react.
-fn describe(
-    current: Res<Match>,
-    selection: Res<Selection>,
-    mut text: Single<&mut Text, With<Description>>,
-) {
-    let lines: Vec<String> = selection
-        .chosen
-        .iter()
-        .filter_map(|&id| current.0.battalion(id))
-        .map(|battalion| description(&current.0, battalion))
-        .collect();
-    let lines = lines.join("\n");
-    if text.0 != lines {
-        text.0 = lines;
-    }
-}
-
-fn description(sim: &Sim, battalion: &Battalion) -> String {
-    let stats = battalion.stats();
-    let left = battalion.soldiers().len();
-    let mood = if battalion.is_routed() {
-        "Routed".into()
-    } else {
-        format!("{:?}", battalion.stance())
-    };
-    let morale = battalion.morale().to_f32() / battalion.full_morale().to_f32() * 100.0;
-    let rank = match battalion.rank() {
-        0 => String::new(),
-        rank => format!("  rank {rank}"),
-    };
-    let name = |upgrade: &str| {
-        let stats = sim.data().upgrades.get(upgrade);
-        stats.map_or(String::new(), |stats| stats.name.clone())
-    };
-    let mut upgrades: Vec<String> = battalion.upgrades().map(name).collect();
-    let awaited = battalion.awaited().map(|upgrade| name(upgrade) + "...");
-    upgrades.extend(awaited);
-    let upgrades = match upgrades.join(", ") {
-        none if none.is_empty() => none,
-        some => format!("  {some}"),
-    };
-    format!(
-        "{}  {left}/{}  {morale:.0}% morale{rank}  {mood}{upgrades}",
-        stats.name, stats.soldiers
-    )
 }
 
 /// A flat ring on the ground, about half a metre across.
@@ -499,19 +480,6 @@ fn setup(
         ring: meshes.add(ring()),
     });
     commands.spawn((
-        Description,
-        Text::default(),
-        TextFont::from_font_size(16.0),
-        TextColor(Color::srgb(0.90, 0.87, 0.76)),
-        TextShadow::default(),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(14),
-            bottom: px(12),
-            ..default()
-        },
-    ));
-    commands.spawn((
         SelectionBox,
         Node {
             position_type: PositionType::Absolute,
@@ -528,6 +496,7 @@ fn show_box(
     presses: Res<Presses>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
+    scale: Res<UiScale>,
     shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
 ) {
     let (mut node, mut visibility) = shown.into_inner();
@@ -544,7 +513,7 @@ fn show_box(
         *visibility = Visibility::Hidden;
         return;
     }
-    let area = Rect::from_corners(start, pointer);
+    let area = Rect::from_corners(start / scale.0, pointer / scale.0);
     node.left = px(area.min.x);
     node.top = px(area.min.y);
     node.width = px(area.width());
@@ -637,6 +606,31 @@ mod tests {
     }
 
     #[test]
+    fn goes_where_it_is_sent() {
+        let to = Destination {
+            at: point(3.0, 4.0),
+            facing: None,
+        };
+        let mut selection = Selection::default();
+        assert!(selection.go(to, false).is_none());
+        selection.pick([A].into(), false);
+        assert!(matches!(
+            selection.go(to, false),
+            Some(Command::Move { .. })
+        ));
+        assert!(matches!(
+            selection.go(to, true),
+            Some(Command::AttackMove { .. })
+        ));
+        selection.pick([].into(), false);
+        selection.building = Some(BuildingId(7));
+        assert!(matches!(
+            selection.go(to, false),
+            Some(Command::SetRally { .. })
+        ));
+    }
+
+    #[test]
     fn groups_come_back_and_empty_ones_change_nothing() {
         let mut selection = Selection::default();
         selection.pick([A].into(), false);
@@ -646,13 +640,6 @@ mod tests {
         assert_eq!(selection.chosen, [B].into());
         selection.recall_group(3);
         assert_eq!(selection.chosen, [A].into());
-    }
-
-    #[test]
-    fn describes_a_battalion() {
-        let sim = crate::first_match();
-        let text = description(&sim, &sim.battalions()[0]);
-        assert_eq!(text, "Bridgeward  15/15  100% morale  Defend");
     }
 
     #[test]

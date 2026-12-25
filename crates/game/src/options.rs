@@ -2,10 +2,12 @@
 
 use std::path::PathBuf;
 
+use bevy::math::UVec2;
+
 use crate::settings::Preset;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--size WIDTHxHEIGHT]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -18,7 +20,8 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --town        start with one of each building, and battalions in training
   --select      start with a kind of building selected, such as muster_hall
   --upgraded    start with every upgrade on every battalion
-  --reveal      show the whole map, as --fight does";
+  --reveal      show the whole map, as --fight does
+  --size        the window's size, such as 1920x1080";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +46,7 @@ pub struct Options {
     pub select: Option<String>,
     pub upgraded: bool,
     pub reveal: bool,
+    pub size: Option<UVec2>,
 }
 
 impl Options {
@@ -59,6 +63,7 @@ impl Options {
                 "--settings" => options.settings = true,
                 "--fight" => options.fight = true,
                 "--build" => options.build = Some(value()?),
+                "--size" => options.size = Some(parse_size(&value()?)?),
                 "--reveal" => options.reveal = true,
                 "--upgraded" => options.upgraded = true,
                 "--town" => options.town = true,
@@ -73,6 +78,14 @@ impl Options {
         }
         Ok(options)
     }
+}
+
+fn parse_size(text: &str) -> Result<UVec2, String> {
+    let sides = text.split_once('x');
+    let sides = sides.and_then(|(x, y)| Some(UVec2::new(x.parse().ok()?, y.parse().ok()?)));
+    sides
+        .filter(|size| size.min_element() > 0)
+        .ok_or(format!("--size needs a size such as 1920x1080, got {text}"))
 }
 
 fn parse_view(text: &str) -> Result<View, String> {
@@ -104,6 +117,8 @@ mod tests {
         let options = parse(&["--screenshot", "a.png", "--view", "1,2,3.5,-4"]).unwrap();
         assert_eq!(options.screenshot, Some("a.png".into()));
         assert!(!options.select_all);
+        let size = parse(&["--size", "1920x1080"]).unwrap().size;
+        assert_eq!(size, Some(UVec2::new(1920, 1080)));
         assert!(parse(&["--select-all"]).unwrap().select_all);
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
@@ -120,6 +135,8 @@ mod tests {
             &["--view", "1,2,3"],
             &["--quality", "best"],
             &["--view", "1,2,3,NaN"],
+            &["--size", "1920"],
+            &["--size", "0x1080"],
         ] {
             assert!(parse(args).is_err(), "accepted {args:?}");
         }

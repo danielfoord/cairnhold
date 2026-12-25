@@ -1,0 +1,312 @@
+//! Plays with a pointer, in a window that isn't shown: real layout, hovering and clicks.
+
+use bevy::{
+    input::{ButtonState, mouse::MouseButtonInput},
+    prelude::*,
+    render::{
+        RenderPlugin,
+        settings::{RenderCreation, WgpuSettings},
+    },
+    ui::UiGlobalTransform,
+    ui_widgets::Button,
+    window::{CursorMoved, PrimaryWindow, WindowEvent},
+    winit::WinitPlugin,
+};
+use cairnhold_sim::{BattalionId, BuildingId, Rally, Sim, Stance};
+
+use crate::{
+    Match,
+    buildings::BuildingsPlugin,
+    camera::{CameraPlugin, Goal},
+    hud::{HudPlugin, SMALLEST, Solid},
+    loading::{Loading, MakeWorld},
+    menu::MenuPlugin,
+    minimap::{MinimapPlugin, Surface},
+    selection::{PLAYER, Selection, SelectionPlugin},
+    settings::{Settings, SettingsPlugin},
+    training::{Action, TrainingPlugin},
+};
+
+struct Game(App);
+
+impl Game {
+    fn new(sim: Sim, size: Vec2) -> Self {
+        let mut app = App::new();
+        let window = Window {
+            resolution: size.as_uvec2().into(),
+            ..default()
+        };
+        app.add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(window),
+                    ..default()
+                })
+                .set(RenderPlugin {
+                    render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+                        backends: None,
+                        ..default()
+                    })),
+                    ..default()
+                })
+                .disable::<bevy::log::LogPlugin>()
+                .disable::<WinitPlugin>(),
+        );
+        app.init_schedule(MakeWorld)
+            .init_resource::<Loading>()
+            .insert_resource(Match(sim))
+            .add_plugins((
+                SettingsPlugin {
+                    settings: Settings::default(),
+                },
+                BuildingsPlugin { placing: None },
+                CameraPlugin { start: None },
+                SelectionPlugin {
+                    all: false,
+                    building: None,
+                },
+                TrainingPlugin,
+                MenuPlugin {
+                    open: false,
+                    save: false,
+                },
+                HudPlugin,
+                MinimapPlugin,
+            ));
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.world_mut().run_schedule(MakeWorld);
+        app.insert_resource(Loading::Done);
+        let mut game = Self(app);
+        game.wait();
+        game
+    }
+
+    /// Until the interface has settled.
+    fn wait(&mut self) {
+        for _ in 0..4 {
+            self.0.update();
+        }
+    }
+
+    fn window(&mut self) -> (Entity, Vec2) {
+        let world = self.0.world_mut();
+        let mut windows = world.query_filtered::<(Entity, &Window), With<PrimaryWindow>>();
+        let (entity, window) = windows.single(world).unwrap();
+        (entity, window.size())
+    }
+
+    fn point(&mut self, position: Vec2) {
+        let (window, _) = self.window();
+        let world = self.0.world_mut();
+        let mut found = world.get_mut::<Window>(window).unwrap();
+        found.set_cursor_position(Some(position));
+        let moved = CursorMoved {
+            window,
+            position,
+            delta: None,
+        };
+        world.write_message(WindowEvent::from(moved.clone()));
+        world.write_message(moved);
+        self.wait();
+    }
+
+    fn click(&mut self, at: Vec2, button: MouseButton) {
+        self.point(at);
+        let (window, _) = self.window();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let input = MouseButtonInput {
+                button,
+                state,
+                window,
+            };
+            let world = self.0.world_mut();
+            world.write_message(WindowEvent::from(input));
+            world.write_message(input);
+            self.wait();
+        }
+        self.0.world_mut().resource_mut::<Match>().0.step();
+        self.wait();
+    }
+
+    /// Where the parts of the interface with this component are, if they show.
+    fn places<C: Component>(&mut self) -> Vec<(Entity, Rect)> {
+        let world = self.0.world_mut();
+        let mut nodes = world.query_filtered::<(
+            Entity,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &InheritedVisibility,
+        ), With<C>>();
+        nodes
+            .iter(world)
+            .filter(|(_, node, _, shown)| shown.get() && node.size().min_element() > 0.0)
+            .map(|(entity, node, place, _)| {
+                (
+                    entity,
+                    Rect::from_center_size(place.translation, node.size()),
+                )
+            })
+            .collect()
+    }
+
+    fn button(&mut self, wanted: &Action) -> Vec2 {
+        let buttons = self.places::<Button>();
+        let world = self.0.world();
+        let found = buttons
+            .iter()
+            .find(|(button, _)| world.get::<Action>(*button) == Some(wanted));
+        found.unwrap_or_else(|| panic!("no {wanted:?}")).1.center()
+    }
+
+    fn select(&mut self, battalions: &[BattalionId], building: Option<BuildingId>) {
+        let selection = match building {
+            Some(building) => Selection::of_building(building),
+            None => Selection::of(battalions.iter().copied()),
+        };
+        self.0.insert_resource(selection);
+        self.wait();
+    }
+
+    fn sim(&self) -> &Sim {
+        &self.0.world().resource::<Match>().0
+    }
+}
+
+/// A match with a town, everything researched but one, and 20 battalions.
+fn busy_match() -> (Sim, Vec<BattalionId>) {
+    let mut sim = crate::first_match();
+    crate::found_town(&mut sim);
+    let stats = sim.data().battalions["bridgeward"].clone();
+    let first = sim.battalions()[0].position();
+    for _ in 0..18 {
+        sim.spawn(PLAYER, &stats, first, cairnhold_sim::Vec2::from_ints(1, 0));
+    }
+    let own = sim.battalions().iter().filter(|b| b.owner() == PLAYER);
+    let own = own.map(|b| b.id()).collect();
+    (sim, own)
+}
+
+fn own_building(sim: &Sim, kind: &str) -> BuildingId {
+    let mut own = sim.buildings().iter().filter(|b| b.owner() == PLAYER);
+    own.find(|b| b.kind() == kind).unwrap().id()
+}
+
+#[test]
+fn everything_fits_in_small_and_large_windows() {
+    for size in [
+        SMALLEST,
+        Vec2::new(1920.0, 1080.0),
+        Vec2::new(3440.0, 1440.0),
+    ] {
+        let (sim, own) = busy_match();
+        let kinds = ["muster_hall", "hammer_mill", "bridgehold", "millstead"];
+        let buildings = kinds.map(|kind| Some(own_building(&sim, kind)));
+        let mut game = Game::new(sim, size);
+        let window = Rect::from_corners(Vec2::ZERO, size).inflate(0.5);
+        let inside = |outer: Rect, inner: Rect| outer.union(inner) == outer;
+        let mut selections = vec![(vec![], None), (own[..2].to_vec(), None), (own, None)];
+        selections.extend(buildings.map(|building| (vec![], building)));
+        for (battalions, building) in selections {
+            game.select(&battalions, building);
+            let case = format!("{} and {building:?} at {size}", battalions.len());
+            let panels = game.places::<Solid>();
+            assert!(panels.len() >= 3, "{case}: {}", panels.len());
+            for (i, &(_, panel)) in panels.iter().enumerate() {
+                assert!(inside(window, panel), "{case}: {panel:?} is cut off");
+                for &(_, other) in &panels[..i] {
+                    assert!(
+                        panel.intersect(other).is_empty(),
+                        "{case}: {panel:?}, {other:?}"
+                    );
+                }
+            }
+            for (text, place) in game.places::<Text>() {
+                let world = game.0.world();
+                let words = &world.get::<Text>(text).unwrap().0;
+                let holder = panels.iter().any(|&(_, panel)| inside(panel, place));
+                let button = game_button(world, text);
+                assert!(holder || button.is_some(), "{case}: {words:?} sticks out");
+                if let Some(button) = button {
+                    assert!(
+                        inside(button.inflate(0.5), place),
+                        "{case}: {words:?} is too long"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The button that a text is directly on.
+fn game_button(world: &World, text: Entity) -> Option<Rect> {
+    let parent = world.get::<ChildOf>(text)?.parent();
+    world.get::<Button>(parent)?;
+    let size = world.get::<ComputedNode>(parent)?.size();
+    let place = world.get::<UiGlobalTransform>(parent)?;
+    Some(Rect::from_center_size(place.translation, size))
+}
+
+#[test]
+fn the_small_map_moves_the_view_and_the_selection() {
+    for size in [SMALLEST, Vec2::new(1920.0, 1080.0)] {
+        let sim = crate::first_match();
+        let own = sim.battalions()[0].id();
+        let mut game = Game::new(sim, size);
+        game.select(&[own], None);
+        let (_, map) = game.places::<Surface>()[0];
+        // Three quarters of the way east and north.
+        let at = map.min + map.size() * Vec2::new(0.75, 0.25);
+        let near = |at: Vec2| at.distance(Vec2::splat(144.0)) < 2.0;
+
+        game.click(at, MouseButton::Left);
+        let goal = game.0.world().resource::<Goal>().at();
+        assert!(near(goal), "{goal}");
+        let chosen = game.0.world().resource::<Selection>().battalions();
+        assert_eq!(*chosen, [own].into(), "the click is only for the map");
+
+        game.click(at, MouseButton::Right);
+        let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
+        let to = Vec2::new(to.x.to_f32(), to.y.to_f32());
+        // Beside it if it can't be reached.
+        assert!(to.distance(Vec2::splat(144.0)) < 20.0, "{to}");
+    }
+}
+
+#[test]
+fn clicks_on_buttons_give_orders() {
+    let (mut sim, own) = busy_match();
+    sim.grant(PLAYER, 10_000);
+    let mill = own_building(&sim, "hammer_mill");
+    let hall = own_building(&sim, "muster_hall");
+    let mut game = Game::new(sim, SMALLEST);
+
+    game.select(&own, None);
+    let hold = game.button(&Action::Stance(Stance::Hold));
+    game.click(hold, MouseButton::Left);
+    let stances = own
+        .iter()
+        .map(|&id| game.sim().battalion(id).unwrap().stance());
+    assert!(stances.into_iter().all(|stance| stance == Stance::Hold));
+
+    game.select(&[], Some(mill));
+    let research = game.button(&Action::Research(mill, "river_steel".into()));
+    game.click(research, MouseButton::Left);
+    let study = |game: &Game| game.sim().building(mill).unwrap().study().is_some();
+    assert!(study(&game));
+    let stop = game.button(&Action::StopResearch(mill));
+    game.click(stop, MouseButton::Left);
+    assert!(!study(&game));
+    assert_eq!(
+        game.0.world().resource::<Selection>().building(),
+        Some(mill),
+        "still selected"
+    );
+
+    game.select(&[], Some(hall));
+    let (_, map) = game.places::<Surface>()[0];
+    game.click(map.center(), MouseButton::Right);
+    let rally = game.sim().building(hall).unwrap().rally();
+    assert!(matches!(rally, Some(Rally::To(_))), "{rally:?}");
+}

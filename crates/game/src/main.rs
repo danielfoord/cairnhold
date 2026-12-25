@@ -5,12 +5,16 @@ mod builder;
 mod buildings;
 mod camera;
 mod fog;
+mod hud;
 mod loading;
 mod menu;
+mod minimap;
 mod models;
 mod mounts;
 mod noise;
 mod options;
+#[cfg(test)]
+mod play_tests;
 mod projectiles;
 mod scenery;
 mod screenshot;
@@ -22,7 +26,7 @@ mod training;
 
 use std::time::Duration;
 
-use bevy::{camera::visibility::RenderLayers, prelude::*};
+use bevy::{camera::visibility::RenderLayers, prelude::*, window::WindowResizeConstraints};
 use cairnhold_sim::{
     Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
 };
@@ -31,8 +35,10 @@ use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
 use fog::FogPlugin;
+use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
+use minimap::MinimapPlugin;
 use options::{Options, View};
 use projectiles::ProjectilesPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
@@ -98,7 +104,12 @@ fn main() -> AppExit {
         app.add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Cairnhold".into(),
-                resolution: (1280, 720).into(),
+                resolution: options.size.unwrap_or(SMALLEST.as_uvec2()).into(),
+                resize_constraints: WindowResizeConstraints {
+                    min_width: SMALLEST.x,
+                    min_height: SMALLEST.y,
+                    ..default()
+                },
                 ..default()
             }),
             ..default()
@@ -164,11 +175,15 @@ fn main() -> AppExit {
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match.run_if(loaded));
     if !windowless {
-        app.add_plugins(MenuPlugin {
-            open: options.settings,
-            // Graphics for one run only aren't kept.
-            save: options.quality.is_none(),
-        });
+        app.add_plugins((
+            MenuPlugin {
+                open: options.settings,
+                // Graphics for one run only aren't kept.
+                save: options.quality.is_none(),
+            },
+            HudPlugin,
+            MinimapPlugin,
+        ));
     }
     if options.bench {
         app.add_plugins(BenchPlugin);

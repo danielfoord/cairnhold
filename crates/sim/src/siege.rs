@@ -115,6 +115,7 @@ impl Battalion {
             && self.target.is_none()
             && self.destination.is_none()
             && self.stats.ranged.is_none()
+            && !self.stats.crewed
     }
 }
 
@@ -131,7 +132,7 @@ impl Sim {
             let (from, owner) = (battalion.position, battalion.owner);
             let building = self.building(id).filter(|b| b.owner != owner);
             let wall = building.map(|building| building.nearest_point(from));
-            let map = &self.map;
+            let map = self.map.for_battalion(battalion);
             let battalion = &mut self.battalions[index];
             let Some(wall) = wall else {
                 battalion.siege = None;
@@ -141,8 +142,25 @@ impl Sim {
                 continue;
             };
             let way = wall - from;
-            let near = battalion.shooting_distance().max(AT_THE_WALL);
+            let near = match battalion.stats.ranged {
+                Some(_) => battalion.shoots_from(&self.map),
+                // A little less than its reach.
+                None if battalion.stats.crewed => battalion.stats.reach * Fx::ratio(9, 10),
+                None => AT_THE_WALL,
+            };
+            let too_near = battalion.stats.ranged.map_or(Fx::ZERO, |r| r.min_range);
             battalion.march = None;
+            if way.length() < too_near {
+                // Back, until it can shoot. If there's no room, it waits.
+                let back = too_near + Fx::from_int(3) - way.length();
+                let away = map.nearest_open_point(from - way.normalized() * back, from);
+                battalion.destination = Some(Destination {
+                    at: away,
+                    facing: Some(way),
+                });
+                battalion.route = route(map, from, away);
+                continue;
+            }
             if way.length() <= near {
                 battalion.hold(way);
                 battalion.post = from;
@@ -195,12 +213,19 @@ impl Sim {
         if fallen.is_empty() {
             return;
         }
-        for building in &self.buildings {
-            if fallen.contains(&building.id) {
-                let cells: Vec<_> = building.site.cells(building.stats.size).collect();
-                self.map.clear(&cells);
+        let gone = self.buildings.iter().filter(|b| fallen.contains(&b.id));
+        let (mut cells, mut rubble) = (Vec::new(), Vec::new());
+        for building in gone {
+            let under: Vec<_> = building.site.cells(building.stats.size).collect();
+            if building.stats.wall || building.stats.gate {
+                rubble.extend(&under);
             }
+            cells.extend(under);
         }
+        let gone = cells;
+        self.fall(&gone);
+        self.map.clear(&gone);
+        self.map.leave_rubble(&rubble);
         self.buildings.retain(|b| !fallen.contains(&b.id));
         self.havens
             .retain(|haven| haven.building.is_none_or(|id| !fallen.contains(&id)));

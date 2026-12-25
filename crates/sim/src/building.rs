@@ -1,5 +1,6 @@
 //! Buildings: where they may stand, and how they go up.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -59,6 +60,17 @@ pub struct BuildingStats {
     /// Whether battalions get replacements near it.
     #[serde(default)]
     pub haven: bool,
+    /// Whether it is a piece of a wall. Walls are placed in rows, and may cut ground
+    /// off. They claim no land.
+    #[serde(default)]
+    pub wall: bool,
+    /// Whether its owner's soldiers can go through it, from front to back. It takes
+    /// the place of its owner's walls.
+    #[serde(default)]
+    pub gate: bool,
+    /// Whether soldiers get onto a wall by it. Its back is to the wall.
+    #[serde(default)]
+    pub stairs: bool,
 }
 
 fn short_sight() -> Fx {
@@ -91,6 +103,8 @@ pub enum Refusal {
     BlocksTheWay,
     TooExpensive,
     OutOfSight,
+    NoWayThrough,
+    NoWall,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -115,6 +129,11 @@ pub struct Building {
     pub(crate) repairing: bool,
     /// The part of a coin that repairs still cost.
     pub(crate) owed: Fx,
+    /// For gates: whether the owner wants it shut.
+    pub(crate) locked: bool,
+    /// For gates: whether its owner's soldiers can pass. For walls and stairs:
+    /// whether soldiers can stand on them.
+    pub(crate) open: bool,
 }
 
 impl fmt::Display for Refusal {
@@ -130,11 +149,18 @@ impl fmt::Display for Refusal {
             Self::BlocksTheWay => "Would block the only way through",
             Self::TooExpensive => "Not enough money",
             Self::OutOfSight => "Out of sight",
+            Self::NoWall => "Needs a wall behind it",
+            Self::NoWayThrough => "Needs a straight wall, with both sides free",
         })
     }
 }
 
 impl BuildingStats {
+    /// Walls and what belongs to them, which may close ground off.
+    pub fn is_barrier(&self) -> bool {
+        self.wall || self.gate || self.stairs
+    }
+
     pub(crate) fn check(&self) -> Result<(), (&'static str, &'static str)> {
         let sides = 1..=12;
         let rules = [
@@ -145,6 +171,16 @@ impl BuildingStats {
                 self.ranks.is_sorted_by_key(|rank| rank.experience),
                 "ranks",
                 "must be in order of experience",
+            ),
+            (
+                !self.stairs || self.size.1 == 2,
+                "stairs",
+                "must have a size of 2 from front to back",
+            ),
+            (
+                !self.wall || self.size == (1, 1),
+                "wall",
+                "must have a size of 1 by 1",
             ),
             (
                 self.sight >= Fx::ONE && self.sight <= Fx::from_int(100),
@@ -228,7 +264,7 @@ impl Site {
     }
 
     /// Metres from a point to the nearest edge, or zero inside.
-    fn distance(&self, size: (i32, i32), point: Vec2) -> Fx {
+    pub(crate) fn distance(&self, size: (i32, i32), point: Vec2) -> Fx {
         let (east, north) = self.extent(size);
         let outside = |at: Fx, corner: i32, cells: i32| {
             let low = Fx::from_int(corner * CELL_SIZE);
@@ -334,6 +370,21 @@ fn ground_allows(map: &Map, size: (i32, i32), site: Site) -> Result<(), Refusal>
 impl Sim {
     /// Whether a player may put a building there now, and if not, why.
     pub fn can_build(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
+        self.may_stand(player, kind, site)?;
+        let cost = self.data.buildings.get(kind).map_or(0, |stats| stats.cost);
+        if cost > self.money(player) {
+            return Err(Refusal::TooExpensive);
+        }
+        Ok(())
+    }
+
+    /// The same, whatever it costs.
+    pub(crate) fn may_stand(
+        &self,
+        player: PlayerId,
+        kind: &str,
+        site: Site,
+    ) -> Result<(), Refusal> {
         let stands = self.can_stand(player, kind, site);
         if stands == Err(Refusal::NotYours) {
             return stands;
@@ -349,16 +400,16 @@ impl Sim {
         if cells.any(|cell| view.visibility(cell) != Visibility::Visible) {
             return Err(Refusal::OutOfSight);
         }
-        stands?;
-        let cost = self.data.buildings.get(kind).map_or(0, |stats| stats.cost);
-        if cost > self.money(player) {
-            return Err(Refusal::TooExpensive);
-        }
-        Ok(())
+        stands
     }
 
-    /// The same, whatever it costs.
-    fn can_stand(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
+    /// The same, whether the player sees the place or not.
+    pub(crate) fn can_stand(
+        &self,
+        player: PlayerId,
+        kind: &str,
+        site: Site,
+    ) -> Result<(), Refusal> {
         let own = self.players.get(&player);
         let stats = self.data.buildings.get(kind);
         let (Some(own), Some(stats)) = (own, stats) else {
@@ -369,12 +420,22 @@ impl Sim {
         }
         let size = stats.size;
         ground_allows(&self.map, size, site)?;
-        if site.cells(size).any(|cell| self.map.is_built_on(cell)) {
+        let replaced = self.replaced(player, stats, site);
+        let is_free = |cell| !self.map.is_built_on(cell) || replaced.contains(&cell);
+        if !site.cells(size).all(is_free) {
             return Err(Refusal::Occupied);
+        }
+        if stats.gate && !self.has_room(size, site) {
+            return Err(Refusal::NoWayThrough);
+        }
+        if stats.stairs && !self.leads_up(player, size, site) {
+            return Err(Refusal::NoWall);
         }
         let middle = site.middle(size);
         let near_enemy = self.buildings.iter().any(|building| {
             building.owner != player
+                // Or walls could be used to keep others from building anywhere.
+                && !building.stats.is_barrier()
                 && building.site.distance(building.stats.size, middle) < Fx::from_int(TERRITORY)
         });
         if near_enemy {
@@ -387,7 +448,7 @@ impl Sim {
             return Err(Refusal::SoldiersInTheWay);
         }
         let cells: Vec<Cell> = site.cells(size).collect();
-        if self.map.would_split(&cells) {
+        if !stats.is_barrier() && self.map.would_split(&cells) {
             return Err(Refusal::BlocksTheWay);
         }
         Ok(())
@@ -431,9 +492,29 @@ impl Sim {
     }
 
     fn build(&mut self, player: PlayerId, kind: &str, site: Site) -> Option<BuildingId> {
+        let id = self.add_building(player, kind, site)?;
+        self.ground_changed();
+        Some(id)
+    }
+
+    /// Call this once after adding buildings.
+    pub(crate) fn ground_changed(&mut self) {
+        self.map.find_regions();
+        self.share_land();
+        self.find_new_routes();
+    }
+
+    /// Call `ground_changed` afterwards.
+    pub(crate) fn add_building(
+        &mut self,
+        player: PlayerId,
+        kind: &str,
+        site: Site,
+    ) -> Option<BuildingId> {
         let stats = self.data.buildings.get(kind)?.clone();
         let id = BuildingId(self.next_building);
         self.next_building += 1;
+        self.replace_walls(player, &stats, site);
         let cells: Vec<Cell> = site.cells(stats.size).collect();
         self.map.build_on(&cells);
         let health = stats.health;
@@ -454,9 +535,9 @@ impl Sim {
             experience: 0,
             repairing: false,
             owed: Fx::ZERO,
+            locked: false,
+            open: false,
         });
-        self.share_land();
-        self.find_new_routes();
         Some(id)
     }
 
@@ -469,13 +550,20 @@ impl Sim {
     ) -> Result<BuildingId, Refusal> {
         self.can_stand(player, kind, site)?;
         let id = self.build(player, kind, site).ok_or(Refusal::NotYours)?;
-        let index = self.buildings.len() - 1;
-        let building = &mut self.buildings[index];
-        building.built = building.stats.build_ticks();
-        building.health = building.stats.health;
-        self.finish(index);
+        self.complete(id);
+        self.mind_gates();
+        self.open_tops();
         self.look();
         Ok(id)
+    }
+
+    pub(crate) fn complete(&mut self, id: BuildingId) {
+        if let Ok(index) = self.buildings.binary_search_by_key(&id, |b| b.id) {
+            let building = &mut self.buildings[index];
+            building.built = building.stats.build_ticks();
+            building.health = building.stats.health;
+            self.finish(index);
+        }
     }
 
     /// Continues the buildings that are going up.
@@ -502,20 +590,36 @@ impl Sim {
         }
     }
 
-    /// Keeps battalions from walking where they no longer can.
+    /// Sends battalions the best way over the ground as it is now.
     pub(crate) fn find_new_routes(&mut self) {
+        let changed = self.map.take_changed();
         let map = &self.map;
+        let mut fields: BTreeMap<_, Arc<FlowField>> = BTreeMap::new();
         for battalion in &mut self.battalions {
             let from = battalion.position;
-            let route = |at: Vec2| Some(Arc::new(FlowField::new(map, Cell::containing(at))));
+            let who = (battalion.owner, battalion.stats.grounded);
+            let map = map.for_battalion(battalion);
+            let mut renew = |route: &mut Option<Arc<FlowField>>, at: Vec2| {
+                let goal = Cell::containing(at);
+                let field = fields.entry((who, goal)).or_insert_with(|| {
+                    let old = route.as_ref().filter(|old| old.goal() == goal);
+                    Arc::new(match old {
+                        Some(old) => old.updated(map, &changed),
+                        None => FlowField::new(map, goal),
+                    })
+                });
+                *route = Some(field.clone());
+            };
             battalion.post = map.nearest_open_point(battalion.post, from);
             if let Some(to) = &mut battalion.destination {
                 to.at = map.nearest_open_point(to.at, from);
-                battalion.route = route(to.at);
+                renew(&mut battalion.route, to.at);
+            } else {
+                battalion.route = None;
             }
             if let Some(march) = &mut battalion.march {
                 march.to.at = map.nearest_open_point(march.to.at, from);
-                march.route = route(march.to.at);
+                renew(&mut march.route, march.to.at);
             }
         }
     }

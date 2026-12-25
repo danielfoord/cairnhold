@@ -37,6 +37,10 @@ pub enum Armour {
     HeavySwarm,
     HeavyBrute,
     HeavySwarmArcher,
+    /// Engines, with their crews, and giants.
+    Ram,
+    Thrower,
+    Giant,
     /// Where battalions are trained.
     Hall,
     Workshop,
@@ -44,6 +48,7 @@ pub enum Armour {
     /// Lighter buildings of the Hollow Court.
     Shelter,
     Fortress,
+    Wall,
 }
 
 /// One blow or shot.
@@ -72,7 +77,7 @@ impl DamageType {
 }
 
 impl Armour {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 24] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -88,11 +93,15 @@ impl Armour {
         Self::HeavySwarm,
         Self::HeavyBrute,
         Self::HeavySwarmArcher,
+        Self::Ram,
+        Self::Thrower,
+        Self::Giant,
         Self::Hall,
         Self::Workshop,
         Self::Farm,
         Self::Shelter,
         Self::Fortress,
+        Self::Wall,
     ];
 }
 

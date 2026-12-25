@@ -12,20 +12,24 @@ mod data;
 mod economy;
 mod fight;
 mod fixed;
+mod gate;
 mod hash;
 mod map;
 mod morale;
 mod orders;
 mod path;
+mod river;
 mod rng;
 mod rules;
 mod shoot;
 mod siege;
 mod sight;
 mod steering;
+mod tops;
 mod training;
 mod upgrades;
 mod veterans;
+mod wall;
 
 use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,7 +42,8 @@ pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
 pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
-pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
+pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
+pub use river::{Cycle, Forecast, River};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
@@ -47,6 +52,7 @@ pub use sight::{View, Visibility};
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use upgrades::{CannotUpgrade, Gain, Study, Upgrade};
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
+pub use wall::WallPlan;
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -141,7 +147,7 @@ impl Sim {
     ) -> BattalionId {
         let id = BattalionId(self.next_battalion);
         self.next_battalion += 1;
-        let position = self.map.nearest_open_point(position, position);
+        let position = self.map.nearest_open_point(position);
         let mut battalion = Battalion::new(
             id,
             owner,
@@ -152,7 +158,8 @@ impl Sim {
         );
         self.next_soldier += stats.soldiers;
         for slot in 0..battalion.soldiers.len() {
-            battalion.soldiers[slot].position = steering::place(&self.map, &battalion, slot);
+            battalion.soldiers[slot].position =
+                steering::place(self.map.for_player(owner), &battalion, slot);
         }
         self.battalions.push(battalion);
         self.look();
@@ -177,7 +184,10 @@ impl Sim {
                 self.apply(player, command);
             }
         }
+        self.turn_river();
         self.raise();
+        self.mind_gates();
+        self.open_tops();
         self.earn();
         self.train_all();
         self.improve();
@@ -186,13 +196,15 @@ impl Sim {
         self.chase();
         self.besiege();
         for battalion in &mut self.battalions {
-            battalion.step(&self.map);
+            let map = self.map.for_battalion(battalion);
+            battalion.step(map);
         }
         let foes = fight::find_foes(&self.map, &self.battalions);
         let walls = self.find_walls();
         steering::step(&self.map, &mut self.battalions, &foes, &walls);
         self.trample();
         self.strike(&foes, &walls);
+        self.ram();
         self.shoot();
         self.land();
         self.remove_dead();
@@ -226,10 +238,13 @@ impl Sim {
             return;
         };
         let battalion = &mut self.battalions[index];
+        let stands = battalion.soldiers.get(slot).map(|s| s.position);
+        let cover = stands.map_or(Fx::ONE, |at| self.map.taken_at(at));
         let dealt = self.damage.dealt(attack, battalion.stats.armour)
             * side
             * power
-            * battalion.bonus(|rank| rank.taken);
+            * battalion.bonus(|rank| rank.taken)
+            * cover;
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
             // Only what they had left counts.
             let taken = dealt.min(soldier.health.max(Fx::ZERO));
@@ -280,6 +295,10 @@ impl Sim {
                     battalion.attack(target);
                 }
             }
+            Command::BuildWall { kind, from, to } => {
+                self.buy_wall(player, &kind, from, to);
+            }
+            Command::ToggleGate { building } => self.toggle_gate(player, building),
             Command::Build { kind, site } => {
                 self.buy_building(player, &kind, site);
             }

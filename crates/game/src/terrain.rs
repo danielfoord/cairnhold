@@ -8,9 +8,13 @@ use bevy::{
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
 };
-use cairnhold_sim::{Cell, Fx, Ground, Map, Vec2 as SimVec2, WATER_LEVEL};
+use cairnhold_sim::{Cell, Forecast, Fx, Ground, Map, River, Vec2 as SimVec2, WATER_LEVEL};
 
-use crate::{Match, loading::MakeWorld, noise};
+use crate::{
+    Match,
+    loading::{MakeWorld, world_made},
+    noise,
+};
 
 /// Metres of scenery drawn beyond each edge of the map.
 pub const SURROUNDINGS: i32 = 150;
@@ -36,6 +40,10 @@ pub struct WaterLook {
     #[texture(100)]
     #[sampler(101)]
     noise: Handle<Image>,
+    /// From 0 to 1: how much is frozen, how broken the ice is, and how muddy the flood
+    /// is. Then how many metres it has risen.
+    #[uniform(102)]
+    state: Vec4,
 }
 
 impl MaterialExtension for WaterLook {
@@ -48,6 +56,12 @@ pub fn embedded(file: &str) -> ShaderRef {
     let path = bevy::asset::AssetPath::from_path_buf(embedded_path!(file)).with_source("embedded");
     ShaderRef::Path(path)
 }
+
+/// How many metres the river rises in a flood.
+const RISE: f32 = 0.45;
+
+#[derive(Component)]
+pub struct RiverSurface;
 
 /// The material for ground, crags and boulders.
 #[derive(Resource)]
@@ -63,7 +77,8 @@ impl Plugin for TerrainPlugin {
             MaterialPlugin::<GroundMaterial>::default(),
             MaterialPlugin::<WaterMaterial>::default(),
         ))
-        .add_systems(MakeWorld, spawn);
+        .add_systems(MakeWorld, spawn)
+        .add_systems(Update, turn_river.run_if(world_made));
     }
 }
 
@@ -125,7 +140,7 @@ fn ground_mesh(map: &Map, corner: IVec2, side: i32) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
 }
 
-/// The river's surface, wherever the ground is near or below it.
+/// The river's surface, wherever it is above the ground or can rise above it.
 fn water_mesh(map: &Map) -> Mesh {
     let side = map.size().x.to_f32() as i32 + 2 * SURROUNDINGS;
     let level = WATER_LEVEL.to_f32();
@@ -142,7 +157,7 @@ fn water_mesh(map: &Map) -> Mesh {
     let mesh = grid(side as u32, |i| {
         [i, i + 1, i + row, i + row + 1]
             .iter()
-            .any(|&corner| depths[corner] > 0.0)
+            .any(|&corner| depths[corner] > -RISE)
     });
     let colors: Vec<_> = depths.iter().map(|d| [d / 4.0, 1.0, 0.0, 1.0]).collect();
     let count = positions.len();
@@ -207,9 +222,53 @@ pub fn spawn(
                 alpha_mode: AlphaMode::Blend,
                 ..default()
             },
-            extension: WaterLook { noise },
+            extension: WaterLook {
+                noise,
+                state: river_look(current.0.river()),
+            },
         })),
+        RiverSurface,
     ));
+}
+
+/// What `WaterLook` shows for the river. Changes show before they come.
+fn river_look(forecast: Forecast) -> Vec4 {
+    let near = forecast.nearness.to_f32();
+    let (mut ice, mut broken, mut flood) = (0.0, 0.0, 0.0);
+    match forecast.now {
+        River::Calm if forecast.next == River::Ice => ice = near * 0.6,
+        River::Calm => flood = near * 0.35,
+        River::Flood => flood = 1.0 - near * 0.5,
+        River::Ice => (ice, broken) = (1.0, near),
+    }
+    Vec4::new(ice, broken, flood, flood * RISE)
+}
+
+fn turn_river(
+    time: Res<Time>,
+    current: Res<Match>,
+    mut waters: ResMut<Assets<WaterMaterial>>,
+    surface: Single<(&mut Transform, &MeshMaterial3d<WaterMaterial>), With<RiverSurface>>,
+) {
+    let wanted = river_look(current.0.river());
+    let (mut transform, material) = surface.into_inner();
+    let Some(shown) = waters.get(&material.0).map(|water| water.extension.state) else {
+        return;
+    };
+    let now = shown.lerp(wanted, (time.delta_secs() * 2.5).min(1.0));
+    let now = if now.distance(wanted) < 0.002 {
+        wanted
+    } else {
+        now
+    };
+    if transform.translation.y != now.w {
+        transform.translation.y = now.w;
+    }
+    if now != shown
+        && let Some(mut water) = waters.get_mut(&material.0)
+    {
+        water.extension.state = now;
+    }
 }
 
 #[cfg(test)]

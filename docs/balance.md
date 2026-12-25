@@ -13,6 +13,9 @@ The numbers in `data/battalions.ron` and `data/damage.ron` are those of units in
 | Thornhedge | Half-troll Marauders |
 | Burrcaster | Goblin Archers |
 | Rootstag | Spider Riders |
+| Oak Ram | Isengard Battering Ram |
+| Spanbreaker | Gondor Trebuchet |
+| Stonebough | Mountain Giant |
 
 ## Source
 
@@ -32,9 +35,15 @@ haven't been compared with the files of BFME2 itself.
   Arrow, Crush, Rider and Siege. Each unit has its own armour, as there.
 - "Crush revenge", what a rider takes for riding someone down, is `revenge`.
 - Shots hit the soldier they were aimed at, as there.
+- Rocks harm all enemies within 10 m, down to half at the edge. Soldiers take a quarter
+  of the damage, and those within 2 m are knocked down.
+- The health of a ram and a trebuchet is shared out among the crew: 10 and 4 of them.
 
 ## What is ours
 
+- With fewer of its crew left, an engine is slower. When the last falls, it is lost.
+- The Valemark has rams, though the men there have none, and builds them and
+  Spanbreakers at the Hammer Mill. Stoneboughs come from the Ember Hoard.
 - Morale and rout. It has nothing like them, and they end fights sooner.
 - Spider Riders also carry bows. Rootstags don't.
 - Damage from the side and behind, the time a charge takes to build up, veterancy
@@ -123,9 +132,36 @@ the numbers here are the ones it calls original.
 Up to nine can wait in a building, and cancelling gives the whole price back. Both
 of those are ours: the files don't say what theirs are.
 
+## Walls
+
+A piece of the Valemark's wall is 2 m long. It costs 25 and takes 20 seconds, however
+many are placed at once, and has 1,500 health. That is half the price of theirs, a
+segment of the men's wall, which is 4 m long. The Hollow Court has no walls, as the
+goblins have none.
+
+A gate costs 500, takes 25 seconds and has 1,500 health and the armour of a wall, like
+the gate of the men's wall.
+
+Soldiers on a wall get their `WallBonus`: 20% less damage taken, 20% more dealt, 10%
+more range and 15% more sight.
+
+Ours alone:
+
+- Theirs start from hubs, which cost 200 each, and ours don't need any.
+- Stairs cost and take as much as the 4 m of wall they stand against.
+- The river is calm for 180 seconds, in flood for 45, calm for 180 and frozen for 60,
+  over and over. Players see each change coming, and it counts as near 30 seconds
+  before.
+- When the ice breaks, soldiers over deep water are lost. When a flood comes, soldiers
+  in a ford lose half of a soldier's full health and are washed ashore.
+- Walls and gates leave rubble, which soldiers walk over at full speed. A new wall can
+  be built on it.
+- When a wall falls, those on it lose half of a soldier's full health and are down for
+  2 seconds.
+
 ## Buildings under attack
 
-`data/damage.ron` has five kinds of armour for them:
+`data/damage.ron` has six kinds of armour for them:
 
 | | Theirs | Blade | Pike | Arrow | Crush | Rider | Siege |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -134,6 +170,7 @@ of those are ours: the files don't say what theirs are.
 | Farm (Millstead, Moss Warren) | `ResourceArmor` | 50% | 50% | 10% | 1% | 50% | 150% |
 | Shelter (Rootdelve, Thorn Hollow) | `StructureArmor` | 40% | 40% | 20% | 1% | 40% | 150% |
 | Fortress | `FortressArmor` | 10% | 10% | 5% | 1% | 10% | 100% |
+| Wall | `MenWallArmor` | 10% | 10% | 1% | 10% | 10% | 100% |
 
 Comments there that only say "originally" or "changed from" aren't the patch's marks, so
 we use the values in force.

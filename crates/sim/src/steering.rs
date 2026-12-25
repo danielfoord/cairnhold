@@ -4,7 +4,8 @@
 use crate::charge::{CHARGING, momentum};
 use crate::fight::Foe;
 use crate::path::line_is_clear;
-use crate::{Battalion, BuildingId, CELL_SIZE, Cell, Fx, Map, Vec2};
+use crate::tops::Lineup;
+use crate::{Battalion, BuildingId, CELL_SIZE, Cell, Fx, Map, Passage, Vec2};
 
 /// Metres that soldiers try to keep between them.
 const ELBOW_ROOM: Fx = Fx::ratio(7, 10);
@@ -30,6 +31,8 @@ pub(crate) fn step(
     // in which they are handled makes no difference.
     let mut index = 0;
     for battalion in battalions {
+        let passage = map.for_battalion(battalion);
+        let lineup = Lineup::of(passage, battalion);
         // A little faster than the formation, so that stragglers catch up.
         let hurry = battalion.stride() * Fx::ratio(5, 4);
         for slot in 0..battalion.soldiers.len() {
@@ -44,7 +47,20 @@ pub(crate) fn step(
             let mut way = match (foe, walls[index]) {
                 (Some(foe), _) => approach(foe.position - from, battalion.stats.reach),
                 (None, Some((_, wall))) => approach(wall - from, battalion.stats.reach),
-                (None, None) => target(map, battalion, slot, from) - from,
+                (None, None) => {
+                    let along = lineup.as_ref();
+                    let along = along.and_then(|lineup| lineup.target(passage, slot, from));
+                    along.unwrap_or_else(|| {
+                        // Up to the battalion's middle if it is on a wall. There each
+                        // finds their place.
+                        let place = if lineup.is_some() {
+                            battalion.position
+                        } else {
+                            place(passage, battalion, slot)
+                        };
+                        target(passage, battalion, place, from)
+                    }) - from
+                }
             };
             let mut push = crowd.push(index).clamped(battalion.stride());
             if charging {
@@ -58,7 +74,9 @@ pub(crate) fn step(
                 // Near the slot, having room matters more than standing exactly on it.
                 way = way * Fx::ratio(1, 10);
             }
-            let to = slide(map, from, way.clamped(hurry) + push);
+            // Those left on a wall without a way to the others climb down.
+            let climbs = map.is_on_wall(from) && !passage.connects(from, battalion.position);
+            let to = slide(passage, from, way.clamped(hurry) + push, climbs);
             let stride = battalion.stride();
             let rides = battalion.stats.trample.is_some();
             let soldier = &mut battalion.soldiers[slot];
@@ -73,7 +91,7 @@ pub(crate) fn step(
 
 /// Where a soldier's slot is on this ground. If there's no room, the formation
 /// narrows towards its middle.
-pub(crate) fn place(map: &Map, battalion: &Battalion, slot: usize) -> Vec2 {
+pub(crate) fn place(map: Passage, battalion: &Battalion, slot: usize) -> Vec2 {
     let middle = battalion.position;
     let offset = battalion.slot(slot) - middle;
     let right = battalion.facing.right();
@@ -96,8 +114,7 @@ fn approach(way: Vec2, reach: Fx) -> Vec2 {
 }
 
 /// The next point for a soldier to walk to.
-fn target(map: &Map, battalion: &Battalion, slot: usize, from: Vec2) -> Vec2 {
-    let place = place(map, battalion, slot);
+fn target(map: Passage, battalion: &Battalion, place: Vec2, from: Vec2) -> Vec2 {
     if line_is_clear(map, from, place) {
         return place;
     }
@@ -109,8 +126,10 @@ fn target(map: &Map, battalion: &Battalion, slot: usize, from: Vec2) -> Vec2 {
         .unwrap_or(place)
 }
 
-/// Takes a step, or as much of it as doesn't leave open ground.
-fn slide(map: &Map, from: Vec2, step: Vec2) -> Vec2 {
+/// Takes a step, or as much of it as doesn't leave open ground. Nobody steps off a
+/// wall, unless they have to climb down.
+fn slide(map: Passage, from: Vec2, step: Vec2, climbs: bool) -> Vec2 {
+    let here = Cell::containing(from);
     [
         step,
         Vec2::new(step.x, Fx::ZERO),
@@ -118,7 +137,10 @@ fn slide(map: &Map, from: Vec2, step: Vec2) -> Vec2 {
     ]
     .into_iter()
     .map(|step| from + step)
-    .find(|&to| map.passable(Cell::containing(to)))
+    .find(|&to| {
+        let to = Cell::containing(to);
+        map.passable(to) && (climbs || map.is_level(here, to))
+    })
     .unwrap_or(from)
 }
 

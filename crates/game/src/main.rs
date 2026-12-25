@@ -4,6 +4,7 @@ mod bench;
 mod builder;
 mod buildings;
 mod camera;
+mod engines;
 mod fog;
 mod hud;
 mod loading;
@@ -24,6 +25,7 @@ mod soldiers;
 mod stag;
 mod terrain;
 mod training;
+mod walls;
 
 use std::time::Duration;
 
@@ -35,6 +37,7 @@ use cairnhold_sim::{
 use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
+use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
@@ -141,6 +144,9 @@ fn main() -> AppExit {
             if options.town {
                 found_town(&mut sim);
             }
+            for _ in 0..options.skip * TICKS_PER_SECOND {
+                sim.step();
+            }
             sim
         }))
         .insert_resource(GlobalAmbientLight {
@@ -154,7 +160,7 @@ fn main() -> AppExit {
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,
             SoldiersPlugin,
-            ProjectilesPlugin,
+            (ProjectilesPlugin, EnginesPlugin),
             BuildingsPlugin {
                 placing: options.build,
             },

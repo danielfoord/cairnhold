@@ -25,6 +25,7 @@ use crate::{
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
     training::{Action, TrainingPlugin},
+    walls::DrawnWall,
 };
 
 struct Game(App);
@@ -113,9 +114,16 @@ impl Game {
     }
 
     fn click(&mut self, at: Vec2, button: MouseButton) {
-        self.point(at);
+        self.drag(at, at, button);
+    }
+
+    fn drag(&mut self, from: Vec2, to: Vec2, button: MouseButton) {
+        self.point(from);
         let (window, _) = self.window();
         for state in [ButtonState::Pressed, ButtonState::Released] {
+            if state == ButtonState::Released && from != to {
+                self.point(to);
+            }
             let input = MouseButtonInput {
                 button,
                 state,
@@ -348,4 +356,71 @@ fn a_building_goes_where_it_is_put() {
         }
     }
     panic!("nothing was built");
+}
+
+#[test]
+fn a_wall_goes_up_along_a_drag() {
+    let mut game = Game::new(crate::first_match(), SMALLEST);
+    let world = game.0.world_mut();
+    let mut choices = world.query::<(Entity, &Choice)>();
+    let found = choices.iter(world).find(|(_, choice)| choice.0 == "wall");
+    let choice = found.unwrap().0;
+    let buttons = game.places::<Button>();
+    let (_, button) = buttons
+        .iter()
+        .find(|(entity, _)| *entity == choice)
+        .unwrap();
+    game.click(button.center(), MouseButton::Left);
+
+    let money = game.sim().money(PLAYER);
+    let (from, to) = (Vec2::new(420.0, 330.0), Vec2::new(600.0, 260.0));
+    game.drag(from, to, MouseButton::Left);
+    let walls = game.sim().buildings().iter().filter(|b| b.stats().wall);
+    let walls = walls.count() as u32;
+    assert!(walls > 3, "{walls} pieces");
+    assert_eq!(money - game.sim().money(PLAYER), walls * 25);
+    let world = game.0.world_mut();
+    let mut drawn = world.query::<&DrawnWall>();
+    assert_eq!(drawn.iter(world).count() as u32, walls);
+}
+
+#[test]
+fn a_click_locks_a_gate() {
+    use cairnhold_sim::{Cell, Site};
+    let mut sim = crate::first_match();
+    let corner = Cell::new(62, 34);
+    let gate = sim.found(PLAYER, "gate", Site { corner, turns: 0 });
+    let gate = gate.unwrap();
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[], Some(gate));
+    for locked in [true, false] {
+        let button = game.button(&Action::Gate(gate));
+        game.click(button, MouseButton::Left);
+        assert_eq!(game.sim().building(gate).unwrap().is_locked(), locked);
+    }
+}
+
+#[test]
+fn a_right_click_on_a_wall_sends_soldiers_onto_it() {
+    use cairnhold_sim::{Cell, Site, WALL_TOP};
+    let mut sim = crate::first_match();
+    sim.found_wall(PLAYER, "wall", Cell::new(56, 34), Cell::new(70, 34));
+    let corner = Cell::new(62, 32);
+    sim.found(PLAYER, "stairs", Site { corner, turns: 0 })
+        .unwrap();
+    let own = sim.battalions()[0].id();
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[own], None);
+    let top = crate::walls::standing_height(game.sim().map(), 121.0, 69.0);
+    let world = game.0.world_mut();
+    let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
+    let (camera, eye) = cameras.single(world).unwrap();
+    let at = camera.world_to_viewport(eye, Vec3::new(121.0, top - 0.5, -69.0));
+    game.click(at.unwrap(), MouseButton::Right);
+    let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
+    assert_eq!(
+        game.sim().map().climb(Cell::containing(to)),
+        WALL_TOP,
+        "{to:?}"
+    );
 }

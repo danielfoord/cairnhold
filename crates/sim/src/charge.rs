@@ -10,7 +10,7 @@ pub(crate) const CHARGING: Fx = Fx::HALF;
 /// Momentum that each one run down costs.
 const COST: Fx = Fx::ratio(15, 100);
 /// Ticks before someone who was run down can strike.
-const DOWN: u32 = 20;
+pub(crate) const DOWN: u32 = 20;
 
 impl Battalion {
     /// Whether most of its riders have the speed for a charge.
@@ -63,6 +63,9 @@ impl Sim {
                     continue;
                 }
                 let way = from - positions[other];
+                if self.map.is_on_wall(from) != self.map.is_on_wall(positions[other]) {
+                    continue;
+                }
                 let distance = way.length();
                 let set = foot.is_braced() && fight::side(foot.facing, way) == Fx::ONE;
                 if set && distance <= foot.stats.reach {

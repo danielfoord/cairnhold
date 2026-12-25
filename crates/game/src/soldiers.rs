@@ -13,7 +13,8 @@ use crate::{
     mounts::{self, fordlance},
     settings::Settings,
     stag, step_match,
-    terrain::{drawn_height, point},
+    terrain::point,
+    walls::standing_height,
 };
 
 /// Pictures in one walking cycle of two steps.
@@ -27,6 +28,9 @@ const GONE: f32 = 12.0;
 /// Of better blades, bright enough to tell from above.
 pub const RIVER_STEEL: Vec3 = Vec3::new(0.85, 1.20, 1.45);
 pub const FLINT: Vec3 = Vec3::new(0.72, 1.00, 0.88);
+
+/// How much larger a giant is than a soldier.
+const GIANT: f32 = 3.4;
 
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
@@ -72,13 +76,20 @@ enum Role {
     Pike,
     Shooter,
     Rider,
+    /// Of an engine.
+    Crew,
+    Giant,
 }
 
 /// Which figure someone is drawn as.
 type Look = (Faction, Role);
 
 fn look(stats: &BattalionStats) -> Look {
-    let role = if stats.trample.is_some() {
+    let role = if stats.crewed {
+        Role::Crew
+    } else if stats.grounded {
+        Role::Giant
+    } else if stats.trample.is_some() {
         Role::Rider
     } else if stats.ranged.is_some() {
         Role::Shooter
@@ -90,7 +101,7 @@ fn look(stats: &BattalionStats) -> Look {
     (stats.faction, role)
 }
 
-const LOOKS: [Look; 8] = [
+const LOOKS: [Look; 10] = [
     (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
@@ -99,6 +110,8 @@ const LOOKS: [Look; 8] = [
     (Faction::HollowCourt, Role::Pike),
     (Faction::HollowCourt, Role::Shooter),
     (Faction::HollowCourt, Role::Rider),
+    (Faction::Valemark, Role::Crew),
+    (Faction::HollowCourt, Role::Giant),
 ];
 
 /// These come from a model file. The others are made here.
@@ -271,7 +284,11 @@ fn follow_match(
                 turn: rest,
                 walked: vary * CYCLE,
                 struck: LUNGE,
-                size: 0.95 + 0.1 * vary,
+                size: if look.1 == Role::Giant {
+                    GIANT
+                } else {
+                    0.95 + 0.1 * vary
+                },
             },
         ));
     }
@@ -308,7 +325,7 @@ fn animate(
         drawn.turn = turn_towards(drawn.turn, wanted, 1.0 - (-10.0 * seconds).exp());
         drawn.walked += step.length() * ticks;
 
-        transform.translation = Vec3::new(at.x, drawn_height(map, at.x, at.y), -at.y);
+        transform.translation = Vec3::new(at.x, standing_height(map, at.x, at.y), -at.y);
         drawn.struck += seconds;
         // Lean into a blow and back.
         let lunge = ((drawn.struck / LUNGE).min(1.0) * TAU / 2.0).sin();
@@ -323,6 +340,7 @@ fn animate(
         let picture = if walking {
             let cycle = match drawn.look.1 {
                 Role::Rider => mounts::STRIDE,
+                Role::Giant => CYCLE * GIANT,
                 _ => CYCLE,
             };
             &figure.walking[frame(drawn.walked, cycle)]
@@ -615,6 +633,22 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         none,
         brass,
     );
+    if role == Role::Crew {
+        // Both hands on the beam.
+        for side in [-1.0, 1.0] {
+            let elbow = at(0.27 * side, 1.12, -0.12);
+            let hand = at(0.20 * side, 1.20, -0.42);
+            f.limb(
+                at(0.215 * side, 1.40, 0.0),
+                elbow,
+                [0.070, 0.055],
+                ivory * 0.85,
+            );
+            f.limb(elbow, hand, [0.055, 0.045], ivory * 0.85);
+            f.blob(hand, Vec3::splat(0.055), none, leather);
+        }
+        return f.build();
+    }
     if role == Role::Foot {
         // Plates on the shoulders and a crest along the helmet.
         for side in [-1.0, 1.0] {
@@ -988,6 +1022,10 @@ mod tests {
             format!("{:?}", mesh.attribute(Mesh::ATTRIBUTE_COLOR))
         };
         for (look, gear) in every_figure().filter(|&(_, gear)| gear != Gear::default()) {
+            // There is nothing better for these.
+            if matches!(look.1, Role::Crew | Role::Giant) {
+                continue;
+            }
             assert_ne!(
                 colors(look, gear),
                 colors(look, Gear::default()),

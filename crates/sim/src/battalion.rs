@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
-use crate::{BattalionStats, BuildingId, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, BuildingId, Fx, Passage, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -98,6 +98,9 @@ pub struct Battalion {
     pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
     pub(crate) route: Option<Arc<FlowField>>,
+    /// For engines: ticks until it can strike or shoot again, and how many it waits in
+    /// all.
+    pub(crate) reload: (u32, u32),
     /// A soldier's place in this list is their slot in the formation.
     pub(crate) soldiers: Vec<Soldier>,
 }
@@ -156,6 +159,7 @@ impl Battalion {
             replace_in: 0,
             fighting: 0,
             route: None,
+            reload: (0, 0),
             soldiers: Vec::new(),
             stats,
         };
@@ -286,9 +290,16 @@ impl Battalion {
         self.target
     }
 
+    /// For engines: how much of the time since the last blow or shot has passed, from
+    /// 0 to 1.
+    pub fn readiness(&self) -> Fx {
+        let (left, all) = self.reload;
+        Fx::ONE - Fx::ratio(left as i32, all.max(1) as i32)
+    }
+
     /// Whether its soldiers may leave their slots to fight.
     pub(crate) fn may_fight(&self) -> bool {
-        !self.routed && (self.target.is_some() || self.destination.is_none())
+        !self.stats.crewed && !self.routed && (self.target.is_some() || self.destination.is_none())
     }
 
     /// Metres walked in a tick.
@@ -302,21 +313,23 @@ impl Battalion {
     }
 
     /// Moves the formation. The soldiers follow it separately.
-    pub(crate) fn step(&mut self, map: &Map) {
+    pub(crate) fn step(&mut self, map: Passage) {
         self.turn();
         let Some(destination) = self.destination else {
             return;
         };
         // Straight there once it's in view, and along the route until then.
-        let next = if line_is_clear(map, self.position, destination.at) {
-            destination.at
-        } else {
-            self.route
-                .as_ref()
-                .and_then(|route| route.waypoint(map, self.position))
-                // The end of the route is as close as it can get.
-                .unwrap_or(self.position)
-        };
+        // Without stairs, they climb down where they are.
+        let next =
+            if line_is_clear(map, self.position, destination.at) || map.is_cut_off(self.position) {
+                destination.at
+            } else {
+                self.route
+                    .as_ref()
+                    .and_then(|route| route.waypoint(map, self.position))
+                    // The end of the route is as close as it can get.
+                    .unwrap_or(self.position)
+            };
         let way = next - self.position;
         let stride = if self.is_charging() {
             self.stride()
@@ -373,11 +386,11 @@ fn direction_or_north(direction: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Armour, Attack, Cell, DamageType, Faction, steering};
+    use crate::{Armour, Attack, Cell, DamageType, Faction, Map, steering};
 
     fn play(map: &Map, battalion: &mut Battalion, ticks: u32) {
         for _ in 0..ticks {
-            battalion.step(map);
+            battalion.step(map.for_player(battalion.owner));
             let foes = vec![None; battalion.soldiers.len()];
             steering::step(
                 map,
@@ -414,6 +427,8 @@ mod tests {
             trample: None,
             braces: false,
             revenge: Fx::ZERO,
+            crewed: false,
+            grounded: false,
             upgrades: Default::default(),
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
@@ -502,7 +517,10 @@ mod tests {
             facing: Some(west),
         };
         let goal = Cell::containing(destination.at);
-        battalion.order(destination, Arc::new(FlowField::new(&map, goal)));
+        battalion.order(
+            destination,
+            Arc::new(FlowField::new(map.for_player(PlayerId(0)), goal)),
+        );
         play(&map, &mut battalion, 400);
         assert_eq!(battalion.destination, None);
         assert_eq!(battalion.position, Vec2::from_ints(70, 60));

@@ -185,7 +185,8 @@ impl Sim {
                 }
             }
             for battalion in self.battalions.iter().filter(|b| b.owner == id) {
-                sight.see_around(map, battalion.position, battalion.stats.sight);
+                let range = battalion.stats.sight * map.sight_from(battalion.position);
+                sight.see_around(map, battalion.position, range);
             }
             for building in self.buildings.iter().filter(|b| b.owner == id) {
                 let middle = building.site.middle(building.stats.size);

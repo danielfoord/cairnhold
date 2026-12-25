@@ -9,15 +9,15 @@ use cairnhold_sim::{BuildingStats, CELL_SIZE, Faction};
 use crate::builder::Builder;
 
 /// Metres that the footings go down.
-const FOOTING: f32 = 2.4;
+pub const FOOTING: f32 = 2.4;
 
 const PLASTER: Vec3 = Vec3::new(0.560, 0.500, 0.370);
 const TEAL: Vec3 = Vec3::new(0.012, 0.130, 0.140);
 const SLATE: Vec3 = Vec3::new(0.030, 0.105, 0.115);
 const WOOD: Vec3 = Vec3::new(0.210, 0.125, 0.060);
 const DARK_WOOD: Vec3 = Vec3::new(0.110, 0.066, 0.034);
-const STONE: Vec3 = Vec3::new(0.300, 0.285, 0.250);
-const PALE_STONE: Vec3 = Vec3::new(0.430, 0.405, 0.345);
+pub const STONE: Vec3 = Vec3::new(0.300, 0.285, 0.250);
+pub const PALE_STONE: Vec3 = Vec3::new(0.430, 0.405, 0.345);
 const STRAW: Vec3 = Vec3::new(0.520, 0.390, 0.130);
 const IRON: Vec3 = Vec3::new(0.110, 0.115, 0.125);
 const EARTH: Vec3 = Vec3::new(0.190, 0.150, 0.092);
@@ -48,6 +48,8 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
         "weir_range" => weir_range(&mut f),
         "ford_stables" => ford_stables(&mut f),
         "hammer_mill" => hammer_mill(&mut f),
+        "gate" => gate(&mut f),
+        "stairs" => stairs(&mut f),
         "heartwood" => heartwood(&mut f),
         "rootdelve" => rootdelve(&mut f),
         "moss_warren" => moss_warren(&mut f),
@@ -305,6 +307,68 @@ fn hay(f: &mut Builder, at: Vec3, size: f32) {
 }
 
 /// Walls with walkways, a round tower at each corner, a gatehouse and a keep.
+/// From the ground at the front up to the wall behind.
+fn stairs(f: &mut Builder) {
+    const STEPS: usize = 12;
+    const TOP: f32 = 3.6;
+    let deep = 4.0 / STEPS as f32;
+    for i in 0..STEPS {
+        let height = TOP * (i + 1) as f32 / STEPS as f32;
+        let z = 2.0 - deep * (i as f32 + 0.5);
+        let color = if i % 2 == 0 {
+            PALE_STONE
+        } else {
+            PALE_STONE * 0.88
+        };
+        let size = v(3.3, FOOTING + height, deep);
+        stand(f, v(0.0, -FOOTING, z), size, color);
+        for side in [-1.0, 1.0] {
+            let size = v(0.3, FOOTING + height + 0.45, deep);
+            stand(f, v(side * 1.8, -FOOTING, z), size, STONE);
+        }
+    }
+}
+
+/// As high as the walls on both sides of it, which reach to its towers.
+fn gate(f: &mut Builder) {
+    for side in [-1.0, 1.0] {
+        tower(f, v(side * 2.45, 0.0, 0.0), 0.8, 4.4);
+        // Fills the corners up to the walls.
+        let foot = v(side * 2.6, -FOOTING, 0.0);
+        stand(f, foot, v(0.8, FOOTING + 3.6, 1.7), STONE);
+    }
+    stand(f, v(0.0, 2.9, 0.0), v(4.2, 1.5, 1.8), STONE);
+    stand(f, v(0.0, 2.75, 0.0), v(4.0, 0.2, 2.0), PALE_STONE);
+    stand(f, v(0.0, 4.4, 0.0), v(4.3, 0.18, 2.1), PALE_STONE);
+    for z in [-0.9, 0.9] {
+        for i in 0..4 {
+            let x = -1.35 + 0.9 * i as f32;
+            stand(f, v(x, 4.58, z), v(0.5, 0.6, 0.26), PALE_STONE);
+        }
+    }
+}
+
+/// The height of a grille.
+pub const GRILLE: f32 = 2.85;
+
+/// What closes a gate. It is drawn up into it.
+pub fn grille() -> Mesh {
+    let mut f = Builder::default();
+    for i in 0..9 {
+        let x = -1.6 + 0.4 * i as f32;
+        f.limb(v(x, 0.0, 0.0), v(x, GRILLE, 0.0), [0.03, 0.07], IRON);
+    }
+    for i in 0..5 {
+        stand(
+            &mut f,
+            v(0.0, 0.35 + 0.6 * i as f32, 0.0),
+            v(3.5, 0.12, 0.12),
+            DARK_WOOD,
+        );
+    }
+    f.build()
+}
+
 fn bridgehold(f: &mut Builder) {
     const HALF: f32 = 6.5;
     const WALL: f32 = 3.4;
@@ -1029,6 +1093,10 @@ mod tests {
     #[test]
     fn every_building_has_a_shape_that_fits_its_site() {
         for (kind, stats) in GameData::builtin().unwrap().buildings {
+            // Walls are shaped by the pieces beside them.
+            if stats.wall {
+                continue;
+            }
             let mesh = building(&kind, &stats).unwrap_or_else(|| panic!("{kind} has no shape"));
             let Some(VertexAttributeValues::Float32x3(points)) =
                 mesh.attribute(Mesh::ATTRIBUTE_POSITION)

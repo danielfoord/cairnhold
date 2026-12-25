@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::{DataError, PlayerId, Sim};
+use crate::{Cycle, DataError, PlayerId, Sim};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +12,7 @@ pub struct Rules {
     pub command_points: u32,
     /// What nobody may go beyond, whatever they build.
     pub most_command_points: u32,
+    pub river: Cycle,
 }
 
 impl Rules {
@@ -29,6 +30,10 @@ impl Rules {
         let rules: Self = ron::from_str(text).map_err(|e| error(e.to_string()))?;
         if rules.command_points > rules.most_command_points {
             let problem = "command_points must be at most most_command_points";
+            return Err(error(problem.into()));
+        }
+        if !rules.river.is_valid() {
+            let problem = "each state of the river must last longer than its warning";
             return Err(error(problem.into()));
         }
         Ok(rules)
@@ -71,10 +76,19 @@ mod tests {
 
     #[test]
     fn bad_rules_are_refused() {
-        let text = "(starting_money: 1, command_points: 20, most_command_points: 10)";
-        let error = Rules::parse("test.ron", text).unwrap_err().to_string();
+        let problem = |points: u32, ice: u32| {
+            let river = format!("(calm: 60, flood: 40, ice: {ice}, warning: 30)");
+            let text = format!(
+                "(starting_money: 1, command_points: {points}, most_command_points: 10, \
+                 river: {river})"
+            );
+            Rules::parse("test.ron", &text).map_err(|error| error.to_string())
+        };
+        assert!(problem(10, 40).is_ok());
         let expected = "test.ron: command_points must be at most most_command_points";
-        assert_eq!(error, expected);
+        assert_eq!(problem(20, 40).unwrap_err(), expected);
+        let expected = "test.ron: each state of the river must last longer than its warning";
+        assert_eq!(problem(10, 30).unwrap_err(), expected);
         assert!(Rules::parse("test.ron", "(starting_money: 1)").is_err());
     }
 

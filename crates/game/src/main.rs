@@ -1,11 +1,24 @@
 //! The Cairnhold window: rendering, input and interface.
 
+mod noise;
+mod scenery;
 mod screenshot;
+mod terrain;
 
-use bevy::prelude::*;
-use cairnhold_sim::{Sim, TICKS_PER_SECOND};
+use bevy::{
+    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
+    pbr::{DistanceFog, FogFalloff},
+    post_process::bloom::Bloom,
+    prelude::*,
+};
+use cairnhold_sim::{Fx, Sim, TICKS_PER_SECOND};
 
+use scenery::SceneryPlugin;
 use screenshot::ScreenshotPlugin;
+use terrain::{TerrainPlugin, to_world};
+
+/// Colour of the far distance.
+const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
 
 /// The running match, advanced at a fixed rate whatever the frame rate.
 #[derive(Resource)]
@@ -21,22 +34,30 @@ fn main() -> AppExit {
     };
 
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "Cairnhold".into(),
-            resolution: (1280, 720).into(),
-            ..default()
-        }),
-        ..default()
-    }))
-    .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.75)))
-    .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-    .insert_resource(Match(Sim::new(0)))
-    .add_systems(Startup, spawn_scene)
-    .add_systems(FixedUpdate, step_match);
     if let Some(path) = screenshot {
-        app.add_plugins(ScreenshotPlugin { path });
+        app.add_plugins((screenshot::windowless_plugins(), ScreenshotPlugin { path }));
+    } else {
+        app.add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Cairnhold".into(),
+                resolution: (1280, 720).into(),
+                ..default()
+            }),
+            ..default()
+        }));
     }
+    app.insert_resource(ClearColor(HAZE))
+        .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
+        .insert_resource(Match(Sim::new(0)))
+        .insert_resource(DirectionalLightShadowMap { size: 4096 })
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.62, 0.76, 1.0),
+            brightness: 620.0,
+            ..default()
+        })
+        .add_plugins((TerrainPlugin, SceneryPlugin))
+        .add_systems(Startup, spawn_light_and_camera)
+        .add_systems(FixedUpdate, step_match);
     app.run()
 }
 
@@ -44,57 +65,36 @@ fn step_match(mut current: ResMut<Match>) {
     current.0.step();
 }
 
-/// A cairn beside a river: a stand-in until terrain exists.
-fn spawn_scene(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(40.0, 40.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.33, 0.42, 0.25))),
-    ));
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(5.0, 40.0))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.12, 0.38, 0.42),
-            perceptual_roughness: 0.2,
-            ..default()
-        })),
-        Transform::from_xyz(-5.0, 0.02, 0.0),
-    ));
-
-    let stone = materials.add(Color::srgb(0.71, 0.69, 0.62));
-    let sphere = meshes.add(Sphere::new(1.0));
-    // Flattened stones, widest at the bottom: (radius, height, turn).
-    let stones = [
-        (1.5, 0.5, 0.0),
-        (1.15, 0.42, 0.9),
-        (0.8, 0.36, 2.1),
-        (0.45, 0.3, 0.4),
-    ];
-    let mut top = 0.0;
-    for (radius, height, turn) in stones {
-        commands.spawn((
-            Mesh3d(sphere.clone()),
-            MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(0.0, top + height, 0.0)
-                .with_rotation(Quat::from_rotation_y(turn))
-                .with_scale(Vec3::new(radius, height, radius * 0.85)),
-        ));
-        // Overlap a little, so the stones rest on each other.
-        top += height * 1.8;
-    }
-
+fn spawn_light_and_camera(mut commands: Commands, current: Res<Match>) {
+    // Low in the west, for long shadows and warm light.
     commands.spawn((
         DirectionalLight {
+            color: Color::srgb(1.0, 0.86, 0.68),
+            illuminance: 12_500.0,
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(6.0, 9.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder {
+            num_cascades: 4,
+            first_cascade_far_bound: 45.0,
+            maximum_distance: 260.0,
+            ..default()
+        }
+        .build(),
+        Transform::from_xyz(-8.0, 6.5, -3.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    let map = current.0.map();
+    let center = to_world(map, map.size() * Fx::HALF);
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(5.0, 6.0, 9.0).looking_at(Vec3::new(-1.0, 1.0, 0.0), Vec3::Y),
+        Bloom::NATURAL,
+        DistanceFog {
+            color: HAZE,
+            directional_light_color: Color::srgba(1.0, 0.85, 0.6, 0.35),
+            directional_light_exponent: 12.0,
+            falloff: FogFalloff::from_visibility_squared(900.0),
+        },
+        Transform::from_translation(center + Vec3::new(8.0, 38.0, 52.0))
+            .looking_at(center, Vec3::Y),
     ));
 }

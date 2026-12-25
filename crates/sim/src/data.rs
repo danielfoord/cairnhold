@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::Fx;
+use crate::{Armour, Attack, Fx};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -25,6 +25,10 @@ pub struct BattalionStats {
     pub spacing: Fx,
     /// Metres per second.
     pub speed: Fx,
+    /// Of each soldier.
+    pub health: Fx,
+    pub armour: Armour,
+    pub attack: Attack,
 }
 
 /// What is wrong with a data file, and where.
@@ -89,6 +93,12 @@ impl BattalionStats {
             ),
             (self.spacing >= Fx::HALF, "spacing", "must be at least 0.5"),
             (self.speed > Fx::ZERO, "speed", "must be above 0"),
+            (self.health > Fx::ZERO, "health", "must be above 0"),
+            (
+                self.attack.damage > Fx::ZERO,
+                "attack.damage",
+                "must be above 0",
+            ),
         ];
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),
@@ -102,7 +112,8 @@ mod tests {
     use super::*;
 
     const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, soldiers: 4, files: 2,
-        spacing: 1.5, speed: 3.0)}"#;
+        spacing: 1.5, speed: 3.0, health: 50.0, armour: Mail,
+        attack: (damage: 9.0, kind: Blade))}"#;
 
     fn error_after(from: &str, to: &str) -> String {
         assert!(GOOD.contains(from));
@@ -132,6 +143,9 @@ mod tests {
             ("soldiers: 4", "soldiers: 0", "soldiers"),
             ("files: 2", "files: 5", "files"),
             ("spacing: 1.5", "spacing: 0.1", "spacing"),
+            ("health: 50.0", "health: 0.0", "health"),
+            ("damage: 9.0", "damage: -1.0", "damage"),
+            ("armour: Mail", "armour: Paper", "Paper"),
             (r#"name: "Guard""#, r#"name: """#, "name"),
         ] {
             let error = error_after(from, to);

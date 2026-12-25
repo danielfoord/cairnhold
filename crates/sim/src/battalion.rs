@@ -13,6 +13,7 @@ pub struct Soldier {
     /// Unique in the match. Their slot can change, but this doesn't.
     pub id: u32,
     pub position: Vec2,
+    pub health: Fx,
 }
 
 /// Where a battalion has been told to go.
@@ -66,6 +67,7 @@ impl Battalion {
             .map(|slot| Soldier {
                 id: first_soldier + slot,
                 position: battalion.slot_of(slot, count),
+                health: battalion.stats.health,
             })
             .collect();
         battalion
@@ -118,13 +120,18 @@ impl Battalion {
     }
 
     /// Takes a soldier out. Someone from the last rank steps into the gap.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "soldiers can't die until combat exists")
-    )]
-    pub(crate) fn remove_soldier(&mut self, slot: usize) {
+    fn remove_soldier(&mut self, slot: usize) {
         if slot < self.soldiers.len() {
             self.soldiers.swap_remove(slot);
+        }
+    }
+
+    pub(crate) fn remove_dead(&mut self) {
+        // From the back, so whoever fills a gap is known to be alive.
+        for slot in (0..self.soldiers.len()).rev() {
+            if self.soldiers[slot].health <= Fx::ZERO {
+                self.remove_soldier(slot);
+            }
         }
     }
 
@@ -205,7 +212,7 @@ fn direction_or_north(direction: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cell, Faction, steering};
+    use crate::{Armour, Attack, Cell, DamageType, Faction, steering};
 
     fn play(map: &Map, battalion: &mut Battalion, ticks: u32) {
         for _ in 0..ticks {
@@ -222,6 +229,12 @@ mod tests {
             files,
             spacing: Fx::from_int(2),
             speed: Fx::from_int(4),
+            health: Fx::from_int(10),
+            armour: Armour::Mail,
+            attack: Attack {
+                damage: Fx::from_int(5),
+                kind: DamageType::Blade,
+            },
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)
@@ -266,6 +279,23 @@ mod tests {
         for (slot, soldier) in slots(&battalion).iter().zip(&battalion.soldiers) {
             assert_eq!(*slot, soldier.position);
         }
+    }
+
+    #[test]
+    fn the_dead_leave_and_the_living_keep_their_health() {
+        let mut battalion = battalion(6, 3);
+        for (slot, health) in [(0, 0), (1, 4), (4, -3), (5, 0)] {
+            battalion.soldiers[slot].health = Fx::from_int(health);
+        }
+        battalion.remove_dead();
+        let mut left: Vec<_> = battalion
+            .soldiers
+            .iter()
+            .map(|s| (s.id, s.health))
+            .collect();
+        left.sort();
+        let ten = Fx::from_int(10);
+        assert_eq!(left, [(1, Fx::from_int(4)), (2, ten), (3, ten)]);
     }
 
     #[test]

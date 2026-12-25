@@ -1,0 +1,9 @@
+// How much of a weapon's damage gets through each kind of armour, in percent.
+// Every pair must be here.
+{
+    Blade: { Cloth: 125, Mail: 80, Plate: 50, Beast: 100, Building: 10 },
+    Pike: { Cloth: 100, Mail: 90, Plate: 70, Beast: 200, Building: 5 },
+    Arrow: { Cloth: 150, Mail: 70, Plate: 35, Beast: 110, Building: 5 },
+    Crush: { Cloth: 100, Mail: 115, Plate: 120, Beast: 90, Building: 40 },
+    Siege: { Cloth: 150, Mail: 150, Plate: 150, Beast: 150, Building: 300 },
+}

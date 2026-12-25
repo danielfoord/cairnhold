@@ -116,7 +116,7 @@ fn follow_match(
     flying: Query<(Entity, &Flying)>,
 ) {
     let mut new: HashMap<u32, &Projectile> =
-        current.0.projectiles().iter().map(|p| (p.id, p)).collect();
+        current.view().projectiles().map(|p| (p.id, p)).collect();
     for (entity, flying) in &flying {
         if new.remove(&flying.id).is_none() {
             commands.entity(entity).despawn();

@@ -10,6 +10,7 @@ const US: PlayerId = PlayerId(0);
 fn open_ground() -> Sim {
     let mut sim = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(150); 150]));
     sim.join(US, Faction::Valemark);
+    sim.reveal_map(US);
     sim
 }
 

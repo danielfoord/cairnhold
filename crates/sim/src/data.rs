@@ -31,6 +31,8 @@ pub struct BattalionStats {
     pub spacing: Fx,
     /// Metres per second.
     pub speed: Fx,
+    /// Metres.
+    pub sight: Fx,
     /// Of each soldier.
     pub health: Fx,
     pub armour: Armour,
@@ -192,6 +194,11 @@ impl BattalionStats {
             (self.train_time > Fx::ZERO, "train_time", "must be above 0"),
             (self.spacing >= Fx::HALF, "spacing", "must be at least 0.5"),
             (self.speed > Fx::ZERO, "speed", "must be above 0"),
+            (
+                self.sight >= Fx::ONE && self.sight <= Fx::from_int(100),
+                "sight",
+                "must be from 1 to 100",
+            ),
             (self.health > Fx::ZERO, "health", "must be above 0"),
             (
                 self.attack.damage > Fx::ZERO,
@@ -263,7 +270,7 @@ mod tests {
     use super::*;
 
     const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, cost: 100, train_time: 20.0, command_points: 60, soldiers: 4, files: 2,
-        spacing: 1.5, speed: 3.0, health: 50.0, armour: Soldier,
+        spacing: 1.5, speed: 3.0, sight: 20.0, health: 50.0, armour: Soldier,
         attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0, morale: 100.0)}"#;
 
     fn error_after(from: &str, to: &str) -> String {

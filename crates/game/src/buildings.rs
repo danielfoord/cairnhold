@@ -183,7 +183,7 @@ fn draw_buildings(
 ) {
     let mut seen = Vec::new();
     for (entity, building, mut transform, mut material) in &mut drawn {
-        let Some(building) = current.0.building(building.0) else {
+        let Some(building) = current.view().building(building.0) else {
             // It sinks into the ground.
             commands
                 .entity(entity)
@@ -204,7 +204,7 @@ fn draw_buildings(
             transform.scale.y = progress.max(0.04);
         }
     }
-    for building in current.0.buildings() {
+    for building in current.view().buildings() {
         let shape = looks.shapes.get(building.kind());
         let Some(shape) = shape.filter(|_| !seen.contains(&building.id())) else {
             continue;

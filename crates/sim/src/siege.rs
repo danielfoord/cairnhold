@@ -249,7 +249,8 @@ impl Sim {
         ids: &[BattalionId],
         building: BuildingId,
     ) {
-        if self.building(building).is_none_or(|b| b.owner == player) {
+        let known = self.view(player).building(building);
+        if known.is_none_or(|b| b.owner == player) {
             return;
         }
         for battalion in self.chosen(player, ids) {

@@ -9,6 +9,7 @@ const PAYMENT: u32 = 6 * TICKS_PER_SECOND;
 fn on(rows: &[String]) -> Sim {
     let mut sim = Sim::on_map(0, Map::from_drawing(rows));
     sim.join(US, Faction::Valemark);
+    sim.reveal_map(US);
     sim
 }
 

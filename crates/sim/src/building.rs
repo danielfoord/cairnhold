@@ -8,6 +8,7 @@ use serde::Deserialize;
 use crate::economy::{Claim, Income};
 use crate::path::FlowField;
 use crate::siege::BuildingRank;
+use crate::sight::Visibility;
 use crate::training::{Rally, Training};
 use crate::upgrades::Study;
 use crate::{
@@ -38,6 +39,9 @@ pub struct BuildingStats {
     /// Metres around its middle where it claims land.
     #[serde(default = "small_claim")]
     pub claims: Fx,
+    /// Metres.
+    #[serde(default = "short_sight")]
+    pub sight: Fx,
     #[serde(default)]
     pub income: Option<Income>,
     /// The battalions it trains, by their names in the data.
@@ -55,6 +59,10 @@ pub struct BuildingStats {
     /// Whether battalions get replacements near it.
     #[serde(default)]
     pub haven: bool,
+}
+
+fn short_sight() -> Fx {
+    Fx::from_int(16)
 }
 
 fn small_claim() -> Fx {
@@ -82,6 +90,7 @@ pub enum Refusal {
     SoldiersInTheWay,
     BlocksTheWay,
     TooExpensive,
+    OutOfSight,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -120,6 +129,7 @@ impl fmt::Display for Refusal {
             Self::SoldiersInTheWay => "Soldiers are in the way",
             Self::BlocksTheWay => "Would block the only way through",
             Self::TooExpensive => "Not enough money",
+            Self::OutOfSight => "Out of sight",
         })
     }
 }
@@ -135,6 +145,11 @@ impl BuildingStats {
                 self.ranks.is_sorted_by_key(|rank| rank.experience),
                 "ranks",
                 "must be in order of experience",
+            ),
+            (
+                self.sight >= Fx::ONE && self.sight <= Fx::from_int(100),
+                "sight",
+                "must be from 1 to 100",
             ),
             (
                 self.claims >= Fx::ONE && self.claims <= Fx::from_int(60),
@@ -319,7 +334,22 @@ fn ground_allows(map: &Map, size: (i32, i32), site: Site) -> Result<(), Refusal>
 impl Sim {
     /// Whether a player may put a building there now, and if not, why.
     pub fn can_build(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
-        self.can_stand(player, kind, site)?;
+        let stands = self.can_stand(player, kind, site);
+        if stands == Err(Refusal::NotYours) {
+            return stands;
+        }
+        // Before the other reasons, as they could tell what is hidden there.
+        let size = self
+            .data
+            .buildings
+            .get(kind)
+            .map_or((1, 1), |stats| stats.size);
+        let view = self.view(player);
+        let mut cells = site.cells(size).filter(|&cell| self.map.contains(cell));
+        if cells.any(|cell| view.visibility(cell) != Visibility::Visible) {
+            return Err(Refusal::OutOfSight);
+        }
+        stands?;
         let cost = self.data.buildings.get(kind).map_or(0, |stats| stats.cost);
         if cost > self.money(player) {
             return Err(Refusal::TooExpensive);
@@ -444,6 +474,7 @@ impl Sim {
         building.built = building.stats.build_ticks();
         building.health = building.stats.health;
         self.finish(index);
+        self.look();
         Ok(id)
     }
 

@@ -480,8 +480,8 @@ pub fn building_under(sim: &Sim, ray: Ray3d, ours: bool) -> Option<BuildingId> {
     /// Metres above its yard that still count as part of a building.
     const TALL: f32 = 5.0;
     let own: Vec<(&Building, f32)> = sim
+        .view(PLAYER)
         .buildings()
-        .iter()
         .filter(|building| (building.owner() == PLAYER) == ours)
         .map(|building| {
             (
@@ -512,7 +512,9 @@ mod tests {
 
     #[test]
     fn a_click_on_a_building_finds_it() {
-        let sim = crate::first_match();
+        let mut sim = crate::first_match();
+        let hidden = sim.clone();
+        sim.reveal_map(PLAYER);
         let [ours, theirs] = sim.buildings() else {
             panic!("two fortresses");
         };
@@ -523,6 +525,7 @@ mod tests {
         assert_eq!(building_under(&sim, at(ours), true), Some(ours.id()));
         assert_eq!(building_under(&sim, at(theirs), true), None);
         assert_eq!(building_under(&sim, at(theirs), false), Some(theirs.id()));
+        assert_eq!(building_under(&hidden, at(theirs), false), None);
         assert_eq!(building_under(&sim, down_on(90.0, -90.0), true), None);
     }
 

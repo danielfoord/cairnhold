@@ -44,7 +44,7 @@ impl MaterialExtension for WaterLook {
     }
 }
 
-fn embedded(file: &str) -> ShaderRef {
+pub fn embedded(file: &str) -> ShaderRef {
     let path = bevy::asset::AssetPath::from_path_buf(embedded_path!(file)).with_source("embedded");
     ShaderRef::Path(path)
 }

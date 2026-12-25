@@ -19,7 +19,9 @@ fn site(x: i32, y: i32) -> Site {
 fn town() -> (Sim, BuildingId) {
     let mut sim = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(120); 120]));
     sim.join(US, Faction::Valemark);
+    sim.reveal_map(US);
     sim.join(THEM, Faction::HollowCourt);
+    sim.reveal_map(THEM);
     sim.grant(US, 8500);
     sim.found(US, "bridgehold", site(10, 60)).unwrap();
     let hall = sim.found(US, "muster_hall", site(40, 60)).unwrap();
@@ -123,6 +125,7 @@ fn says_why_a_battalion_cannot_be_trained() {
 
     let mut poor = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(120); 120]));
     poor.join(US, Faction::Valemark);
+    poor.reveal_map(US);
     let hall = poor.found(US, "muster_hall", site(40, 60)).unwrap();
     let kind = "millstead".to_string();
     for x in 0..5 {

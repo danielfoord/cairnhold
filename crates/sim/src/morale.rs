@@ -65,6 +65,10 @@ impl Sim {
             .map(|b| (b.owner, b.position))
             .collect();
         for battalion in &mut self.battalions {
+            // An engine is worked until nobody is left.
+            if battalion.stats.crewed {
+                continue;
+            }
             let at = battalion.position;
             let inspired = leaders.iter().any(|&(owner, leader, radius)| {
                 owner == battalion.owner && (leader - at).length() <= radius
@@ -132,7 +136,7 @@ impl Sim {
                 to.x.clamp(edge, size.x - edge),
                 to.y.clamp(edge, size.y - edge),
             );
-            let map = self.map.for_player(battalion.owner);
+            let map = self.map.for_battalion(battalion);
             let to = map.nearest_open_point(to, at);
             battalion.route = Some(Arc::new(FlowField::new(map, Cell::containing(to))));
             battalion.destination = Some(Destination {

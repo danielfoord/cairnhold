@@ -81,6 +81,7 @@
         health: 1500.0,
         armour: Workshop,
         size: (4, 3),
+        trains: ["oak_ram", "spanbreaker"],
         researches: ["river_steel", "pitch_arrows", "ford_plate"],
         ranks: [
             (experience: 750, health: 1500, speed: 110),
@@ -197,6 +198,7 @@
         health: 1500.0,
         armour: Workshop,
         size: (5, 5),
+        trains: ["stonebough"],
         researches: ["flint_edges", "ember_burrs", "ironbark"],
         ranks: [
             (experience: 2400, health: 1500, speed: 110),

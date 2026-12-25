@@ -193,13 +193,15 @@ impl Sim {
         self.chase();
         self.besiege();
         for battalion in &mut self.battalions {
-            battalion.step(self.map.for_player(battalion.owner));
+            let map = self.map.for_battalion(battalion);
+            battalion.step(map);
         }
         let foes = fight::find_foes(&self.map, &self.battalions);
         let walls = self.find_walls();
         steering::step(&self.map, &mut self.battalions, &foes, &walls);
         self.trample();
         self.strike(&foes, &walls);
+        self.ram();
         self.shoot();
         self.land();
         self.remove_dead();

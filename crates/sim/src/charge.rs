@@ -10,7 +10,7 @@ pub(crate) const CHARGING: Fx = Fx::HALF;
 /// Momentum that each one run down costs.
 const COST: Fx = Fx::ratio(15, 100);
 /// Ticks before someone who was run down can strike.
-const DOWN: u32 = 20;
+pub(crate) const DOWN: u32 = 20;
 
 impl Battalion {
     /// Whether most of its riders have the speed for a charge.

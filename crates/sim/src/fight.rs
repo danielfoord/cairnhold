@@ -175,6 +175,13 @@ impl Sim {
             .collect();
         let (map, tick, players) = (&self.map, self.tick, &self.players);
         for battalion in &mut self.battalions {
+            // Rams are only for buildings, and other engines go on with one they were told
+            // to attack.
+            let is_busy = battalion.stats.ranged.is_none() || battalion.siege.is_some();
+            if battalion.stats.crewed && is_busy {
+                battalion.target = None;
+                continue;
+            }
             if battalion.routed {
                 continue;
             }
@@ -187,13 +194,20 @@ impl Sim {
                 continue;
             }
             let owner = battalion.owner;
-            let way = map.for_player(owner);
+            let way = map.for_battalion(battalion);
             let in_sight = |enemy: &Seen| sees(players, map, owner, enemy.at);
             // Not those behind a wall, unless it can shoot them from here.
             let (from, shooting) = (battalion.position, battalion.shoots_from(map));
             // Nor does it come down from a wall, unless it is told to pursue.
             let stays = map.is_on_wall(from) && battalion.stance != Stance::Pursue;
+            let too_near = match battalion.stats.ranged {
+                Some(ranged) if battalion.stats.crewed => ranged.min_range,
+                _ => Fx::ZERO,
+            };
             let in_reach = |enemy: &Seen| {
+                if (enemy.at - from).length() < too_near {
+                    return false;
+                }
                 (enemy.at - from).length() <= shooting
                     || way.connects(from, enemy.at) && (!stays || map.is_on_wall(enemy.at))
             };
@@ -226,7 +240,9 @@ impl Sim {
                 battalion.hold(toward);
                 continue;
             }
-            if battalion.stats.ranged.is_some() && toward.length() <= shooting {
+            let least = battalion.stats.ranged.map_or(Fx::ZERO, |r| r.min_range);
+            let can_wait = battalion.stats.crewed || toward.length() >= least;
+            if battalion.stats.ranged.is_some() && toward.length() <= shooting && can_wait {
                 battalion.hold(toward);
                 continue;
             }
@@ -263,7 +279,7 @@ impl Sim {
                     soldier.down -= 1;
                     continue;
                 }
-                let Some(foe) = foe.filter(|_| !battalion.routed) else {
+                let Some(foe) = foe.filter(|_| !battalion.routed && !stats.crewed) else {
                     if let Some((building, point)) = wall {
                         let way = point - soldier.position;
                         soldier.foe = Some(way);

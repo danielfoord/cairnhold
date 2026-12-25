@@ -35,6 +35,7 @@ impl Plugin for ProjectilesPlugin {
 struct Shapes {
     arrow: Handle<Mesh>,
     burr: Handle<Mesh>,
+    rock: Handle<Mesh>,
     fire: Handle<Mesh>,
     material: Handle<StandardMaterial>,
     burning: Handle<StandardMaterial>,
@@ -48,13 +49,15 @@ struct Flying {
     to: Vec3,
     shot: f32,
     lands: f32,
+    /// The height of its arc, for each metre it flies.
+    arc: f32,
 }
 
 impl Flying {
     /// Where it is, after this many ticks of the match.
     fn at(&self, ticks: f32) -> Vec3 {
         let share = ((ticks - self.shot) / (self.lands - self.shot)).clamp(0.0, 1.0);
-        let arc = self.from.distance(self.to) * 0.16 * 4.0 * share * (1.0 - share);
+        let arc = self.from.distance(self.to) * self.arc * 4.0 * share * (1.0 - share);
         self.from.lerp(self.to, share) + Vec3::Y * arc
     }
 }
@@ -74,6 +77,25 @@ fn arrow() -> Mesh {
         Vec3::new(0.75, 0.70, 0.58),
     );
     arrow.build()
+}
+
+fn rock() -> Mesh {
+    let mut rock = Builder::default();
+    let stone = Vec3::new(0.30, 0.285, 0.25);
+    rock.blob(
+        Vec3::ZERO,
+        Vec3::new(0.50, 0.42, 0.46),
+        Quat::IDENTITY,
+        stone,
+    );
+    let turn = Quat::from_rotation_y(0.8);
+    rock.blob(
+        Vec3::new(0.12, 0.10, 0.08),
+        Vec3::splat(0.38),
+        turn,
+        stone * 0.8,
+    );
+    rock.build()
 }
 
 fn make_shapes(
@@ -101,6 +123,7 @@ fn make_shapes(
         }),
         arrow: meshes.add(arrow()),
         burr: meshes.add(ball.build()),
+        rock: meshes.add(rock()),
         material: materials.add(StandardMaterial {
             perceptual_roughness: 0.8,
             ..default()
@@ -128,8 +151,11 @@ fn follow_match(
             let (x, y) = (at.x.to_f32(), at.y.to_f32());
             Vec3::new(x, standing_height(map, x, y) + above, -y)
         };
-        let from = place(projectile.from, HANDS);
+        let is_rock = projectile.is_rock();
+        // Engines and giants throw from high up.
+        let from = place(projectile.from, if is_rock { 6.0 } else { HANDS });
         let shape = match projectile.faction {
+            _ if is_rock => &shapes.rock,
             Faction::Valemark => &shapes.arrow,
             Faction::HollowCourt => &shapes.burr,
         };
@@ -144,6 +170,7 @@ fn follow_match(
                 to: place(projectile.to, CHEST),
                 shot: projectile.shot as f32,
                 lands: projectile.lands as f32,
+                arc: if is_rock { 0.3 } else { 0.16 },
             },
         ));
         if projectile.burns() {
@@ -181,6 +208,7 @@ mod tests {
             to: Vec3::new(30.0, 1.0, 0.0),
             shot: 100.0,
             lands: 120.0,
+            arc: 0.16,
         };
         assert_eq!(flying.at(90.0), flying.from);
         assert_eq!(flying.at(130.0), flying.to);

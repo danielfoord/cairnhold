@@ -52,8 +52,7 @@ impl Sim {
             .iter()
             .fold(Fx::ZERO, |sum, &i| sum + width(&self.battalions[i]));
 
-        let map = self.map.for_player(player);
-        let mut fields: BTreeMap<Cell, Arc<FlowField>> = BTreeMap::new();
+        let mut fields: BTreeMap<(Cell, bool), Arc<FlowField>> = BTreeMap::new();
         let mut left = Fx::ZERO - total * Fx::HALF;
         for i in line {
             let battalion = &mut self.battalions[i];
@@ -62,12 +61,13 @@ impl Sim {
             left += width;
 
             let from = battalion.position;
+            let map = self.map.for_battalion(battalion);
             let Some(goal) = map.nearest_reachable(Cell::containing(to.at), Cell::containing(from))
             else {
                 continue;
             };
             let field = fields
-                .entry(goal)
+                .entry((goal, battalion.stats.grounded))
                 .or_insert_with(|| Arc::new(FlowField::new(map, goal)));
             battalion.order(
                 Destination {

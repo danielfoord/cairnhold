@@ -4,6 +4,7 @@ mod bench;
 mod builder;
 mod buildings;
 mod camera;
+mod engines;
 mod fog;
 mod hud;
 mod loading;
@@ -35,6 +36,7 @@ use cairnhold_sim::{
 use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
+use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
@@ -154,7 +156,7 @@ fn main() -> AppExit {
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,
             SoldiersPlugin,
-            ProjectilesPlugin,
+            (ProjectilesPlugin, EnginesPlugin),
             BuildingsPlugin {
                 placing: options.build,
             },

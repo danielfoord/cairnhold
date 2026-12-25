@@ -303,12 +303,19 @@ const STANCES: [(&str, Stance, &str); 3] = [
 
 fn about_battalion(stats: &BattalionStats) -> String {
     let time = stats.train_time.to_f32();
+    let who = if stats.crewed { "crew" } else { "soldiers" };
+    let who = if stats.soldiers == 1 { "giant" } else { who };
     let mut about = format!(
-        "{} soldiers in {time} s, for {} of the army limit",
+        "{} {who} in {time} s, for {} of the army limit",
         stats.soldiers, stats.command_points
     );
     if let Some(ranged) = &stats.ranged {
         about += &format!(". They shoot {} m", ranged.range.to_f32());
+        if ranged.min_range.to_f32() > 0.0 {
+            about += &format!(", but no nearer than {} m", ranged.min_range.to_f32());
+        }
+    } else if stats.crewed {
+        about += ". They break buildings that they touch";
     }
     if stats.trample.is_some() {
         about += ". They ride down soldiers on foot";

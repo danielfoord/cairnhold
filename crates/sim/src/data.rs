@@ -59,6 +59,13 @@ pub struct BattalionStats {
     /// For archers and the like, who fight hand to hand only when they have to.
     #[serde(default)]
     pub ranged: Option<Ranged>,
+    /// Whether the soldiers are the crew of an engine, which strikes or shoots once for
+    /// all of them. With fewer hands it is slower.
+    #[serde(default)]
+    pub crewed: bool,
+    /// For what is too big for stairs and walls.
+    #[serde(default)]
+    pub grounded: bool,
     /// What each upgrade does for it, by the upgrades' names in the data.
     #[serde(default)]
     pub upgrades: BTreeMap<String, Gain>,
@@ -79,6 +86,10 @@ pub struct Ranged {
     pub speed: Fx,
     /// Seconds between shots.
     pub every: Fx,
+    /// Metres from where it lands within which a rock does harm. 0 if it hits only the
+    /// one it was shot at.
+    #[serde(default)]
+    pub splash: Fx,
 }
 
 /// What is wrong with a data file, and where.

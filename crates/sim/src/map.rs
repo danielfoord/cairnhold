@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
-use crate::{Fx, PlayerId, Rng, Vec2};
+use crate::{Battalion, Fx, PlayerId, Rng, Vec2};
 
 /// Metres along one side of a cell.
 pub const CELL_SIZE: i32 = 2;
@@ -109,6 +109,8 @@ enum Who {
 pub struct Passage<'a> {
     map: &'a Map,
     who: Who,
+    /// Whether they are too big for stairs and walls.
+    grounded: bool,
 }
 
 impl Passage<'_> {
@@ -122,7 +124,7 @@ impl Passage<'_> {
 
     pub fn passable(&self, cell: Cell) -> bool {
         if self.map.passable(cell) {
-            return true;
+            return !self.grounded || self.map.climb(cell) == 0;
         }
         self.map
             .gates
@@ -172,7 +174,7 @@ impl Passage<'_> {
         let fits = |cell: &Cell| {
             let own = self.region(*cell);
             // Down from a wall without stairs, one can get to the ground, but not up.
-            own != 0 && (own == region || is_free && self.map.climb(*cell) == 0)
+            self.passable(*cell) && (own == region || is_free && self.map.climb(*cell) == 0)
         };
         if fits(&wanted) {
             return Some(wanted);
@@ -203,6 +205,14 @@ impl Map {
         Passage {
             map: self,
             who: Who::Player(player),
+            grounded: false,
+        }
+    }
+
+    pub(crate) fn for_battalion(&self, battalion: &Battalion) -> Passage<'_> {
+        Passage {
+            grounded: battalion.stats.grounded,
+            ..self.for_player(battalion.owner)
         }
     }
 
@@ -210,6 +220,7 @@ impl Map {
         Passage {
             map: self,
             who: Who::Fighters,
+            grounded: false,
         }
     }
 

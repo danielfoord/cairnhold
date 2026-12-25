@@ -13,6 +13,9 @@ The numbers in `data/battalions.ron` and `data/damage.ron` are those of units in
 | Thornhedge | Half-troll Marauders |
 | Burrcaster | Goblin Archers |
 | Rootstag | Spider Riders |
+| Oak Ram | Isengard Battering Ram |
+| Spanbreaker | Gondor Trebuchet |
+| Stonebough | Mountain Giant |
 
 ## Source
 
@@ -32,9 +35,15 @@ haven't been compared with the files of BFME2 itself.
   Arrow, Crush, Rider and Siege. Each unit has its own armour, as there.
 - "Crush revenge", what a rider takes for riding someone down, is `revenge`.
 - Shots hit the soldier they were aimed at, as there.
+- Rocks harm all enemies within 10 m, down to half at the edge. Soldiers take a quarter
+  of the damage, and those within 2 m are knocked down.
+- The health of a ram and a trebuchet is shared out among the crew: 10 and 4 of them.
 
 ## What is ours
 
+- With fewer of its crew left, an engine is slower. When the last falls, it is lost.
+- The Valemark has rams, though the men there have none, and builds them and
+  Spanbreakers at the Hammer Mill. Stoneboughs come from the Ember Hoard.
 - Morale and rout. It has nothing like them, and they end fights sooner.
 - Spider Riders also carry bows. Rootstags don't.
 - Damage from the side and behind, the time a charge takes to build up, veterancy

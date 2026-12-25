@@ -174,6 +174,14 @@ impl Battalion {
         self.route = None;
     }
 
+    /// Stands still and turns this way.
+    pub(crate) fn hold(&mut self, facing: Vec2) {
+        self.destination = None;
+        if facing != Vec2::ZERO {
+            self.heading = facing.normalized();
+        }
+    }
+
     pub fn target(&self) -> Option<BattalionId> {
         self.target
     }
@@ -284,6 +292,7 @@ mod tests {
             },
             reach: Fx::ratio(3, 2),
             attack_every: Fx::ONE,
+            ranged: None,
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)

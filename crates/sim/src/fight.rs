@@ -58,7 +58,7 @@ pub(crate) fn find_foes(map: &Map, battalions: &[Battalion]) -> Vec<Option<Foe>>
 }
 
 /// How much more a blow does from this side of a battalion.
-fn side(facing: Vec2, towards_attacker: Vec2) -> Fx {
+pub(crate) fn side(facing: Vec2, towards_attacker: Vec2) -> Fx {
     let ahead = facing.dot(towards_attacker.normalized());
     if ahead > Fx::HALF {
         Fx::ONE
@@ -86,11 +86,15 @@ impl Sim {
             let mut target = battalion.target.and_then(find);
             if target.is_none() {
                 battalion.stop();
+                let notice = battalion
+                    .stats
+                    .ranged
+                    .map_or(NOTICE, |r| r.range.max(NOTICE));
                 target = seen
                     .iter()
                     .filter(|(_, owner, _)| *owner != battalion.owner)
                     .map(|enemy| ((enemy.2 - battalion.position).length(), enemy))
-                    .filter(|&(distance, _)| distance <= NOTICE)
+                    .filter(|&(distance, _)| distance <= notice)
                     .min_by_key(|&(distance, enemy)| (distance, enemy.0))
                     .map(|(_, enemy)| enemy);
             }
@@ -99,6 +103,13 @@ impl Sim {
             if battalion.fighting * 3 >= battalion.soldiers.len() {
                 // Enough are fighting: hold the line.
                 battalion.destination = None;
+                continue;
+            }
+            let way = at - battalion.position;
+            // A little nearer than the range, so the last rank reaches too.
+            let near_enough = |r: crate::Ranged| way.length() <= r.range * Fx::ratio(9, 10);
+            if battalion.stats.ranged.is_some_and(near_enough) {
+                battalion.hold(way);
                 continue;
             }
             battalion.destination = Some(crate::Destination { at, facing: None });

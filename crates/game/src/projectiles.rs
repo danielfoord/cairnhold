@@ -1,0 +1,167 @@
+//! Draws arrows and burrs in the air.
+
+use std::collections::HashMap;
+
+use bevy::{light::NotShadowCaster, prelude::*};
+use cairnhold_sim::{Faction, Projectile};
+
+use crate::{
+    Match,
+    builder::Builder,
+    loading::{MakeWorld, world_made},
+    soldiers::burr,
+    step_match,
+    terrain::drawn_height,
+};
+
+/// Metres above the ground at which shots start and end.
+const HANDS: f32 = 1.4;
+const CHEST: f32 = 0.9;
+
+pub struct ProjectilesPlugin;
+
+impl Plugin for ProjectilesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(MakeWorld, make_shapes)
+            .add_systems(
+                FixedUpdate,
+                follow_match.after(step_match).run_if(world_made),
+            )
+            .add_systems(Update, fly.run_if(world_made));
+    }
+}
+
+#[derive(Resource)]
+struct Shapes {
+    arrow: Handle<Mesh>,
+    burr: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+}
+
+/// A drawn projectile, in metres east, up and south.
+#[derive(Component)]
+struct Flying {
+    id: u32,
+    from: Vec3,
+    to: Vec3,
+    shot: f32,
+    lands: f32,
+}
+
+impl Flying {
+    /// Where it is, after this many ticks of the match.
+    fn at(&self, ticks: f32) -> Vec3 {
+        let share = ((ticks - self.shot) / (self.lands - self.shot)).clamp(0.0, 1.0);
+        let arc = self.from.distance(self.to) * 0.16 * 4.0 * share * (1.0 - share);
+        self.from.lerp(self.to, share) + Vec3::Y * arc
+    }
+}
+
+/// An arrow that points north. Larger than life, to be seen from above.
+fn arrow() -> Mesh {
+    let mut arrow = Builder::default();
+    let (wood, steel) = (Vec3::new(0.30, 0.19, 0.10), Vec3::splat(0.55));
+    let tip = Vec3::NEG_Z * 0.60;
+    arrow.limb(Vec3::Z * 0.60, tip, [0.020, 0.020], wood);
+    arrow.limb(tip, tip + Vec3::NEG_Z * 0.17, [0.045, 0.002], steel);
+    let feathers = [Vec3::Z * 0.60, Vec3::Z * 0.38];
+    arrow.limb(
+        feathers[0],
+        feathers[1],
+        [0.060, 0.022],
+        Vec3::new(0.75, 0.70, 0.58),
+    );
+    arrow.build()
+}
+
+fn make_shapes(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut ball = Builder::default();
+    burr(&mut ball, Vec3::ZERO, 0.13);
+    commands.insert_resource(Shapes {
+        arrow: meshes.add(arrow()),
+        burr: meshes.add(ball.build()),
+        material: materials.add(StandardMaterial {
+            perceptual_roughness: 0.8,
+            ..default()
+        }),
+    });
+}
+
+/// Adds new projectiles after each tick and removes those that have landed.
+fn follow_match(
+    mut commands: Commands,
+    current: Res<Match>,
+    shapes: Res<Shapes>,
+    flying: Query<(Entity, &Flying)>,
+) {
+    let mut new: HashMap<u32, &Projectile> =
+        current.0.projectiles().iter().map(|p| (p.id, p)).collect();
+    for (entity, flying) in &flying {
+        if new.remove(&flying.id).is_none() {
+            commands.entity(entity).despawn();
+        }
+    }
+    let map = current.0.map();
+    for (id, projectile) in new {
+        let place = |at: cairnhold_sim::Vec2, above: f32| {
+            let (x, y) = (at.x.to_f32(), at.y.to_f32());
+            Vec3::new(x, drawn_height(map, x, y) + above, -y)
+        };
+        let from = place(projectile.from, HANDS);
+        let shape = match projectile.faction {
+            Faction::Valemark => &shapes.arrow,
+            Faction::HollowCourt => &shapes.burr,
+        };
+        commands.spawn((
+            Mesh3d(shape.clone()),
+            MeshMaterial3d(shapes.material.clone()),
+            Transform::from_translation(from),
+            NotShadowCaster,
+            Flying {
+                id,
+                from,
+                to: place(projectile.to, CHEST),
+                shot: projectile.shot as f32,
+                lands: projectile.lands as f32,
+            },
+        ));
+    }
+}
+
+fn fly(current: Res<Match>, fixed: Res<Time<Fixed>>, mut flying: Query<(&Flying, &mut Transform)>) {
+    let ticks = current.0.tick() as f32 + fixed.overstep_fraction();
+    for (flying, mut transform) in &mut flying {
+        let at = flying.at(ticks);
+        // Points along the arc.
+        let ahead = flying.at(ticks + 0.5) - flying.at(ticks - 0.5);
+        transform.translation = at;
+        if let Ok(ahead) = Dir3::new(ahead) {
+            transform.look_to(ahead, Vec3::Y);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flies_in_an_arc_from_the_archer_to_the_mark() {
+        let flying = Flying {
+            id: 0,
+            from: Vec3::new(0.0, 1.0, 0.0),
+            to: Vec3::new(30.0, 1.0, 0.0),
+            shot: 100.0,
+            lands: 120.0,
+        };
+        assert_eq!(flying.at(90.0), flying.from);
+        assert_eq!(flying.at(130.0), flying.to);
+        let middle = flying.at(110.0);
+        assert_eq!(middle.x, 15.0);
+        assert!(middle.y > 4.0, "{middle}");
+    }
+}

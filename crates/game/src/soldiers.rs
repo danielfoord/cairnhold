@@ -49,16 +49,23 @@ struct Figure {
 #[derive(Resource)]
 struct Figures {
     /// Close by, then far away.
-    valemark: [Figure; 2],
-    hollow_court: [Figure; 2],
+    reedguard: [Figure; 2],
+    weirbow: [Figure; 2],
+    mossbound: [Figure; 2],
+    burrcaster: [Figure; 2],
     material: Handle<StandardMaterial>,
 }
 
+/// A faction, and whether they shoot.
+type Look = (Faction, bool);
+
 impl Figures {
-    fn of(&self, faction: Faction, far: bool) -> &Figure {
-        let figures = match faction {
-            Faction::Valemark => &self.valemark,
-            Faction::HollowCourt => &self.hollow_court,
+    fn of(&self, look: Look, far: bool) -> &Figure {
+        let figures = match look {
+            (Faction::Valemark, false) => &self.reedguard,
+            (Faction::Valemark, true) => &self.weirbow,
+            (Faction::HollowCourt, false) => &self.mossbound,
+            (Faction::HollowCourt, true) => &self.burrcaster,
         };
         &figures[usize::from(far)]
     }
@@ -69,7 +76,7 @@ impl Figures {
 pub struct Drawn {
     id: u32,
     pub battalion: BattalionId,
-    faction: Faction,
+    look: Look,
     /// At the last tick but one, and at the last tick.
     from: Vec2,
     to: Vec2,
@@ -89,7 +96,7 @@ fn make_figures(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let mut figure = |make: fn(Option<f32>, bool) -> Mesh| {
+    let figure = |make: fn(Option<f32>, bool) -> Mesh| {
         [false, true].map(|far| Figure {
             standing: meshes.add(make(None, far)),
             walking: (0..FRAMES)
@@ -97,10 +104,13 @@ fn make_figures(
                 .collect(),
         })
     };
-    let (valemark, hollow_court) = (figure(reedguard), figure(mossbound));
+    let [reedguard, weirbow, mossbound, burrcaster] =
+        [reedguard, weirbow, mossbound, burrcaster].map(figure);
     commands.insert_resource(Figures {
-        valemark,
-        hollow_court,
+        reedguard,
+        weirbow,
+        mossbound,
+        burrcaster,
         material: materials.add(StandardMaterial {
             perceptual_roughness: 0.75,
             reflectance: 0.3,
@@ -128,7 +138,10 @@ fn follow_match(
                 at,
                 rest,
                 battalion.id(),
-                battalion.stats().faction,
+                (
+                    battalion.stats().faction,
+                    battalion.stats().ranged.is_some(),
+                ),
                 soldier.just_struck(),
             );
             soldiers.insert(soldier.id, about);
@@ -152,17 +165,17 @@ fn follow_match(
             }
         }
     }
-    for (id, (at, rest, battalion, faction, _)) in soldiers {
+    for (id, (at, rest, battalion, look, _)) in soldiers {
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         commands.spawn((
-            Mesh3d(figures.of(faction, true).standing.clone()),
+            Mesh3d(figures.of(look, true).standing.clone()),
             MeshMaterial3d(figures.material.clone()),
             Transform::from_xyz(at.x, 0.0, -at.y),
             Drawn {
                 id,
                 battalion,
-                faction,
+                look,
                 from: at,
                 to: at,
                 rest,
@@ -210,7 +223,7 @@ fn animate(
         transform.scale = Vec3::splat(drawn.size);
 
         let far = camera.translation.distance(transform.translation) > detailed;
-        let figure = figures.of(drawn.faction, far);
+        let figure = figures.of(drawn.look, far);
         let picture = if walking {
             &figure.walking[frame(drawn.walked)]
         } else {
@@ -299,6 +312,25 @@ fn bob(phase: Option<f32>) -> Vec3 {
 
 /// A Valemark pikeman: teal tabard, wide-brimmed helmet, reed-leaf shield.
 fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
+    valemark(phase, coarse, false)
+}
+
+/// A Valemark archer: an ivory tabard, a teal hood and a bow as tall as they are.
+fn weirbow(phase: Option<f32>, coarse: bool) -> Mesh {
+    valemark(phase, coarse, true)
+}
+
+/// A Hollow Court footman: bone and root under moss, with antlers and a club.
+fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
+    hollow_court(phase, coarse, false)
+}
+
+/// A Hollow Court slinger, with a basket of burrs on their back.
+fn burrcaster(phase: Option<f32>, coarse: bool) -> Mesh {
+    hollow_court(phase, coarse, true)
+}
+
+fn valemark(phase: Option<f32>, coarse: bool, archer: bool) -> Mesh {
     let teal = Vec3::new(0.012, 0.130, 0.140);
     let ivory = Vec3::new(0.620, 0.560, 0.430);
     let steel = Vec3::new(0.330, 0.350, 0.370);
@@ -321,13 +353,24 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         [0.095, 0.075, 0.060],
         [Vec3::new(0.110, 0.095, 0.075), leather],
     );
+    // Archers wear the same colours the other way round.
+    let (cloth, trim) = if archer {
+        (ivory * 0.8, teal)
+    } else {
+        (teal, ivory)
+    };
     // Tabard: chest, and a skirt that flares over the legs.
-    f.limb(at(0.0, 1.06, 0.0), at(0.0, 0.62, 0.0), [0.165, 0.250], teal);
+    f.limb(
+        at(0.0, 1.06, 0.0),
+        at(0.0, 0.62, 0.0),
+        [0.165, 0.250],
+        cloth,
+    );
     f.blob(
         at(0.0, 1.22, 0.0),
         Vec3::new(0.215, 0.270, 0.150),
         none,
-        teal,
+        cloth,
     );
     f.blob(
         at(0.0, 1.03, 0.0),
@@ -339,7 +382,7 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         at(0.0, 1.27, -0.125),
         Vec3::new(0.060, 0.120, 0.040),
         none,
-        ivory,
+        trim,
     );
     // Padded shoulders and a mail collar.
     for side in [-1.0, 1.0] {
@@ -347,7 +390,7 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
             at(0.205 * side, 1.40, 0.0),
             Vec3::new(0.095, 0.080, 0.100),
             none,
-            ivory,
+            trim,
         );
     }
     f.limb(
@@ -356,6 +399,62 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         [0.150, 0.095],
         steel * 0.7,
     );
+    if archer {
+        // A hood that falls onto the shoulders.
+        f.blob(
+            at(0.0, 1.62, -0.035),
+            Vec3::new(0.085, 0.110, 0.095),
+            none,
+            skin,
+        );
+        f.blob(
+            at(0.0, 1.68, 0.025),
+            Vec3::new(0.128, 0.140, 0.130),
+            none,
+            teal,
+        );
+        f.limb(
+            at(0.0, 1.66, 0.05),
+            at(0.0, 1.38, 0.05),
+            [0.120, 0.215],
+            teal,
+        );
+        f.limb(
+            at(0.0, 1.74, 0.10),
+            at(0.0, 1.60, 0.26),
+            [0.075, 0.010],
+            teal,
+        );
+        // A quiver across the back.
+        let (low, high) = (at(0.12, 1.02, 0.17), at(-0.13, 1.50, 0.20));
+        f.limb(low, high, [0.060, 0.075], leather);
+        for (x, z) in [(-0.03, 0.0), (0.03, 0.02), (0.0, -0.03)] {
+            let nock = high + Vec3::new(x - 0.06, 0.15, z);
+            f.limb(high + Vec3::new(x, 0.0, z), nock, [0.012, 0.012], wood);
+            f.blob(nock, Vec3::new(0.022, 0.050, 0.022), none, trim * 1.4);
+        }
+        // The bow, held out in the left hand.
+        let grip = at(-0.270, 1.22, -0.400);
+        f.limb(at(-0.215, 1.40, 0.0), grip, [0.070, 0.045], ivory * 0.85);
+        f.blob(grip, Vec3::splat(0.052), none, leather);
+        let tips = [-1.0, 1.0].map(|end: f32| {
+            let middle = grip + Vec3::new(0.0, 0.48 * end, 0.04);
+            let tip = grip + Vec3::new(0.0, 0.88 * end, 0.22);
+            f.limb(grip, middle, [0.030, 0.026], wood * 1.3);
+            f.limb(middle, tip, [0.026, 0.010], wood * 1.3);
+            tip
+        });
+        let string = at(0.02, 1.27, -0.120);
+        for tip in tips {
+            f.limb(tip, string, [0.006, 0.006], ivory);
+        }
+        // The right hand on the string.
+        let elbow = at(0.330, 1.33, 0.080);
+        f.limb(at(0.215, 1.40, 0.0), elbow, [0.070, 0.055], ivory * 0.85);
+        f.limb(elbow, string, [0.055, 0.042], ivory * 0.85);
+        f.blob(string, Vec3::splat(0.048), none, leather);
+        return f.build();
+    }
     // Head and helmet.
     f.blob(
         at(0.0, 1.64, -0.015),
@@ -419,8 +518,7 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
     f.build()
 }
 
-/// A Hollow Court footman: bone and root under moss, with antlers and a club.
-fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
+fn hollow_court(phase: Option<f32>, coarse: bool, slinger: bool) -> Mesh {
     let bone = Vec3::new(0.520, 0.460, 0.330);
     let root = Vec3::new(0.105, 0.066, 0.040);
     let moss = Vec3::new(0.075, 0.115, 0.022);
@@ -518,6 +616,29 @@ fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
             f.limb(points[i + 1], tine, [0.020, 0.004], bone * 1.1);
         }
     }
+    if slinger {
+        // A woven basket of burrs, high on the back.
+        let basket = at(0.0, 1.30, 0.30);
+        f.limb(basket, basket + Vec3::Y * 0.36, [0.150, 0.215], root * 1.9);
+        for (x, z) in [(-0.10, 0.0), (0.09, 0.05), (0.0, -0.09), (0.02, 0.12)] {
+            burr(&mut f, basket + Vec3::new(x, 0.40, z), 0.075);
+        }
+        // One arm back with the sling, the other out for balance.
+        let hands = [
+            (-1.0, at(-0.46, 1.18, -0.16), at(-0.50, 1.10, -0.50)),
+            (1.0, at(0.50, 1.32, 0.10), at(0.52, 1.66, 0.22)),
+        ];
+        for (side, elbow, hand) in hands {
+            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.075, 0.050], root);
+            f.limb(elbow, hand, [0.050, 0.036], bone);
+            f.blob(hand, Vec3::splat(0.052), none, root);
+        }
+        let hand = hands[1].2;
+        let pouch = hand + Vec3::new(0.08, 0.10, 0.48);
+        f.limb(hand, pouch, [0.014, 0.014], bright_moss);
+        burr(&mut f, pouch, 0.095);
+        return f.build();
+    }
     // Long arms. The right one drags a knotted club.
     let swing = phase.map_or(0.0, |phase| phase.sin() * 0.22);
     for side in [-1.0, 1.0] {
@@ -547,6 +668,19 @@ fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
     f.build()
 }
 
+/// A ball of thorns.
+pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
+    let shell = Vec3::new(0.230, 0.120, 0.030);
+    figure.blob(center, Vec3::splat(size), Quat::IDENTITY, shell);
+    for i in 0..9 {
+        let up = 1.0 - (i as f32 + 0.5) / 4.5;
+        let (angle, flat) = (i as f32 * 2.4, (1.0 - up * up).sqrt());
+        let out = Vec3::new(angle.cos() * flat, up, angle.sin() * flat);
+        let (from, to) = (center + out * size * 0.7, center + out * size * 1.9);
+        figure.limb(from, to, [size * 0.24, size * 0.02], shell * 1.6);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,7 +704,7 @@ mod tests {
 
     #[test]
     fn figures_stand_on_the_ground() {
-        for make in [reedguard, mossbound] {
+        for make in [reedguard, weirbow, mossbound, burrcaster] {
             for phase in [None, Some(0.0), Some(1.0), Some(2.5), Some(4.0)] {
                 for coarse in [false, true] {
                     let mesh = make(phase, coarse);
@@ -587,7 +721,7 @@ mod tests {
 
     #[test]
     fn far_figures_have_under_half_the_triangles() {
-        for make in [reedguard, mossbound] {
+        for make in [reedguard, weirbow, mossbound, burrcaster] {
             let [near, far] = [false, true].map(|far| {
                 let mesh = make(None, far);
                 mesh.indices().unwrap().len() / 3

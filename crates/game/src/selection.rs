@@ -9,6 +9,7 @@ use crate::{
     Match,
     builder::Builder,
     loading::loaded,
+    menu::{Menu, playing},
     soldiers::Drawn,
     terrain::{drawn_height, point},
 };
@@ -72,7 +73,7 @@ impl Plugin for SelectionPlugin {
                 Update,
                 (
                     (select, use_groups, order)
-                        .run_if(resource_exists::<ButtonInput<KeyCode>>.and_then(loaded)),
+                        .run_if(resource_exists::<Menu>.and_then(loaded).and_then(playing)),
                     show_box,
                     add_rings,
                     show_rings,
@@ -331,11 +332,16 @@ fn setup(
 
 fn show_box(
     presses: Res<Presses>,
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
 ) {
     let (mut node, mut visibility) = shown.into_inner();
-    let pointer = window.and_then(|window| window.cursor_position());
+    // The settings screen can open in the middle of a drag.
+    let held = buttons.is_some_and(|buttons| buttons.pressed(MouseButton::Left));
+    let pointer = window
+        .filter(|_| held)
+        .and_then(|window| window.cursor_position());
     let (Some(start), Some(pointer)) = (presses.select, pointer) else {
         *visibility = Visibility::Hidden;
         return;

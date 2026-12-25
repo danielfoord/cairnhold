@@ -21,6 +21,8 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 # The arguments of a Bevy system are its inputs, so there are often many.
 too_many_arguments = "allow"
+# Their queries say which entities they want, which makes long types.
+type_complexity = "allow"
 
 # Line numbers in backtraces for our code, nothing for dependencies. Full
 # debug info for Bevy takes several gigabytes.

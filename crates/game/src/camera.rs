@@ -12,7 +12,12 @@ use bevy::{
 use cairnhold_sim::{Map, Sim};
 
 use crate::{
-    HAZE, Match, loading::loaded, options::View, selection::PLAYER, terrain::drawn_height,
+    HAZE, Match,
+    loading::loaded,
+    menu::{Menu, playing},
+    options::View,
+    selection::PLAYER,
+    terrain::drawn_height,
 };
 
 const NEAREST: f32 = 14.0;
@@ -59,7 +64,16 @@ impl Plugin for CameraPlugin {
         app.insert_resource(focus)
             .insert_resource(Goal(focus))
             .add_systems(Startup, spawn)
-            .add_systems(Update, (steer, follow, place).chain().run_if(loaded));
+            .add_systems(
+                Update,
+                (
+                    steer.run_if(resource_exists::<Menu>.and_then(playing)),
+                    follow,
+                    place,
+                )
+                    .chain()
+                    .run_if(loaded),
+            );
     }
 }
 

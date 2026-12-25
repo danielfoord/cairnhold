@@ -4,6 +4,7 @@ mod bench;
 mod builder;
 mod camera;
 mod loading;
+mod menu;
 mod noise;
 mod options;
 mod scenery;
@@ -21,6 +22,7 @@ use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER
 use bench::BenchPlugin;
 use camera::CameraPlugin;
 use loading::{LoadingPlugin, loaded};
+use menu::MenuPlugin;
 use options::{Options, View};
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
@@ -116,6 +118,13 @@ fn main() -> AppExit {
         ))
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match.run_if(loaded));
+    if !windowless {
+        app.add_plugins(MenuPlugin {
+            open: options.settings,
+            // Graphics for one run only aren't kept.
+            save: options.quality.is_none(),
+        });
+    }
     if options.bench {
         app.add_plugins(BenchPlugin);
     }

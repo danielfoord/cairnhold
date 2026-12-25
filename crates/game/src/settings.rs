@@ -138,6 +138,24 @@ impl Settings {
         }
     }
 
+    /// Keeps the settings for the next start.
+    pub fn save(&self) -> Result<(), String> {
+        let path = file().ok_or("there is no folder for settings")?;
+        self.write(&path)
+    }
+
+    fn write(&self, path: &Path) -> Result<(), String> {
+        let text = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .map_err(|error| error.to_string())?;
+        // Written beside the old file first, so a failure can't leave half a file.
+        let new = path.with_extension("new");
+        path.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&new, text))
+            .and_then(|()| std::fs::rename(&new, path))
+            .map_err(|error| error.to_string())
+    }
+
     /// Keeps hand-written numbers within what can be drawn.
     fn limited(mut self) -> Self {
         self.quality.resolution = self.quality.resolution.clamp(25, 100);
@@ -445,6 +463,22 @@ mod tests {
     fn a_missing_file_gives_the_defaults() {
         let path = Path::new("/nonexistent/settings.ron");
         assert_eq!(Settings::read(path), Ok(Settings::default()));
+    }
+
+    #[test]
+    fn saved_settings_come_back() {
+        let folder = std::env::temp_dir().join(format!("cairnhold-test-{}", std::process::id()));
+        let path = folder.join("inner/settings.ron");
+        let mut settings = Settings {
+            frame_limit: 90,
+            ..default()
+        };
+        for quality in Preset::ALL.map(Preset::quality) {
+            settings.quality = quality;
+            settings.write(&path).unwrap();
+            assert_eq!(Settings::read(&path), Ok(settings.clone()));
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

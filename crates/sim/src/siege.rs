@@ -214,9 +214,18 @@ impl Sim {
             return;
         }
         let gone = self.buildings.iter().filter(|b| fallen.contains(&b.id));
-        let gone: Vec<_> = gone.flat_map(|b| b.site.cells(b.stats.size)).collect();
+        let (mut cells, mut rubble) = (Vec::new(), Vec::new());
+        for building in gone {
+            let under: Vec<_> = building.site.cells(building.stats.size).collect();
+            if building.stats.wall || building.stats.gate {
+                rubble.extend(&under);
+            }
+            cells.extend(under);
+        }
+        let gone = cells;
         self.fall(&gone);
         self.map.clear(&gone);
+        self.map.leave_rubble(&rubble);
         self.buildings.retain(|b| !fallen.contains(&b.id));
         self.havens
             .retain(|haven| haven.building.is_none_or(|id| !fallen.contains(&id)));

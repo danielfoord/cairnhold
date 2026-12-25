@@ -18,7 +18,7 @@ use crate::{
     models,
     selection::{PLAYER, Selection, ground_under},
     terrain::{drawn_height, point},
-    walls::{add_piece, draw_walls, links, wall_cells},
+    walls::{add_piece, draw_rubble, draw_walls, links, wall_cells},
 };
 
 pub const GOLD: Color = Color::srgb(1.0, 0.80, 0.36);
@@ -89,7 +89,8 @@ impl Plugin for BuildingsPlugin {
             .add_systems(
                 Update,
                 (
-                    (draw_buildings, draw_walls, move_grilles).run_if(resource_exists::<Looks>),
+                    (draw_buildings, draw_walls, draw_rubble, move_grilles)
+                        .run_if(resource_exists::<Looks>),
                     sink,
                     show_list,
                     color_prices,

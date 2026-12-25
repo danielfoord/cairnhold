@@ -1,5 +1,6 @@
 //! Buildings: where they may stand, and how they go up.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -589,21 +590,36 @@ impl Sim {
         }
     }
 
-    /// Keeps battalions from walking where they no longer can.
+    /// Sends battalions the best way over the ground as it is now.
     pub(crate) fn find_new_routes(&mut self) {
+        let changed = self.map.take_changed();
         let map = &self.map;
+        let mut fields: BTreeMap<_, Arc<FlowField>> = BTreeMap::new();
         for battalion in &mut self.battalions {
             let from = battalion.position;
+            let who = (battalion.owner, battalion.stats.grounded);
             let map = map.for_battalion(battalion);
-            let route = |at: Vec2| Some(Arc::new(FlowField::new(map, Cell::containing(at))));
+            let mut renew = |route: &mut Option<Arc<FlowField>>, at: Vec2| {
+                let goal = Cell::containing(at);
+                let field = fields.entry((who, goal)).or_insert_with(|| {
+                    let old = route.as_ref().filter(|old| old.goal() == goal);
+                    Arc::new(match old {
+                        Some(old) => old.updated(map, &changed),
+                        None => FlowField::new(map, goal),
+                    })
+                });
+                *route = Some(field.clone());
+            };
             battalion.post = map.nearest_open_point(battalion.post, from);
             if let Some(to) = &mut battalion.destination {
                 to.at = map.nearest_open_point(to.at, from);
-                battalion.route = route(to.at);
+                renew(&mut battalion.route, to.at);
+            } else {
+                battalion.route = None;
             }
             if let Some(march) = &mut battalion.march {
                 march.to.at = map.nearest_open_point(march.to.at, from);
-                march.route = route(march.to.at);
+                renew(&mut march.route, march.to.at);
             }
         }
     }

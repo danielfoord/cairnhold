@@ -149,6 +149,8 @@ Ours alone:
 
 - Theirs start from hubs, which cost 200 each, and ours don't need any.
 - Stairs cost and take as much as the 4 m of wall they stand against.
+- Walls and gates leave rubble, which soldiers walk over at full speed. A new wall can
+  be built on it.
 - When a wall falls, those on it lose half of a soldier's full health and are down for
   2 seconds.
 

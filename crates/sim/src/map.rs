@@ -71,16 +71,22 @@ pub struct Map {
     cut_off: BTreeSet<u32>,
     /// The cells of gates that are open to their owners. They are built on too.
     gates: BTreeMap<Cell, Gate>,
+    /// Where walls and gates have fallen and nothing was built since.
+    rubble: BTreeSet<Cell>,
+    /// Cells that opened, closed or changed height since routes were last renewed.
+    changed: BTreeSet<Cell>,
     /// The regions of players with open gates.
     own_regions: BTreeMap<PlayerId, Vec<u32>>,
     checksum: u64,
 }
 
 /// The map is large and its ground doesn't change, so its hash is worked out only
-/// once. The cells under buildings follow from the match's list of buildings.
+/// once. The cells under buildings follow from the match's list of buildings. Rubble
+/// is all that is left to add.
 impl Hash for Map {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.checksum.hash(state);
+        self.rubble.hash(state);
     }
 }
 
@@ -228,10 +234,13 @@ impl Map {
     /// afterwards.
     pub(crate) fn set_gate(&mut self, cells: &[Cell], open_to: Option<PlayerId>, busy: bool) {
         for &cell in cells {
-            match open_to {
+            let before = match open_to {
                 Some(owner) => self.gates.insert(cell, Gate { owner, busy }),
                 None => self.gates.remove(&cell),
             };
+            if before.map(|gate| gate.owner) != open_to {
+                self.changed.insert(cell);
+            }
         }
     }
 
@@ -248,6 +257,8 @@ impl Map {
             climb: vec![0; ground.len()],
             cut_off: BTreeSet::new(),
             gates: BTreeMap::new(),
+            rubble: BTreeSet::new(),
+            changed: BTreeSet::new(),
             own_regions: BTreeMap::new(),
             ground,
             checksum,
@@ -391,6 +402,7 @@ impl Map {
     pub(crate) fn set_climb(&mut self, cell: Cell, climb: u8) {
         let index = self.index(cell);
         self.climb[index] = climb;
+        self.changed.insert(cell);
     }
 
     /// Whether a place is on a wall that no stairs lead to.
@@ -417,6 +429,8 @@ impl Map {
         for &cell in cells {
             let index = self.index(cell);
             self.built_on[index] = true;
+            self.rubble.remove(&cell);
+            self.changed.insert(cell);
         }
     }
 
@@ -450,8 +464,28 @@ impl Map {
             self.built_on[index] = false;
             self.climb[index] = 0;
             self.gates.remove(&cell);
+            self.changed.insert(cell);
         }
         self.find_regions();
+    }
+
+    /// What is left of a wall. One can walk over it.
+    pub(crate) fn leave_rubble(&mut self, cells: &[Cell]) {
+        self.rubble.extend(cells);
+    }
+
+    /// Where walls and gates have fallen and nothing was built since.
+    pub fn rubble(&self) -> impl Iterator<Item = Cell> + '_ {
+        self.rubble.iter().copied()
+    }
+
+    pub fn is_rubble(&self, cell: Cell) -> bool {
+        self.rubble.contains(&cell)
+    }
+
+    /// The cells that changed since this was last called.
+    pub(crate) fn take_changed(&mut self) -> Vec<Cell> {
+        std::mem::take(&mut self.changed).into_iter().collect()
     }
 
     /// Whether closing these cells would cut some open ground off from the rest.

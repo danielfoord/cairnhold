@@ -30,6 +30,8 @@ const NEIGHBOURS: [(i32, i32); 8] = [
 pub struct FlowField {
     goal: Cell,
     width: i32,
+    /// What it costs to get to the goal, by cell. `u32::MAX` where there is no way.
+    costs: Vec<u32>,
     /// The next cell on the way, by cell. `None` at the goal and where there is no way.
     next: Vec<Option<Cell>>,
     checksum: u64,
@@ -44,20 +46,92 @@ impl Hash for FlowField {
 
 impl FlowField {
     pub fn new(map: Passage, goal: Cell) -> Self {
-        let width = map.width();
-        let index = |cell: Cell| (cell.y * width + cell.x) as usize;
-        let cells = (width * map.height()) as usize;
-        let mut costs = vec![u32::MAX; cells];
-        let mut next = vec![None; cells];
+        let cells = (map.width() * map.height()) as usize;
+        let mut field = Self {
+            goal,
+            width: map.width(),
+            costs: vec![u32::MAX; cells],
+            next: vec![None; cells],
+            checksum: 0,
+        };
         let mut open = BinaryHeap::new();
         if map.passable(goal) {
-            costs[index(goal)] = 0;
+            let index = field.index(goal);
+            field.costs[index] = 0;
             open.push(Reverse((0, goal)));
         }
-        // Outwards from the goal. Equal costs are taken in cell order, so the
-        // result is the same everywhere.
+        field.spread(map, open);
+        field
+    }
+
+    pub fn goal(&self) -> Cell {
+        self.goal
+    }
+
+    /// The field for the map as it is now, if only the `changed` cells differ from when
+    /// this one was made. It is the same as a new one, but only the ways that led past
+    /// those cells, or are shorter past them now, are worked out again.
+    pub fn updated(&self, map: Passage, changed: &[Cell]) -> Self {
+        let was_open = self.costs[self.index(self.goal)] == 0;
+        if was_open != map.passable(self.goal) {
+            return Self::new(map, self.goal);
+        }
+        let mut field = Self {
+            goal: self.goal,
+            width: self.width,
+            costs: self.costs.clone(),
+            next: self.next.clone(),
+            checksum: 0,
+        };
+        let stale = self.led_past(map, changed);
+        for &cell in &stale {
+            let index = field.index(cell);
+            field.costs[index] = u32::MAX;
+            field.next[index] = None;
+        }
+        // On from the cells around them, whose way is still right.
+        let mut open = BinaryHeap::new();
+        for near in stale.iter().flat_map(|cell| around(map, *cell)) {
+            let cost = field.costs[field.index(near)];
+            if cost != u32::MAX {
+                open.push(Reverse((cost, near)));
+            }
+        }
+        field.spread(map, open);
+        field
+    }
+
+    /// The cells beside changed ones, and all whose way leads through those.
+    fn led_past(&self, map: Passage, changed: &[Cell]) -> Vec<Cell> {
+        let mut is_stale = vec![false; self.next.len()];
+        // The goal is where it was.
+        is_stale[self.index(self.goal)] = true;
+        let mut stale = Vec::new();
+        for &cell in changed {
+            for near in around(map, cell).chain([cell]) {
+                if !std::mem::replace(&mut is_stale[self.index(near)], true) {
+                    stale.push(near);
+                }
+            }
+        }
+        let mut done = 0;
+        while let Some(&cell) = stale.get(done) {
+            done += 1;
+            for near in around(map, cell) {
+                let index = self.index(near);
+                if self.next[index] == Some(cell) && !is_stale[index] {
+                    is_stale[index] = true;
+                    stale.push(near);
+                }
+            }
+        }
+        stale
+    }
+
+    /// Finds the way from all cells that are nearer through the open ones.
+    fn spread(&mut self, map: Passage, mut open: BinaryHeap<Reverse<(u32, Cell)>>) {
         while let Some(Reverse((cost, cell))) = open.pop() {
-            if cost > costs[index(cell)] {
+            if cost > self.costs[self.index(cell)] {
                 continue;
             }
             for (dx, dy) in NEIGHBOURS {
@@ -74,20 +148,27 @@ impl FlowField {
                     DIAGONAL
                 };
                 let total = cost + step + if tight { TIGHT } else { 0 };
-                if total < costs[index(from)] {
-                    costs[index(from)] = total;
-                    next[index(from)] = Some(cell);
+                let index = self.index(from);
+                // Of equal ways, the first in this order, so that the result doesn't
+                // depend on which cells were worked out when.
+                let is_first = || {
+                    self.next[index]
+                        .is_some_and(|next| (cost, cell) < (self.costs[self.index(next)], next))
+                };
+                if total < self.costs[index] {
+                    self.costs[index] = total;
+                    self.next[index] = Some(cell);
                     open.push(Reverse((total, from)));
+                } else if total == self.costs[index] && is_first() {
+                    self.next[index] = Some(cell);
                 }
             }
         }
-        let checksum = stable_hash(&(goal, &next));
-        Self {
-            goal,
-            width,
-            next,
-            checksum,
-        }
+        self.checksum = stable_hash(&(self.goal, &self.next));
+    }
+
+    fn index(&self, cell: Cell) -> usize {
+        (cell.y * self.width + cell.x) as usize
     }
 
     fn next(&self, cell: Cell) -> Option<Cell> {
@@ -111,6 +192,15 @@ impl FlowField {
         }
         Some(waypoint)
     }
+}
+
+/// The up to eight cells around a cell.
+fn around(map: Passage<'_>, cell: Cell) -> impl Iterator<Item = Cell> + use<> {
+    let (width, height) = (map.width(), map.height());
+    NEIGHBOURS
+        .into_iter()
+        .map(move |(dx, dy)| Cell::new(cell.x + dx, cell.y + dy))
+        .filter(move |at| (0..width).contains(&at.x) && (0..height).contains(&at.y))
 }
 
 /// Whether a step to a neighbour is possible. Diagonal steps don't cut corners.
@@ -258,5 +348,52 @@ mod tests {
             FlowField::new(map.for_player(ME), goal),
             FlowField::new(map.for_player(ME), goal)
         );
+    }
+
+    #[test]
+    fn an_updated_field_is_the_same_as_a_new_one() {
+        let mut dice = crate::Rng::new(7);
+        let mut map = Map::river_valley(3);
+        let goal = map
+            .for_player(ME)
+            .nearest_reachable(Cell::new(20, 30), Cell::new(20, 30))
+            .unwrap();
+        let mut field = FlowField::new(map.for_player(ME), goal);
+        for round in 0..60 {
+            // A stretch of wall goes up, opens its top, or falls.
+            let (x, y) = (dice.below(80) as i32, dice.below(90) as i32);
+            let cells: Vec<Cell> = (0..12).map(|i| Cell::new(x + i, y + i / 4)).collect();
+            match round % 3 {
+                0 => map.build_on(&cells),
+                1 => {
+                    map.build_on(&cells);
+                    cells.iter().for_each(|&cell| map.set_climb(cell, 3));
+                }
+                _ => map.clear(&cells),
+            }
+            let changed = map.take_changed();
+            field = field.updated(map.for_player(ME), &changed);
+            let new = FlowField::new(map.for_player(ME), goal);
+            assert!(field == new, "round {round}, at {x} {y}");
+        }
+    }
+
+    #[test]
+    fn a_breach_leaves_most_ways_as_they_were() {
+        let mut map = Map::from_drawing(&vec![".".repeat(60); 60]);
+        let wall: Vec<Cell> = (0..50).map(|x| Cell::new(x, 30)).collect();
+        map.build_on(&wall);
+        map.take_changed();
+        let field = FlowField::new(map.for_player(ME), Cell::new(25, 10));
+        let behind = Cell::new(25, 50);
+        let before = field.costs[field.index(behind)];
+
+        map.clear(&wall[24..27]);
+        let changed = map.take_changed();
+        let worked_out = field.led_past(map.for_player(ME), &changed).len();
+        assert!(worked_out < 400, "{worked_out} of 3,600 cells");
+        let field = field.updated(map.for_player(ME), &changed);
+        let after = field.costs[field.index(behind)];
+        assert!(after * 3 < before * 2, "{after} after {before}");
     }
 }

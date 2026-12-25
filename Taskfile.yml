@@ -12,7 +12,7 @@ tasks:
       - 'cargo run -p cairnhold-game -- {{.CLI_ARGS}}'
 
   headless:
-    desc: Run a match without a window
+    desc: Play a battle without a window and write the result as JSON
     cmds:
       - 'cargo run -p cairnhold-headless -- {{.CLI_ARGS}}'
 

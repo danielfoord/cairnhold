@@ -1,5 +1,7 @@
 //! The ground: heights, and where soldiers can walk.
 
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
@@ -58,6 +60,9 @@ pub struct Map {
     /// One per cell corner, so one more each way than there are cells.
     heights: Vec<Fx>,
     ground: Vec<Ground>,
+    /// A number for each cell, shared by all cells that can be walked between.
+    /// Zero where nobody can walk.
+    regions: Vec<u32>,
     checksum: u64,
 }
 
@@ -77,6 +82,7 @@ impl Map {
             width,
             height,
             heights,
+            regions: regions(width, height, |i| ground[i].passable()),
             ground,
             checksum,
         }
@@ -84,12 +90,12 @@ impl Map {
 
     /// Flat ground from a drawing, for tests. North is at the top.
     /// `.` is grass, `#` rock, `~` water, `=` a ford and `^` forest.
-    pub fn from_drawing(rows: &[&str]) -> Self {
-        let (width, height) = (rows[0].len() as i32, rows.len() as i32);
+    pub fn from_drawing<Row: AsRef<str>>(rows: &[Row]) -> Self {
+        let (width, height) = (rows[0].as_ref().len() as i32, rows.len() as i32);
         let ground = rows
             .iter()
             .rev()
-            .flat_map(|row| row.chars())
+            .flat_map(|row| row.as_ref().chars())
             .map(|c| match c {
                 '.' => Ground::Grass,
                 '#' => Ground::Rock,
@@ -108,13 +114,20 @@ impl Map {
         const CELLS: i32 = 96;
         let noise = Noise(seed);
         let size = Fx::from_int(CELLS * CELL_SIZE);
+        let from_river = |at: Vec2| {
+            let bend = (noise.at(1, Vec2::new(Fx::ZERO, at.y), 48) - Fx::HALF) * Fx::from_int(60);
+            (at.x - size * Fx::HALF - bend).abs()
+        };
+        let from_ford = |at: Vec2| {
+            let quarter = size / Fx::from_int(4);
+            let north = quarter * Fx::from_int(3);
+            (at.y - quarter).abs().min((at.y - north).abs())
+        };
         let mut heights = Vec::new();
         for y in 0..=CELLS {
             for x in 0..=CELLS {
                 let at = Vec2::from_ints(x * CELL_SIZE, y * CELL_SIZE);
-                let bend =
-                    (noise.at(1, Vec2::new(Fx::ZERO, at.y), 48) - Fx::HALF) * Fx::from_int(60);
-                let from_river = (at.x - size * Fx::HALF - bend).abs();
+                let from_river = from_river(at);
 
                 let rolling = noise.at(2, at, 32) * Fx::from_int(6) + noise.at(3, at, 11);
                 let bank = smooth((from_river - Fx::from_int(6)) / Fx::from_int(14));
@@ -128,11 +141,7 @@ impl Map {
                     ground_height += knoll * crag;
                 }
 
-                let quarter = size / Fx::from_int(4);
-                let from_ford = (at.y - quarter)
-                    .abs()
-                    .min((at.y - quarter * Fx::from_int(3)).abs());
-                if from_ford <= Fx::from_int(8) {
+                if from_ford(at) <= Fx::from_int(8) {
                     ground_height = ground_height.max(Fx::ratio(-3, 10));
                 }
                 heights.push(ground_height);
@@ -146,21 +155,26 @@ impl Map {
                 let corners = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
                 let low = corners.into_iter().min().unwrap_or_default();
                 let high = corners.into_iter().max().unwrap_or_default();
+                // Tracks worn down to the fords stay open, however steep the bank.
+                let middle = Cell::new(x, y).center();
+                let track =
+                    from_ford(middle) < Fx::from_int(7) && from_river(middle) < Fx::from_int(40);
                 ground.push(if low < Fx::ratio(-1, 2) {
                     Ground::Water
                 } else if low < WATER_LEVEL {
                     Ground::Ford
+                } else if track {
+                    Ground::Grass
                 } else if high - low > Fx::from_int(2) {
                     Ground::Rock
-                } else if low > Fx::from_int(2)
-                    && noise.at(6, Cell::new(x, y).center(), 24) > Fx::ratio(64, 100)
-                {
+                } else if low > Fx::from_int(2) && noise.at(6, middle, 24) > Fx::ratio(64, 100) {
                     Ground::Forest
                 } else {
                     Ground::Grass
                 });
             }
         }
+        join_land(CELLS, CELLS, &mut ground);
         Self::new(CELLS, CELLS, heights, ground)
     }
 
@@ -196,6 +210,44 @@ impl Map {
         self.ground(cell).passable()
     }
 
+    /// The cell nearest to `wanted` that can be walked to from `from`, or simply the
+    /// nearest that can be walked on if `from` can't. `None` if there isn't any.
+    pub fn nearest_reachable(&self, wanted: Cell, from: Cell) -> Option<Cell> {
+        let region = self.region(from);
+        let fits = |cell: &Cell| {
+            let own = self.region(*cell);
+            own != 0 && (region == 0 || own == region)
+        };
+        if fits(&wanted) {
+            return Some(wanted);
+        }
+        (0..self.height)
+            .flat_map(|y| (0..self.width).map(move |x| Cell::new(x, y)))
+            .filter(fits)
+            .min_by_key(|cell| {
+                let (dx, dy) = (i64::from(cell.x - wanted.x), i64::from(cell.y - wanted.y));
+                dx * dx + dy * dy
+            })
+    }
+
+    /// `wanted` itself if it can be walked to from `from`, or else the middle of the
+    /// nearest cell that can.
+    pub fn nearest_open_point(&self, wanted: Vec2, from: Vec2) -> Vec2 {
+        let cell = Cell::containing(wanted);
+        match self.nearest_reachable(cell, Cell::containing(from)) {
+            Some(open) if open != cell => open.center(),
+            _ => wanted,
+        }
+    }
+
+    fn region(&self, cell: Cell) -> u32 {
+        if self.contains(cell) {
+            self.regions[(cell.y * self.width + cell.x) as usize]
+        } else {
+            0
+        }
+    }
+
     /// Height of a cell corner. Corners off the map take the nearest edge's height.
     pub fn corner_height(&self, x: i32, y: i32) -> Fx {
         let (x, y) = (x.clamp(0, self.width), y.clamp(0, self.height));
@@ -221,6 +273,123 @@ impl Map {
         }
         height
     }
+}
+
+/// Numbers the areas of open cells that are cut off from each other, from 1.
+fn regions(width: i32, height: i32, open: impl Fn(usize) -> bool) -> Vec<u32> {
+    let mut regions = vec![0; (width * height) as usize];
+    let mut count = 0;
+    for start in 0..regions.len() {
+        if regions[start] != 0 || !open(start) {
+            continue;
+        }
+        count += 1;
+        regions[start] = count;
+        let mut waiting = vec![start];
+        while let Some(at) = waiting.pop() {
+            for i in beside(width, height, at) {
+                if regions[i] == 0 && open(i) {
+                    regions[i] = count;
+                    waiting.push(i);
+                }
+            }
+        }
+    }
+    regions
+}
+
+/// The up to four cells that share an edge with a cell.
+fn beside(width: i32, height: i32, cell: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (cell as i32 % width, cell as i32 / width);
+    [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        .into_iter()
+        .filter(move |(x, y)| (0..width).contains(x) && (0..height).contains(y))
+        .map(move |(x, y)| (y * width + x) as usize)
+}
+
+/// Makes sure that all open land on each side of the river can be reached
+/// without crossing it: paths are cut through forest, or rock if there's no
+/// other way, and small pockets are filled in.
+fn join_land(width: i32, height: i32, ground: &mut [Ground]) {
+    const POCKET: usize = 12;
+    // Areas that only water separates from all others.
+    let mut finished = Vec::new();
+    loop {
+        let regions = regions(width, height, |i| ground[i] == Ground::Grass);
+        let mut areas: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        for (cell, &region) in regions.iter().enumerate() {
+            if region != 0 {
+                areas.entry(region).or_default().push(cell);
+            }
+        }
+        // Each is known by its first cell, as numbers change when areas join.
+        let Some((&region, cells)) = areas
+            .iter()
+            .filter(|(_, cells)| !finished.contains(&cells[0]))
+            .min_by_key(|(_, cells)| cells.len())
+        else {
+            return;
+        };
+        if cells.len() < POCKET {
+            for &cell in cells {
+                ground[cell] = Ground::Rock;
+            }
+            continue;
+        }
+        match cheapest_path(width, height, ground, &regions, region, cells) {
+            Some(path) => {
+                for cell in path {
+                    ground[cell] = Ground::Grass;
+                }
+                finished.clear();
+            }
+            None => finished.push(cells[0]),
+        }
+    }
+}
+
+/// The cells to clear to get from one area of land to the nearest other.
+fn cheapest_path(
+    width: i32,
+    height: i32,
+    ground: &[Ground],
+    regions: &[u32],
+    from: u32,
+    cells: &[usize],
+) -> Option<Vec<usize>> {
+    let mut costs = vec![u32::MAX; ground.len()];
+    let mut came_from = vec![None; ground.len()];
+    let mut open = BinaryHeap::new();
+    for &cell in cells {
+        costs[cell] = 0;
+        open.push(Reverse((0, cell)));
+    }
+    while let Some(Reverse((cost, cell))) = open.pop() {
+        if regions[cell] != 0 && regions[cell] != from {
+            return Some(
+                std::iter::successors(came_from[cell], |&cell| came_from[cell])
+                    .filter(|&cell| regions[cell] == 0)
+                    .collect(),
+            );
+        }
+        if cost > costs[cell] {
+            continue;
+        }
+        for next in beside(width, height, cell) {
+            let step = match ground[next] {
+                Ground::Grass => 0,
+                Ground::Forest => 1,
+                Ground::Rock => 4,
+                Ground::Water | Ground::Ford => continue,
+            };
+            if cost + step < costs[next] {
+                costs[next] = cost + step;
+                came_from[next] = Some(cell);
+                open.push(Reverse((cost + step, next)));
+            }
+        }
+    }
+    None
 }
 
 /// How much the four nearest corners count, `t` of the way from the second to the third.
@@ -272,6 +441,60 @@ mod tests {
         assert!(map.passable(Cell::new(1, 0)));
         assert!(!map.passable(Cell::new(1, 1)));
         assert!(!map.passable(Cell::new(-1, 0)));
+    }
+
+    #[test]
+    fn finds_the_nearest_reachable_cell() {
+        let map = Map::from_drawing(&["..~..", "..~.."]);
+        let (west, east) = (Cell::new(0, 0), Cell::new(4, 0));
+        assert_eq!(map.nearest_reachable(east, west), Some(Cell::new(1, 0)));
+        assert_eq!(map.nearest_reachable(east, east), Some(east));
+        // From the river itself, any bank will do.
+        let river = Cell::new(2, 1);
+        assert_eq!(map.nearest_reachable(river, river), Some(Cell::new(1, 1)));
+        let sea = Map::from_drawing(&["~"]);
+        assert_eq!(sea.nearest_reachable(west, west), None);
+    }
+
+    #[test]
+    fn each_ford_joins_all_the_land() {
+        let mut cut_off = Vec::new();
+        for seed in 0..40 {
+            let map = Map::river_valley(seed);
+            let middle = map.width() * map.height() / 2;
+            for south in [true, false] {
+                // With the other ford closed, everything must still be joined.
+                let open = |i: usize| match map.ground[i] {
+                    Ground::Ford => ((i as i32) < middle) == south,
+                    ground => ground == Ground::Grass,
+                };
+                let regions = regions(map.width(), map.height(), open);
+                let land = (0..regions.len()).filter(|&i| map.ground[i] == Ground::Grass);
+                let areas: std::collections::BTreeSet<u32> = land.map(|i| regions[i]).collect();
+                if areas.len() != 1 {
+                    cut_off.push((seed, if south { "south" } else { "north" }));
+                }
+            }
+        }
+        assert!(
+            cut_off.is_empty(),
+            "{} fords of 80: {cut_off:?}",
+            cut_off.len()
+        );
+    }
+
+    #[test]
+    fn joining_land_cuts_forest_before_rock_and_never_crosses_water() {
+        let rows = [
+            "....#....~....", //
+            "....#....~....",
+            "....^....~....",
+            "....#....~....",
+        ];
+        let mut ground = Map::from_drawing(&rows).ground;
+        join_land(14, 4, &mut ground);
+        let expected = Map::from_drawing(&rows.map(|row| row.replace('^', "."))).ground;
+        assert_eq!(ground, expected);
     }
 
     #[test]

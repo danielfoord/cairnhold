@@ -9,6 +9,8 @@ mod data;
 mod fixed;
 mod hash;
 mod map;
+mod orders;
+mod path;
 mod rng;
 
 use std::collections::BTreeSet;
@@ -40,11 +42,15 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(seed: u64) -> Self {
+        Self::on_map(seed, Map::river_valley(seed))
+    }
+
+    pub fn on_map(seed: u64, map: Map) -> Self {
         Self {
             seed,
             tick: 0,
             rng: Rng::new(seed),
-            map: Map::river_valley(seed),
+            map,
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
             battalions: Vec::new(),
@@ -52,7 +58,8 @@ impl Sim {
         }
     }
 
-    /// Adds a battalion in formation. For setting up a match, not for use during one.
+    /// Adds a battalion in formation, on the nearest ground that can be walked on.
+    /// For setting up a match, not for use during one.
     pub fn spawn(
         &mut self,
         owner: PlayerId,
@@ -62,6 +69,7 @@ impl Sim {
     ) -> BattalionId {
         let id = BattalionId(self.next_battalion);
         self.next_battalion += 1;
+        let position = self.map.nearest_open_point(position, position);
         self.battalions
             .push(Battalion::new(id, owner, stats.clone(), position, facing));
         id
@@ -86,7 +94,7 @@ impl Sim {
             }
         }
         for battalion in &mut self.battalions {
-            battalion.step();
+            battalion.step(&self.map);
         }
     }
 
@@ -95,13 +103,7 @@ impl Sim {
             Command::Surrender => {
                 self.surrendered.insert(player);
             }
-            Command::Move { battalions, to } => {
-                for battalion in &mut self.battalions {
-                    if battalion.owner == player && battalions.contains(&battalion.id) {
-                        battalion.order(to);
-                    }
-                }
-            }
+            Command::Move { battalions, to } => self.move_battalions(player, &battalions, to),
         }
     }
 

@@ -1,5 +1,6 @@
 // What each side can build. Costs, build times and health are those of BFME2: see
 // docs/balance.md. Sizes are in cells of 2 m, across the front and then deep.
+// `claims` is how far a building claims land, in metres: 5 if it isn't given.
 {
     "bridgehold": (
         name: "Bridgehold",
@@ -17,6 +18,8 @@
         build_time: 15.0,
         health: 2000.0,
         size: (4, 4),
+        claims: 30.0,
+        income: Some((amount: 25, every: 6.0)),
     ),
     "muster_hall": (
         name: "Muster Hall",
@@ -66,6 +69,8 @@
         build_time: 15.0,
         health: 2000.0,
         size: (4, 4),
+        claims: 30.0,
+        income: Some((amount: 25, every: 6.0)),
     ),
     "moss_warren": (
         name: "Moss Warren",

@@ -65,6 +65,10 @@ Cost, build time and health come from these buildings in the same files:
 | Stag Ring | Goblin spider pit | 600 | 30 | 1500 |
 | Ember Hoard | Goblin treasure trove | 1000 | 45 | 1500 |
 
+Players start with 1,500. A Millstead or a Rootdelve claims the land within 30 m and
+pays 25 every 6 seconds if it gets all of it, or less in proportion. Other buildings
+claim 5 m. All of these are theirs too.
+
 Ours alone:
 
 - Sizes are near theirs, rounded to cells of 2 m. The source has no size for the
@@ -75,3 +79,5 @@ Ours alone:
 - Nobody can build within 30 m of an enemy's building, or where it would cut some
   open ground off from the rest.
 - Buildings go up by themselves. In BFME2 a builder has to walk there.
+- Water and rock can't be claimed. Where two buildings want the same land, the older
+  one has it.

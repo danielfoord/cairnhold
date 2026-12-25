@@ -10,7 +10,7 @@ use bevy::{
     ui_widgets::{Activate, Button},
     window::PrimaryWindow,
 };
-use cairnhold_sim::{BuildingId, BuildingStats, Command, Map, Site};
+use cairnhold_sim::{BuildingId, BuildingStats, Claim, Command, Income, Map, Site};
 
 use crate::{
     Match,
@@ -20,6 +20,9 @@ use crate::{
     selection::{PLAYER, ground_under},
     terrain::{drawn_height, point},
 };
+
+const GOLD: Color = Color::srgb(1.0, 0.80, 0.36);
+const WARNING: Color = Color::srgb(1.0, 0.62, 0.52);
 
 pub struct BuildingsPlugin {
     /// Start with this kind of building ready to place.
@@ -42,9 +45,16 @@ struct DrawnBuilding(BuildingId);
 #[derive(Component)]
 struct Preview;
 
-/// Says why a building can't be placed.
+/// Says why a building can't be placed, or what it would earn.
 #[derive(Component)]
 struct Reason;
+
+#[derive(Component)]
+struct Money;
+
+/// The price on a button.
+#[derive(Component)]
+struct Price(u32);
 
 #[derive(Component)]
 struct BuildList;
@@ -67,7 +77,10 @@ impl Plugin for BuildingsPlugin {
             .add_observer(choose)
             .add_systems(MakeWorld, (make_looks, draw_buildings).chain())
             .add_systems(Startup, add_list)
-            .add_systems(Update, draw_buildings.run_if(resource_exists::<Looks>))
+            .add_systems(
+                Update,
+                (draw_buildings.run_if(resource_exists::<Looks>), write_money),
+            )
             // After the selection has had its clicks, so that the click that places
             // a building doesn't also clear the selection.
             .add_systems(
@@ -207,14 +220,18 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
         GlobalZIndex(20),
     );
     commands.spawn(list).with_children(|list| {
-        list.spawn(label("Build", 18.0, TEXT));
+        list.spawn((Money, label("", 20.0, GOLD)));
+        list.spawn(label("Build", 16.0, TEXT));
         for (kind, stats) in own {
             list.spawn((
                 Choice(kind.clone()),
                 button_look(percent(100), JustifyContent::SpaceBetween),
                 children![
                     label(&stats.name, 14.0, TEXT),
-                    label(&stats.cost.to_string(), 14.0, FAINT)
+                    (
+                        Price(stats.cost),
+                        label(&stats.cost.to_string(), 14.0, FAINT)
+                    )
                 ],
             ));
         }
@@ -222,7 +239,7 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     });
     commands.spawn((
         Reason,
-        label("", 15.0, Color::srgb(1.0, 0.62, 0.52)),
+        label("", 15.0, WARNING),
         TextShadow::default(),
         Node {
             position_type: PositionType::Absolute,
@@ -230,6 +247,24 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
         },
         GlobalZIndex(19),
     ));
+}
+
+/// Shows the player's money, and which prices are more than that.
+fn write_money(
+    current: Res<Match>,
+    mut money: Query<&mut Text, With<Money>>,
+    mut prices: Query<(&Price, &mut TextColor)>,
+) {
+    let own = current.0.money(PLAYER);
+    for mut text in &mut money {
+        let shown = format!("Money {own}");
+        if text.0 != shown {
+            text.0 = shown;
+        }
+    }
+    for (price, mut color) in &mut prices {
+        color.set_if_neq(TextColor(if price.0 > own { WARNING } else { FAINT }));
+    }
 }
 
 fn choose(click: On<Activate>, choices: Query<&Choice>, mut placing: ResMut<Placing>) {
@@ -251,14 +286,14 @@ fn place(
     hovered: Query<&Hovered, With<Button>>,
     looks: Res<Looks>,
     previews: Query<Entity, With<Preview>>,
-    reason: Single<(&mut Text, &mut Node), With<Reason>>,
+    reason: Single<(&mut Text, &mut TextColor, &mut Node), With<Reason>>,
     mut current: ResMut<Match>,
     mut placing: ResMut<Placing>,
 ) {
     for preview in &previews {
         commands.entity(preview).despawn();
     }
-    let (mut text, mut node) = reason.into_inner();
+    let (mut text, mut color, mut node) = reason.into_inner();
     text.0.clear();
     if !playing(menu, hovered) {
         return;
@@ -283,11 +318,14 @@ fn place(
     };
     let site = Site::around(point(at.x, at.y), stats.size, plan.turns);
     let answer = current.0.can_build(PLAYER, &plan.kind, site);
-    if let Err(refusal) = answer {
-        text.0 = refusal.to_string();
-        node.left = px(pointer.x + 18.0);
-        node.top = px(pointer.y + 14.0);
-    }
+    let earns = stats.income.zip(current.0.would_claim(&plan.kind, site));
+    (text.0, color.0) = match (answer, earns) {
+        (Err(refusal), _) => (refusal.to_string(), WARNING),
+        (Ok(()), Some((income, claim))) => (earning(income, claim), GOLD),
+        (Ok(()), None) => (String::new(), GOLD),
+    };
+    node.left = px(pointer.x + 18.0);
+    node.top = px(pointer.y + 14.0);
     if let Some(shape) = looks.shapes.get(&plan.kind) {
         let look = if answer.is_ok() {
             &looks.allowed
@@ -312,9 +350,33 @@ fn place(
     }
 }
 
+/// What a building would earn on the land it gets.
+fn earning(income: Income, claim: Claim) -> String {
+    format!(
+        "+{} every {} s, from {}% of its land",
+        claim.of(income.amount),
+        income.every.to_f32(),
+        claim.percent()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_a_farm_would_earn() {
+        let sim = crate::first_match();
+        let income = sim.data().buildings["millstead"].income.unwrap();
+        let claim = Claim {
+            got: 60,
+            wanted: 80,
+        };
+        assert_eq!(
+            earning(income, claim),
+            "+18 every 6 s, from 75% of its land"
+        );
+    }
 
     #[test]
     fn each_army_starts_in_front_of_its_fortress() {

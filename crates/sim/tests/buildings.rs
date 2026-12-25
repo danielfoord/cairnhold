@@ -26,7 +26,13 @@ fn site(x: i32, y: i32) -> Site {
     }
 }
 
+/// Gives them the money that a fortress costs, and more.
+fn enrich(sim: &mut Sim, player: PlayerId) {
+    sim.grant(player, 10_000);
+}
+
 fn build(sim: &mut Sim, player: PlayerId, kind: &str, site: Site) {
+    enrich(sim, player);
     let kind = kind.into();
     sim.order(player, Command::Build { kind, site });
     sim.step();

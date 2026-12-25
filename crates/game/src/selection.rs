@@ -8,6 +8,7 @@ use cairnhold_sim::{BattalionId, Command, Destination, Map, PlayerId};
 use crate::{
     Match,
     builder::Builder,
+    loading::loaded,
     soldiers::Drawn,
     terrain::{drawn_height, point},
 };
@@ -70,7 +71,8 @@ impl Plugin for SelectionPlugin {
             .add_systems(
                 Update,
                 (
-                    (select, use_groups, order).run_if(resource_exists::<ButtonInput<KeyCode>>),
+                    (select, use_groups, order)
+                        .run_if(resource_exists::<ButtonInput<KeyCode>>.and_then(loaded)),
                     show_box,
                     add_rings,
                     show_rings,

@@ -3,6 +3,7 @@
 mod bench;
 mod builder;
 mod camera;
+mod loading;
 mod noise;
 mod options;
 mod scenery;
@@ -22,7 +23,8 @@ use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER
 
 use bench::BenchPlugin;
 use camera::CameraPlugin;
-use options::Options;
+use loading::{LoadingPlugin, loaded};
+use options::{Options, View};
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::SelectionPlugin;
@@ -82,18 +84,25 @@ fn main() -> AppExit {
             ..default()
         })
         .add_plugins((
+            LoadingPlugin,
             TerrainPlugin,
             SceneryPlugin,
             SoldiersPlugin,
             CameraPlugin {
-                start: options.view,
+                // The benchmark's view must not depend on where armies start.
+                start: options.view.or(options.bench.then_some(View {
+                    east: 96.0,
+                    north: 96.0,
+                    distance: 62.0,
+                    turn: 0.0,
+                })),
             },
             SelectionPlugin {
                 all: options.select_all,
             },
         ))
         .add_systems(Startup, spawn_light)
-        .add_systems(FixedUpdate, step_match);
+        .add_systems(FixedUpdate, step_match.run_if(loaded));
     if options.bench {
         app.add_plugins(BenchPlugin);
     }
@@ -120,6 +129,8 @@ fn first_match() -> Sim {
         };
         sim.order(player, Command::Move { battalions, to });
     }
+    // Gives out the orders, so the camera can start where the army is going.
+    sim.step();
     sim
 }
 

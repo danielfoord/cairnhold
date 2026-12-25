@@ -6,7 +6,13 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use cairnhold_sim::{BattalionId, Faction};
 
-use crate::{Match, builder::Builder, step_match, terrain::drawn_height};
+use crate::{
+    Match,
+    builder::Builder,
+    loading::{MakeWorld, world_made},
+    step_match,
+    terrain::drawn_height,
+};
 
 /// Pictures in one walking cycle of two steps.
 const FRAMES: usize = 10;
@@ -19,9 +25,13 @@ pub struct SoldiersPlugin;
 
 impl Plugin for SoldiersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, make_figures)
-            .add_systems(FixedUpdate, follow_match.after(step_match))
-            .add_systems(Update, animate);
+        app.add_systems(MakeWorld, make_figures)
+            .add_systems(
+                FixedUpdate,
+                // While shaders load too, as soldiers need theirs.
+                follow_match.after(step_match).run_if(world_made),
+            )
+            .add_systems(Update, animate.run_if(world_made));
     }
 }
 

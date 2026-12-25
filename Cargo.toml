@@ -26,6 +26,9 @@ too_many_arguments = "allow"
 # debug info for Bevy takes several gigabytes.
 [profile.dev]
 debug = "line-tables-only"
+# Without this, making the map, trees and grass leaves the window blank for
+# seconds at every start.
+opt-level = 1
 
 [profile.dev.package."*"]
 debug = false

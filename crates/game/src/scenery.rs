@@ -12,8 +12,9 @@ use cairnhold_sim::{CELL_SIZE, Cell, Ground, Map, Rng};
 use crate::{
     Match,
     builder::Builder,
+    loading::MakeWorld,
     noise,
-    terrain::{GroundMaterialHandle, SURROUNDINGS, drawn_height},
+    terrain::{self, GroundMaterialHandle, SURROUNDINGS, drawn_height},
 };
 
 /// The layer for things that the sun sees, but the camera doesn't.
@@ -32,7 +33,10 @@ struct Tree {
 
 impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_trees, spawn_grass, spawn_boulders));
+        app.add_systems(
+            MakeWorld,
+            (spawn_trees, spawn_grass, spawn_boulders).after(terrain::spawn),
+        );
     }
 }
 

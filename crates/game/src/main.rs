@@ -146,12 +146,14 @@ fn main() -> AppExit {
 fn first_match() -> Sim {
     let data = GameData::builtin().unwrap_or_else(|error| panic!("{error}"));
     let mut sim = Sim::new(0);
-    for (player, kind, east, north, facing) in
-        [(0, "reedguard", 133, 62, 1), (1, "mossbound", 122, 100, -1)]
-    {
+    for (player, [infantry, pikes], east, north, facing) in [
+        (0, ["bridgeward", "reedguard"], 133, 62, 1),
+        (1, ["mossbound", "thornhedge"], 122, 100, -1),
+    ] {
         let (player, facing) = (PlayerId(player), Vec2::from_ints(0, facing));
         let battalions = (0..3)
             .map(|i| {
+                let kind = if i == 1 { pikes } else { infantry };
                 let at = Vec2::from_ints(east - 11 + 11 * i, north) - facing * Fx::from_int(14);
                 sim.spawn(player, &data.battalions[kind], at, facing)
             })

@@ -13,14 +13,21 @@ pub enum DamageType {
     Arrow,
     Crush,
     Siege,
+    /// A rider's weapon.
+    Rider,
 }
 
+/// Each kind of soldier has their own, which is what makes one beat another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum Armour {
-    Cloth,
-    Mail,
-    Plate,
-    Beast,
+    Soldier,
+    Pikeman,
+    Archer,
+    Rider,
+    Swarm,
+    Brute,
+    SwarmArcher,
+    BeastRider,
     Building,
 }
 
@@ -38,7 +45,8 @@ pub struct Attack {
 pub struct DamageTable(BTreeMap<DamageType, BTreeMap<Armour, u32>>);
 
 impl DamageType {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::Rider,
         Self::Blade,
         Self::Pike,
         Self::Arrow,
@@ -48,11 +56,15 @@ impl DamageType {
 }
 
 impl Armour {
-    pub const ALL: [Self; 5] = [
-        Self::Cloth,
-        Self::Mail,
-        Self::Plate,
-        Self::Beast,
+    pub const ALL: [Self; 9] = [
+        Self::Soldier,
+        Self::Pikeman,
+        Self::Archer,
+        Self::Rider,
+        Self::Swarm,
+        Self::Brute,
+        Self::SwarmArcher,
+        Self::BeastRider,
         Self::Building,
     ];
 }
@@ -113,9 +125,9 @@ mod tests {
     fn damage_depends_on_type_and_armour() {
         let table = DamageTable::builtin().unwrap();
         for (kind, armour, expected) in [
-            (DamageType::Blade, Armour::Cloth, Fx::ratio(25, 2)),
-            (DamageType::Blade, Armour::Plate, Fx::from_int(5)),
-            (DamageType::Pike, Armour::Beast, Fx::from_int(20)),
+            (DamageType::Blade, Armour::Soldier, Fx::ratio(17, 2)),
+            (DamageType::Blade, Armour::Pikeman, Fx::from_int(12)),
+            (DamageType::Pike, Armour::Rider, Fx::ratio(27, 2)),
             (DamageType::Arrow, Armour::Building, Fx::HALF),
             (DamageType::Siege, Armour::Building, Fx::from_int(30)),
         ] {
@@ -129,8 +141,16 @@ mod tests {
     fn a_missing_or_unlikely_entry_is_named() {
         let text = include_str!("../../../data/damage.ron");
         for (from, to, expected) in [
-            ("Beast: 200, ", "", "Pike against Beast is missing"),
-            ("Beast: 200", "Beast: 2000", "Pike against Beast must be"),
+            (
+                "BeastRider: 135, ",
+                "",
+                "Pike against BeastRider is missing",
+            ),
+            (
+                "BeastRider: 135",
+                "BeastRider: 2000",
+                "Pike against BeastRider must be",
+            ),
         ] {
             assert!(text.contains(from));
             let error = DamageTable::parse("test.ron", &text.replace(from, to)).unwrap_err();

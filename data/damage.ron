@@ -1,9 +1,10 @@
 // How much of a weapon's damage gets through each kind of armour, in percent.
-// Every pair must be here.
+// Every pair must be here. See docs/balance.md for where the numbers are from.
 {
-    Blade: { Cloth: 125, Mail: 80, Plate: 50, Beast: 100, Building: 10 },
-    Pike: { Cloth: 100, Mail: 90, Plate: 70, Beast: 200, Building: 5 },
-    Arrow: { Cloth: 150, Mail: 70, Plate: 35, Beast: 110, Building: 5 },
-    Crush: { Cloth: 100, Mail: 115, Plate: 120, Beast: 90, Building: 40 },
-    Siege: { Cloth: 150, Mail: 150, Plate: 150, Beast: 150, Building: 300 },
+    Blade: { Soldier: 85, Pikeman: 120, Archer: 135, Rider: 70, Swarm: 125, Brute: 140, SwarmArcher: 170, BeastRider: 70, Building: 10 },
+    Pike: { Soldier: 25, Pikeman: 85, Archer: 135, Rider: 135, Swarm: 50, Brute: 100, SwarmArcher: 165, BeastRider: 135, Building: 5 },
+    Arrow: { Soldier: 85, Pikeman: 90, Archer: 60, Rider: 55, Swarm: 110, Brute: 100, SwarmArcher: 90, BeastRider: 45, Building: 5 },
+    Crush: { Soldier: 125, Pikeman: 10, Archer: 200, Rider: 1, Swarm: 150, Brute: 60, SwarmArcher: 200, BeastRider: 1, Building: 40 },
+    Rider: { Soldier: 175, Pikeman: 25, Archer: 185, Rider: 100, Swarm: 200, Brute: 25, SwarmArcher: 200, BeastRider: 100, Building: 10 },
+    Siege: { Soldier: 100, Pikeman: 100, Archer: 100, Rider: 100, Swarm: 100, Brute: 100, SwarmArcher: 100, BeastRider: 100, Building: 300 },
 }

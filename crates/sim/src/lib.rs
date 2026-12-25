@@ -314,26 +314,26 @@ mod tests {
         let data = GameData::builtin().unwrap();
         let mut sim = Sim::new(0);
         let at = Vec2::from_ints(20, 20);
-        let [mail, cloth] = ["reedguard", "mossbound"]
+        let [pikes, swarm] = ["reedguard", "mossbound"]
             .map(|kind| sim.spawn(PlayerId(0), &data.battalions[kind], at, Vec2::ZERO));
-        // 84 gets through mail, which leaves 16 of 100. Cloth lets 180 through.
+        // 108 gets through to the pikemen, who have 320. The others have 50.
         let arrow = Attack {
             damage: Fx::from_int(120),
             kind: DamageType::Arrow,
         };
-        for id in [mail, cloth] {
+        for id in [pikes, swarm] {
             for slot in 0..30 {
                 sim.hurt(id, slot, arrow);
             }
         }
-        assert!(sim.battalion(cloth).is_some(), "gone before the tick ends");
+        assert!(sim.battalion(swarm).is_some(), "gone before the tick ends");
         sim.step();
-        assert_eq!(sim.battalion(mail).unwrap().soldiers().len(), 20);
-        assert_eq!(sim.battalion(cloth), None);
+        assert_eq!(sim.battalion(pikes).unwrap().soldiers().len(), 15);
+        assert_eq!(sim.battalion(swarm), None);
         // Orders to it, and more damage, do nothing.
-        sim.hurt(cloth, 0, arrow);
+        sim.hurt(swarm, 0, arrow);
         let to = Destination { at, facing: None };
-        let battalions = vec![cloth, mail];
+        let battalions = vec![swarm, pikes];
         sim.order(PlayerId(0), Command::Move { battalions, to });
         sim.step();
     }

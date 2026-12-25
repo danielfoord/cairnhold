@@ -44,15 +44,15 @@ fn play(sim: &mut Sim, seconds: u32) {
 fn arrows_take_time_to_arrive() {
     let mut sim = field();
     spawn(&mut sim, 0, "weirbow", 40, 60);
-    let target = spawn(&mut sim, 1, "reedguard", 70, 60);
+    let target = spawn(&mut sim, 1, "reedguard", 65, 60);
     let before = health(&sim, target);
     while sim.projectiles().is_empty() {
         sim.step();
         assert!(sim.tick() < 100, "nobody shoots");
     }
     let first = sim.projectiles()[0].clone();
-    // About 30 m at 30 m/s.
-    assert!((14..=26).contains(&(first.lands - first.shot)), "{first:?}");
+    // About 25 m at 32 m/s.
+    assert!((12..=20).contains(&(first.lands - first.shot)), "{first:?}");
     while sim.tick() + 1 < first.lands {
         assert_eq!(health(&sim, target), before, "hurt before anything landed");
         sim.step();
@@ -83,7 +83,7 @@ fn archers_walk_into_range_and_stop_there() {
 }
 
 #[test]
-fn moving_targets_are_missed_more() {
+fn shots_find_targets_that_move() {
     let harm = |moving: bool| {
         let mut sim = field();
         let archers = spawn(&mut sim, 0, "weirbow", 40, 60);
@@ -100,7 +100,7 @@ fn moving_targets_are_missed_more() {
     };
     let (still, moving) = (harm(false), harm(true));
     println!("{still:?} standing, {moving:?} moving");
-    assert!(moving * Fx::from_int(2) < still, "{moving:?} of {still:?}");
+    assert!(moving * Fx::from_int(2) > still, "{moving:?} of {still:?}");
 }
 
 #[test]

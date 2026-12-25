@@ -354,8 +354,16 @@ fn describe(
 fn description(battalion: &Battalion) -> String {
     let stats = battalion.stats();
     let left = battalion.soldiers().len();
-    let stance = battalion.stance();
-    format!("{}  {left}/{}  {stance:?}", stats.name, stats.soldiers)
+    let mood = if battalion.is_routed() {
+        "Routed".into()
+    } else {
+        format!("{:?}", battalion.stance())
+    };
+    let morale = battalion.morale().to_f32() / stats.morale.to_f32() * 100.0;
+    format!(
+        "{}  {left}/{}  {morale:.0}% morale  {mood}",
+        stats.name, stats.soldiers
+    )
 }
 
 /// A flat ring on the ground, about half a metre across.
@@ -552,7 +560,7 @@ mod tests {
     fn describes_a_battalion() {
         let sim = crate::first_match();
         let text = description(&sim.battalions()[0]);
-        assert_eq!(text, "Reedguard  20/20  Defend");
+        assert_eq!(text, "Reedguard  20/20  100% morale  Defend");
     }
 
     #[test]

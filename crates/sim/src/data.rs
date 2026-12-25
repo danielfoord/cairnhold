@@ -33,6 +33,11 @@ pub struct BattalionStats {
     pub reach: Fx,
     /// Seconds between blows.
     pub attack_every: Fx,
+    /// How much it can take before it breaks. Most have about 100.
+    pub morale: Fx,
+    /// Metres within which it steadies battalions on its side.
+    #[serde(default)]
+    pub inspires: Option<Fx>,
     /// For riders: what they do to those on foot whom they run down at full speed.
     #[serde(default)]
     pub trample: Option<Attack>,
@@ -139,6 +144,7 @@ impl BattalionStats {
                 "must be at least 0.2",
             ),
         ];
+        let morale = [(self.morale > Fx::ZERO, "morale", "must be above 0")];
         let trample = self.trample.map(|trample| {
             [(
                 trample.damage > Fx::ZERO,
@@ -183,6 +189,7 @@ impl BattalionStats {
         let rules = rules
             .into_iter()
             .chain(ranged.into_iter().flatten())
+            .chain(morale)
             .chain(trample.into_iter().flatten());
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),
@@ -197,7 +204,7 @@ mod tests {
 
     const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, soldiers: 4, files: 2,
         spacing: 1.5, speed: 3.0, health: 50.0, armour: Mail,
-        attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0)}"#;
+        attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0, morale: 100.0)}"#;
 
     fn error_after(from: &str, to: &str) -> String {
         assert!(GOOD.contains(from));

@@ -73,6 +73,12 @@ pub struct Battalion {
     pub(crate) post: Vec2,
     /// Where to go on to after a fight, for an attack-move.
     pub(crate) march: Option<March>,
+    pub(crate) morale: Fx,
+    /// Morale lost in this tick, until it is settled.
+    pub(crate) shock: Fx,
+    /// Ticks since anyone was hurt.
+    pub(crate) calm: u32,
+    pub(crate) routed: bool,
     /// How many of its soldiers had an enemy near them in the last tick.
     pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
@@ -109,6 +115,10 @@ impl Battalion {
             stance: Stance::default(),
             post: position,
             march: None,
+            morale: stats.morale,
+            shock: Fx::ZERO,
+            calm: 0,
+            routed: false,
             fighting: 0,
             route: None,
             soldiers: Vec::new(),
@@ -247,12 +257,17 @@ impl Battalion {
 
     /// Whether its soldiers may leave their slots to fight.
     pub(crate) fn may_fight(&self) -> bool {
-        self.target.is_some() || self.destination.is_none()
+        !self.routed && (self.target.is_some() || self.destination.is_none())
     }
 
     /// Metres walked in a tick.
     pub(crate) fn stride(&self) -> Fx {
-        self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32)
+        let stride = self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32);
+        if self.routed {
+            stride * Fx::ratio(6, 5)
+        } else {
+            stride
+        }
     }
 
     /// Moves the formation. The soldiers follow it separately.
@@ -354,6 +369,8 @@ mod tests {
             reach: Fx::ratio(3, 2),
             attack_every: Fx::ONE,
             ranged: None,
+            morale: Fx::from_int(100),
+            inspires: None,
             trample: None,
             braces: false,
         };

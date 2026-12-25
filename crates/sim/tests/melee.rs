@@ -73,8 +73,12 @@ fn idle_battalions_defend_themselves_and_stand_down_after() {
     let guard = spawn(&mut sim, 0, "reedguard", (40, 40), EAST);
     let help = spawn(&mut sim, 0, "reedguard", (40, 50), EAST);
     let raid = spawn(&mut sim, 1, "mossbound", (56, 44), WEST);
-    play(&mut sim, 120);
-    assert_eq!(count(&sim, raid), 0);
+    while sim.battalion(raid).is_some_and(|b| !b.is_routed()) {
+        sim.step();
+        assert!(sim.tick() < 2000, "the raid isn't beaten");
+    }
+    play(&mut sim, 40);
+    assert!(count(&sim, raid) < 15);
     for id in [guard, help] {
         let Some(battalion) = sim.battalion(id) else {
             continue;

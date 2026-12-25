@@ -91,9 +91,7 @@ impl Sim {
                 .min_by_key(|&(distance, id, slot, _)| (distance, id, slot));
             if let Some((_, id, slot, facing)) = hit {
                 let side = fight::side(facing, projectile.from - projectile.to);
-                let Attack { damage, kind } = projectile.attack;
-                let damage = damage * side;
-                self.hurt(id, slot, Attack { damage, kind });
+                self.hurt_from(id, slot, projectile.attack, side);
             }
         }
     }

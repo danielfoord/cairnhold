@@ -130,6 +130,9 @@ many are placed at once, and has 1,500 health. That is half the price of theirs,
 segment of the men's wall, which is 4 m long. The Hollow Court has no walls, as the
 goblins have none.
 
+A gate costs 500, takes 25 seconds and has 1,500 health and the armour of a wall, like
+the gate of the men's wall.
+
 Ours alone: theirs start from hubs, which cost 200 each, and ours don't need any.
 
 ## Buildings under attack

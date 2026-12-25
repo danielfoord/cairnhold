@@ -48,6 +48,7 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
         "weir_range" => weir_range(&mut f),
         "ford_stables" => ford_stables(&mut f),
         "hammer_mill" => hammer_mill(&mut f),
+        "gate" => gate(&mut f),
         "heartwood" => heartwood(&mut f),
         "rootdelve" => rootdelve(&mut f),
         "moss_warren" => moss_warren(&mut f),
@@ -305,6 +306,46 @@ fn hay(f: &mut Builder, at: Vec3, size: f32) {
 }
 
 /// Walls with walkways, a round tower at each corner, a gatehouse and a keep.
+/// As high as the walls on both sides of it, which reach to its towers.
+fn gate(f: &mut Builder) {
+    for side in [-1.0, 1.0] {
+        tower(f, v(side * 2.45, 0.0, 0.0), 0.8, 4.4);
+        // Fills the corners up to the walls.
+        let foot = v(side * 2.6, -FOOTING, 0.0);
+        stand(f, foot, v(0.8, FOOTING + 3.6, 1.7), STONE);
+    }
+    stand(f, v(0.0, 2.9, 0.0), v(4.2, 1.5, 1.8), STONE);
+    stand(f, v(0.0, 2.75, 0.0), v(4.0, 0.2, 2.0), PALE_STONE);
+    stand(f, v(0.0, 4.4, 0.0), v(4.3, 0.18, 2.1), PALE_STONE);
+    for z in [-0.9, 0.9] {
+        for i in 0..4 {
+            let x = -1.35 + 0.9 * i as f32;
+            stand(f, v(x, 4.58, z), v(0.5, 0.6, 0.26), PALE_STONE);
+        }
+    }
+}
+
+/// The height of a grille.
+pub const GRILLE: f32 = 2.85;
+
+/// What closes a gate. It is drawn up into it.
+pub fn grille() -> Mesh {
+    let mut f = Builder::default();
+    for i in 0..9 {
+        let x = -1.6 + 0.4 * i as f32;
+        f.limb(v(x, 0.0, 0.0), v(x, GRILLE, 0.0), [0.03, 0.07], IRON);
+    }
+    for i in 0..5 {
+        stand(
+            &mut f,
+            v(0.0, 0.35 + 0.6 * i as f32, 0.0),
+            v(3.5, 0.12, 0.12),
+            DARK_WOOD,
+        );
+    }
+    f.build()
+}
+
 fn bridgehold(f: &mut Builder) {
     const HALF: f32 = 6.5;
     const WALL: f32 = 3.4;

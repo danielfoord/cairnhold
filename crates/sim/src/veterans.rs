@@ -106,7 +106,7 @@ impl Battalion {
 impl Sim {
     /// Adds a place where a player's battalions get replacements.
     pub fn add_haven(&mut self, owner: PlayerId, position: Vec2) {
-        let position = self.map.nearest_open_point(position, position);
+        let position = self.map.nearest_open_point(position);
         let building = None;
         self.havens.push(Haven {
             owner,

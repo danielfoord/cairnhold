@@ -383,3 +383,19 @@ fn a_wall_goes_up_along_a_drag() {
     let mut drawn = world.query::<&DrawnWall>();
     assert_eq!(drawn.iter(world).count() as u32, walls);
 }
+
+#[test]
+fn a_click_locks_a_gate() {
+    use cairnhold_sim::{Cell, Site};
+    let mut sim = crate::first_match();
+    let corner = Cell::new(62, 34);
+    let gate = sim.found(PLAYER, "gate", Site { corner, turns: 0 });
+    let gate = gate.unwrap();
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[], Some(gate));
+    for locked in [true, false] {
+        let button = game.button(&Action::Gate(gate));
+        game.click(button, MouseButton::Left);
+        assert_eq!(game.sim().building(gate).unwrap().is_locked(), locked);
+    }
+}

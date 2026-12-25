@@ -5,7 +5,7 @@ use std::collections::BinaryHeap;
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
-use crate::{CELL_SIZE, Cell, Fx, Map, Vec2};
+use crate::{CELL_SIZE, Cell, Fx, Passage, Vec2};
 
 const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
@@ -43,7 +43,7 @@ impl Hash for FlowField {
 }
 
 impl FlowField {
-    pub fn new(map: &Map, goal: Cell) -> Self {
+    pub fn new(map: Passage, goal: Cell) -> Self {
         let width = map.width();
         let index = |cell: Cell| (cell.y * width + cell.x) as usize;
         let cells = (width * map.height()) as usize;
@@ -98,7 +98,7 @@ impl FlowField {
 
     /// A point to walk straight towards: the farthest one along the way that can
     /// be reached in a straight line. `None` at the goal, or if there is no way.
-    pub fn waypoint(&self, map: &Map, from: Vec2) -> Option<Vec2> {
+    pub fn waypoint(&self, map: Passage, from: Vec2) -> Option<Vec2> {
         let mut cell = self.next(Cell::containing(from))?;
         let mut waypoint = cell.center();
         for _ in 0..LOOK_AHEAD {
@@ -114,14 +114,14 @@ impl FlowField {
 }
 
 /// Whether a step to a neighbour is possible. Diagonal steps don't cut corners.
-fn can_step(map: &Map, from: Cell, dx: i32, dy: i32) -> bool {
+fn can_step(map: Passage, from: Cell, dx: i32, dy: i32) -> bool {
     let open = |dx, dy| map.passable(Cell::new(from.x + dx, from.y + dy));
     open(dx, dy) && open(dx, 0) && open(0, dy)
 }
 
 /// Whether a soldier could walk straight from one point to the other: every
 /// cell the line touches, even at a corner, can be walked on.
-pub fn line_is_clear(map: &Map, from: Vec2, to: Vec2) -> bool {
+pub fn line_is_clear(map: Passage, from: Vec2, to: Vec2) -> bool {
     // Covers rounding, which could otherwise put a point just over a cell's edge.
     let margin = Fx::ratio(1, 64);
     let size = Fx::from_int(CELL_SIZE);
@@ -152,13 +152,16 @@ pub fn line_is_clear(map: &Map, from: Vec2, to: Vec2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Map, PlayerId};
+
+    const ME: PlayerId = PlayerId(0);
 
     /// Follows waypoints in half-metre steps. Returns the points passed.
     fn walk(map: &Map, from: Cell, goal: Cell) -> Vec<Vec2> {
-        let field = FlowField::new(map, goal);
+        let field = FlowField::new(map.for_player(ME), goal);
         let mut at = from.center();
         let mut path = vec![at];
-        while let Some(waypoint) = field.waypoint(map, at) {
+        while let Some(waypoint) = field.waypoint(map.for_player(ME), at) {
             at += (waypoint - at).clamped(Fx::HALF);
             path.push(at);
             assert!(path.len() < 2_000, "never arrives: at {at:?}");
@@ -202,27 +205,45 @@ mod tests {
         // Rock covers 2 to 4 both ways. This line crosses its corner for 0.1 m.
         for (from, to) in [((10, 31), (31, 10)), ((31, 10), (10, 31))] {
             assert!(!line_is_clear(
-                &map,
+                map.for_player(ME),
                 point(from.0, from.1),
                 point(to.0, to.1)
             ));
         }
-        assert!(line_is_clear(&map, point(10, 28), point(28, 10)));
-        assert!(line_is_clear(&map, point(10, 5), point(10, 55)));
-        assert!(!line_is_clear(&map, point(30, 5), point(30, 55)));
+        assert!(line_is_clear(
+            map.for_player(ME),
+            point(10, 28),
+            point(28, 10)
+        ));
+        assert!(line_is_clear(
+            map.for_player(ME),
+            point(10, 5),
+            point(10, 55)
+        ));
+        assert!(!line_is_clear(
+            map.for_player(ME),
+            point(30, 5),
+            point(30, 55)
+        ));
     }
 
     #[test]
     fn does_not_squeeze_between_diagonal_obstacles() {
         let map = Map::from_drawing(&[".#", "#."]);
-        let field = FlowField::new(&map, Cell::new(0, 1));
-        assert_eq!(field.waypoint(&map, Cell::new(1, 0).center()), None);
+        let field = FlowField::new(map.for_player(ME), Cell::new(0, 1));
+        assert_eq!(
+            field.waypoint(map.for_player(ME), Cell::new(1, 0).center()),
+            None
+        );
     }
 
     #[test]
     fn the_same_map_gives_the_same_field() {
         let map = Map::river_valley(5);
         let goal = Cell::new(10, 10);
-        assert_eq!(FlowField::new(&map, goal), FlowField::new(&map, goal));
+        assert_eq!(
+            FlowField::new(map.for_player(ME), goal),
+            FlowField::new(map.for_player(ME), goal)
+        );
     }
 }

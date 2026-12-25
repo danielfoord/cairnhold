@@ -132,8 +132,9 @@ impl Sim {
                 to.x.clamp(edge, size.x - edge),
                 to.y.clamp(edge, size.y - edge),
             );
-            let to = self.map.nearest_open_point(to, at);
-            battalion.route = Some(Arc::new(FlowField::new(&self.map, Cell::containing(to))));
+            let map = self.map.for_player(battalion.owner);
+            let to = map.nearest_open_point(to, at);
+            battalion.route = Some(Arc::new(FlowField::new(map, Cell::containing(to))));
             battalion.destination = Some(Destination {
                 at: to,
                 facing: None,

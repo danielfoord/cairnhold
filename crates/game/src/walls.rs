@@ -32,13 +32,16 @@ pub struct DrawnWall {
     links: Links,
 }
 
-/// The cells of a player's walls, to look up neighbours in.
+/// The cells of walls and gates, to look up neighbours in.
 pub fn wall_cells<'a>(
     buildings: impl Iterator<Item = &'a Building>,
 ) -> BTreeMap<(i32, i32), PlayerId> {
     buildings
-        .filter(|building| building.stats().wall)
-        .map(|b| ((b.site().corner.x, b.site().corner.y), b.owner()))
+        .filter(|building| building.stats().is_barrier())
+        .flat_map(|b| {
+            let cells = b.site().cells(b.stats().size);
+            cells.map(|cell| ((cell.x, cell.y), b.owner()))
+        })
         .collect()
 }
 
@@ -221,7 +224,7 @@ pub fn draw_walls(
         .filter(|building| building.stats().wall)
         .map(|building| (building.id(), building))
         .collect();
-    let cells = wall_cells(walls.values().copied());
+    let cells = wall_cells(view.buildings());
     let links_of = |building: &Building| {
         let is_own = |cell| cells.get(&cell) == Some(&building.owner());
         links(building.site().corner, is_own)

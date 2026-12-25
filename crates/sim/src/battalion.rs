@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
-use crate::{BattalionStats, BuildingId, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, BuildingId, Fx, Passage, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -302,7 +302,7 @@ impl Battalion {
     }
 
     /// Moves the formation. The soldiers follow it separately.
-    pub(crate) fn step(&mut self, map: &Map) {
+    pub(crate) fn step(&mut self, map: Passage) {
         self.turn();
         let Some(destination) = self.destination else {
             return;
@@ -373,11 +373,11 @@ fn direction_or_north(direction: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Armour, Attack, Cell, DamageType, Faction, steering};
+    use crate::{Armour, Attack, Cell, DamageType, Faction, Map, steering};
 
     fn play(map: &Map, battalion: &mut Battalion, ticks: u32) {
         for _ in 0..ticks {
-            battalion.step(map);
+            battalion.step(map.for_player(battalion.owner));
             let foes = vec![None; battalion.soldiers.len()];
             steering::step(
                 map,
@@ -502,7 +502,10 @@ mod tests {
             facing: Some(west),
         };
         let goal = Cell::containing(destination.at);
-        battalion.order(destination, Arc::new(FlowField::new(&map, goal)));
+        battalion.order(
+            destination,
+            Arc::new(FlowField::new(map.for_player(PlayerId(0)), goal)),
+        );
         play(&map, &mut battalion, 400);
         assert_eq!(battalion.destination, None);
         assert_eq!(battalion.position, Vec2::from_ints(70, 60));

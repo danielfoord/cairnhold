@@ -18,6 +18,10 @@ serde = { version = "1.0.230", features = ["derive"] }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+[workspace.lints.clippy]
+# The arguments of a Bevy system are its inputs, so there are often many.
+too_many_arguments = "allow"
+
 # Line numbers in backtraces for our code, nothing for dependencies. Full
 # debug info for Bevy takes several gigabytes.
 [profile.dev]

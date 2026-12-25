@@ -33,10 +33,17 @@ disk. Later builds take seconds.
 
 - `task run`: start the game. `task run -- --screenshot shot.png` saves a
   picture of the window and quits.
+  `--view 96,96,30,45` starts the camera at a place, in metres and degrees.
 - `task headless`: run a match in the terminal.
   `task headless -- --seed 3 --ticks 100` sets the seed and length.
 - `task fmt`: format the code.
 - `task ci`: run every check that GitHub Actions runs.
+
+## Controls
+
+- Pan: WASD, arrow keys, or the pointer at the window's edge
+- Zoom: scroll
+- Rotate: Q and E, or drag with the middle mouse button
 
 ## Layout
 

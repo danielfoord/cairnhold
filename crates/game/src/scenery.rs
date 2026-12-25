@@ -322,7 +322,7 @@ fn spawn_grass(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     const PATCH: i32 = 24;
-    const TUFTS: i32 = 1500;
+    const TUFTS: i32 = 4200;
     let map = current.0.map();
     let material = materials.add(StandardMaterial {
         cull_mode: None,
@@ -348,7 +348,7 @@ fn spawn_grass(
             let ground = drawn_height(map, at.x, at.y);
             let lush = noise::fractal(at / 9.0, 3, 52);
             let grows = matches!(map.ground(cell), Ground::Grass | Ground::Forest);
-            if !grows || ground < 1.1 || lush < dice.between(0.28, 0.62) {
+            if !grows || ground < 1.1 || lush < dice.between(0.22, 0.58) {
                 continue;
             }
             let dry = noise::fractal(at / 21.0, 3, 71);

@@ -1,21 +1,23 @@
 //! The Cairnhold window: rendering, input and interface.
 
+mod camera;
 mod noise;
+mod options;
 mod scenery;
 mod screenshot;
 mod terrain;
 
 use bevy::{
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
-    pbr::{DistanceFog, FogFalloff},
-    post_process::bloom::Bloom,
     prelude::*,
 };
-use cairnhold_sim::{Fx, Sim, TICKS_PER_SECOND};
+use cairnhold_sim::{Sim, TICKS_PER_SECOND};
 
+use camera::CameraPlugin;
+use options::Options;
 use scenery::SceneryPlugin;
 use screenshot::ScreenshotPlugin;
-use terrain::{TerrainPlugin, to_world};
+use terrain::TerrainPlugin;
 
 /// Colour of the far distance.
 const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
@@ -25,16 +27,16 @@ const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
 struct Match(Sim);
 
 fn main() -> AppExit {
-    let screenshot = match screenshot::path_from_args(std::env::args().skip(1)) {
-        Ok(path) => path,
+    let options = match Options::parse(std::env::args().skip(1)) {
+        Ok(options) => options,
         Err(error) => {
-            eprintln!("{error}\nusage: cairnhold-game [--screenshot FILE.png]");
+            eprintln!("{error}\n\n{}", options::USAGE);
             return AppExit::error();
         }
     };
 
     let mut app = App::new();
-    if let Some(path) = screenshot {
+    if let Some(path) = options.screenshot {
         app.add_plugins((screenshot::windowless_plugins(), ScreenshotPlugin { path }));
     } else {
         app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -55,8 +57,14 @@ fn main() -> AppExit {
             brightness: 620.0,
             ..default()
         })
-        .add_plugins((TerrainPlugin, SceneryPlugin))
-        .add_systems(Startup, spawn_light_and_camera)
+        .add_plugins((
+            TerrainPlugin,
+            SceneryPlugin,
+            CameraPlugin {
+                start: options.view,
+            },
+        ))
+        .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match);
     app.run()
 }
@@ -65,7 +73,7 @@ fn step_match(mut current: ResMut<Match>) {
     current.0.step();
 }
 
-fn spawn_light_and_camera(mut commands: Commands, current: Res<Match>) {
+fn spawn_light(mut commands: Commands) {
     // Low in the west, for long shadows and warm light.
     commands.spawn((
         DirectionalLight {
@@ -82,19 +90,5 @@ fn spawn_light_and_camera(mut commands: Commands, current: Res<Match>) {
         }
         .build(),
         Transform::from_xyz(-8.0, 6.5, -3.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-    let map = current.0.map();
-    let center = to_world(map, map.size() * Fx::HALF);
-    commands.spawn((
-        Camera3d::default(),
-        Bloom::NATURAL,
-        DistanceFog {
-            color: HAZE,
-            directional_light_color: Color::srgba(1.0, 0.85, 0.6, 0.35),
-            directional_light_exponent: 12.0,
-            falloff: FogFalloff::from_visibility_squared(900.0),
-        },
-        Transform::from_translation(center + Vec3::new(8.0, 38.0, 52.0))
-            .looking_at(center, Vec3::Y),
     ));
 }

@@ -1,0 +1,85 @@
+//! Command-line options.
+
+use std::path::PathBuf;
+
+pub const USAGE: &str = "\
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN]
+
+  --screenshot  save one picture without opening a window, then quit
+  --view        start the camera at a place, in metres, turned by degrees";
+
+/// Where the camera starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub east: f32,
+    pub north: f32,
+    pub distance: f32,
+    pub turn: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Options {
+    pub screenshot: Option<PathBuf>,
+    pub view: Option<View>,
+}
+
+impl Options {
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut options = Self::default();
+        let mut args = args.into_iter();
+        while let Some(flag) = args.next() {
+            let mut value = || args.next().ok_or(format!("{flag} needs a value"));
+            match flag.as_str() {
+                "--screenshot" => options.screenshot = Some(value()?.into()),
+                "--view" => options.view = Some(parse_view(&value()?)?),
+                _ => return Err(format!("unknown argument: {flag}")),
+            }
+        }
+        Ok(options)
+    }
+}
+
+fn parse_view(text: &str) -> Result<View, String> {
+    let numbers: Result<Vec<f32>, _> = text.split(',').map(str::parse).collect();
+    match numbers.as_deref() {
+        Ok(&[east, north, distance, turn]) if numbers.iter().flatten().all(|n| n.is_finite()) => {
+            Ok(View {
+                east,
+                north,
+                distance,
+                turn,
+            })
+        }
+        _ => Err(format!("--view needs four numbers, got {text}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Options, String> {
+        Options::parse(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn reads_options() {
+        assert_eq!(parse(&[]), Ok(Options::default()));
+        let options = parse(&["--screenshot", "a.png", "--view", "1,2,3.5,-4"]).unwrap();
+        assert_eq!(options.screenshot, Some("a.png".into()));
+        let view = options.view.unwrap();
+        assert_eq!((view.east, view.turn), (1.0, -4.0));
+    }
+
+    #[test]
+    fn rejects_bad_options() {
+        for args in [
+            &["--screenshot"][..],
+            &["--picture", "a.png"],
+            &["--view", "1,2,3"],
+            &["--view", "1,2,3,NaN"],
+        ] {
+            assert!(parse(args).is_err(), "accepted {args:?}");
+        }
+    }
+}

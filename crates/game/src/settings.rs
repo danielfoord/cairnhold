@@ -8,7 +8,10 @@ use std::{
 use bevy::{
     camera::{CameraOutputMode, ImageRenderTarget, RenderTarget},
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
-    light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap},
+    light::{
+        CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap,
+        SimulationLightSystems,
+    },
     prelude::*,
     render::render_resource::{
         BlendComponent, BlendFactor, BlendOperation, BlendState, TextureFormat,
@@ -217,6 +220,11 @@ impl Plugin for SettingsPlugin {
                     show_frame_rate,
                 ),
             )
+            // After the camera has moved.
+            .add_systems(
+                PostUpdate,
+                fit_shadows.before(SimulationLightSystems::UpdateDirectionalLightCascades),
+            )
             .add_systems(Last, limit_frames);
     }
 }
@@ -263,23 +271,85 @@ fn setup(mut commands: Commands, window: Query<(), With<PrimaryWindow>>) {
 fn set_shadows(
     settings: Res<Settings>,
     mut size: ResMut<DirectionalLightShadowMap>,
-    mut lights: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
+    mut lights: Query<&mut DirectionalLight>,
 ) {
     let level = settings.quality.shadows;
-    let (pixels, num_cascades, maximum_distance) = match level {
-        Level::High => (4096, 3, 200.0),
-        _ => (2048, 2, 130.0),
-    };
-    size.size = pixels;
-    for (mut light, mut cascades) in &mut lights {
+    size.size = if level == Level::High { 4096 } else { 2048 };
+    for mut light in &mut lights {
         light.shadow_maps_enabled = level != Level::Off;
-        *cascades = CascadeShadowConfigBuilder {
-            num_cascades,
-            first_cascade_far_bound: 45.0,
-            maximum_distance,
+    }
+}
+
+/// How far in front of the camera shadows start and end, in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShadowRange {
+    near: f32,
+    far: f32,
+}
+
+impl ShadowRange {
+    /// Shadows end here at most, for when the horizon is in view.
+    const FARTHEST: f32 = 260.0;
+
+    /// All the ground that a camera sees. The range changes in steps, as shadows
+    /// flicker a little when it does.
+    fn seen_from(camera: &Transform, lens: &PerspectiveProjection) -> Self {
+        let up = (lens.fov / 2.0).tan();
+        let across = up * lens.aspect_ratio;
+        let depth = |x: f32, y: f32| {
+            // One metre forward, so that its length is in metres of depth.
+            let ray = camera.rotation * Vec3::new(x * across, y * up, -1.0);
+            let down = -ray.y * Self::FARTHEST;
+            if down > camera.translation.y {
+                camera.translation.y / -ray.y
+            } else {
+                Self::FARTHEST
+            }
+        };
+        let far = depth(-1.0, 1.0).max(depth(1.0, 1.0));
+        // Hills, trees and roofs are nearer than the ground behind them.
+        let near = depth(0.0, -1.0) * 0.6;
+        let step = |depth: f32| depth.log(1.15);
+        Self {
+            near: 1.15_f32.powf(step(near.max(3.0)).floor()),
+            far: 1.15_f32.powf(step(far).ceil()).min(Self::FARTHEST),
+        }
+    }
+
+    fn cascades(self, count: usize) -> CascadeShadowConfig {
+        CascadeShadowConfigBuilder {
+            num_cascades: count,
+            minimum_distance: self.near,
+            // Each is as many times as deep as the one before.
+            first_cascade_far_bound: self.near * (self.far / self.near).powf(1.0 / count as f32),
+            maximum_distance: self.far,
             ..default()
         }
-        .build();
+        .build()
+    }
+}
+
+/// Fits the shadows to the view, so that none are missing and none are wasted.
+fn fit_shadows(
+    settings: Res<Settings>,
+    camera: Single<(&Transform, &Projection), With<Camera3d>>,
+    mut lights: Query<&mut CascadeShadowConfig>,
+    mut last: Local<Option<(ShadowRange, usize)>>,
+) {
+    let (camera, Projection::Perspective(lens)) = *camera else {
+        return;
+    };
+    let count = if settings.quality.shadows == Level::High {
+        3
+    } else {
+        2
+    };
+    let next = (ShadowRange::seen_from(camera, lens), count);
+    if *last != Some(next) && !lights.is_empty() {
+        *last = Some(next);
+        for mut cascades in &mut lights {
+            *cascades = next.0.cascades(count);
+        }
     }
 }
 
@@ -438,6 +508,38 @@ fn limit_frames(settings: Res<Settings>, mut next: Local<Option<Instant>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shadows_reach_all_the_ground_in_view() {
+        for aspect_ratio in [16.0 / 9.0, 21.0 / 9.0] {
+            let lens = PerspectiveProjection {
+                aspect_ratio,
+                ..default()
+            };
+            // From close by to all the way out, as the camera moves.
+            for (height, back) in [(7.0, 13.0), (33.0, 37.0), (89.0, 65.0)] {
+                let camera = Transform::from_xyz(0.0, height, back).looking_at(Vec3::ZERO, Vec3::Y);
+                let range = ShadowRange::seen_from(&camera, &lens);
+                let up = (lens.fov / 2.0).tan();
+                for (x, y) in [(-1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (0.0, 0.0), (0.0, -1.0)] {
+                    let ray = Vec3::new(x * up * aspect_ratio, y * up, -1.0);
+                    let ray = camera.rotation * ray;
+                    let depth = if ray.y < 0.0 {
+                        height / -ray.y
+                    } else {
+                        f32::MAX
+                    };
+                    let shadowed = depth.min(ShadowRange::FARTHEST);
+                    assert!(
+                        range.near < shadowed && shadowed <= range.far + 0.01,
+                        "{range:?} from {height} m, not {depth}"
+                    );
+                }
+                let ends = range.cascades(2).bounds;
+                assert!((ends[1] - range.far).abs() < 0.01, "{ends:?}");
+            }
+        }
+    }
 
     #[test]
     fn presets_are_found_by_name() {

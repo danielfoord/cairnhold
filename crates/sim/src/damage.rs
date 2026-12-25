@@ -16,6 +16,8 @@ pub enum DamageType {
     Flame,
     /// A rider's weapon.
     Rider,
+    /// A hero's weapon.
+    Hero,
 }
 
 /// Each kind of soldier has their own, which is what makes one beat another.
@@ -49,6 +51,9 @@ pub enum Armour {
     Shelter,
     Fortress,
     Wall,
+    /// Heroes. The first is the tougher.
+    Champion,
+    Sovereign,
 }
 
 /// One blow or shot.
@@ -65,7 +70,8 @@ pub struct Attack {
 pub struct DamageTable(BTreeMap<DamageType, BTreeMap<Armour, u32>>);
 
 impl DamageType {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
+        Self::Hero,
         Self::Rider,
         Self::Blade,
         Self::Pike,
@@ -77,7 +83,7 @@ impl DamageType {
 }
 
 impl Armour {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 26] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -102,6 +108,8 @@ impl Armour {
         Self::Shelter,
         Self::Fortress,
         Self::Wall,
+        Self::Champion,
+        Self::Sovereign,
     ];
 }
 

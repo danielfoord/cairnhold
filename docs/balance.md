@@ -16,6 +16,8 @@ The numbers in `data/battalions.ron` and `data/damage.ron` are those of units in
 | Oak Ram | Isengard Battering Ram |
 | Spanbreaker | Gondor Trebuchet |
 | Stonebough | Mountain Giant |
+| Marshal Ysolde Fenn | Boromir |
+| The Antler Regent | Goblin King |
 
 ## Source
 
@@ -131,6 +133,27 @@ the numbers here are the ones it calls original.
 
 Up to nine can wait in a building, and cancelling gives the whole price back. Both
 of those are ours: the files don't say what theirs are.
+
+## Heroes
+
+| | Cost | Seconds | Health | Damage | Every | Command points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Marshal Ysolde Fenn | 1250 | 30 | 2800 | 300 | 1.5 s | 50 |
+| The Antler Regent | 1800 | 30 | 3000 | 300 | 1.2 s | 25 |
+
+- Hero weapons do 200% to most units, 100% to those with better armour, 50% to buildings
+  and 10% to walls. The heroes' own armour is `Champion` and `Sovereign`.
+- There are ten levels. Each adds 5% health, and 3 to 5% damage on top of the last. The
+  experience they take is doubled, because a battalion of soldiers is worth 49 there and
+  100 here.
+- After 15 seconds without harm, 30 health heals each second.
+- A leader's help reaches 20 m: 50% more damage, half the damage taken, and twice the
+  experience. Theirs takes 50 points off the armour's percentages instead, which would
+  make upgraded soldiers immune to arrows here.
+- A fallen hero comes back at a fortress in 60 seconds with all levels.
+
+Ours alone: coming back costs 50% of the price at level 1 and rises evenly to 125% at
+level 10. Boromir costs 50% there and the Goblin King 125%, whatever their level.
 
 ## Walls
 

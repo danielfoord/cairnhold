@@ -32,6 +32,7 @@ pub const FLINT: Vec3 = Vec3::new(0.72, 1.00, 0.88);
 
 /// How much larger a giant is than a soldier.
 const GIANT: f32 = 3.4;
+const HERO: f32 = 1.3;
 
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
@@ -288,6 +289,7 @@ fn follow_match(
         }
     }
     for (id, (at, rest, battalion, (look, gear), _)) in soldiers {
+        let is_hero = current.0.battalion(battalion).is_some_and(|b| b.is_hero());
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         let mut soldier = commands.spawn((
@@ -308,6 +310,8 @@ fn follow_match(
                 speed: 0.0,
                 size: if look.1 == Role::Giant {
                     GIANT
+                } else if is_hero {
+                    HERO
                 } else {
                     0.95 + 0.1 * vary
                 },

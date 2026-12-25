@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
-use crate::{BattalionStats, BuildingId, Fx, Passage, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, BuildingId, Fx, Led, Passage, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -92,6 +92,9 @@ pub struct Battalion {
     pub(crate) rank: usize,
     /// What its rank gives, once it has one.
     pub(crate) gives: Option<Rank>,
+    pub(crate) led: Option<Led>,
+    /// Full health before any level added to it.
+    pub(crate) own_health: Fx,
     /// Ticks until the next replacement.
     pub(crate) replace_in: u32,
     /// How many of its soldiers had an enemy near them in the last tick.
@@ -161,6 +164,8 @@ impl Battalion {
             experience: Fx::ZERO,
             rank: 0,
             gives: None,
+            led: None,
+            own_health: stats.health,
             replace_in: 0,
             fighting: 0,
             route: None,
@@ -434,6 +439,7 @@ mod tests {
             revenge: Fx::ZERO,
             crewed: false,
             grounded: false,
+            hero: None,
             upgrades: Default::default(),
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));

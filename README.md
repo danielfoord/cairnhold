@@ -80,5 +80,22 @@ disk. Later builds take seconds.
 - `crates/sim`: the rules of the game. Deterministic, and doesn't use Bevy.
 - `crates/game`: the window: rendering, input and interface.
 - `crates/headless`: plays battles from `data/scenarios` without a window.
+- `crates/game/assets`: model files that the game loads.
+- `art`: Blender scripts that make them.
+
+## Models
+
+The Rootstag comes from a high-detail Blender model of two million triangles, also
+used for promotional pictures. That file is the source of truth. It isn't here,
+because it is over GitHub's size limit: ask the repository owner for it. `build.py`
+in `art/rootstag` made its first version, with no outside assets, and `render.py`
+takes its pictures.
+
+After changing it, make the game's version again with Blender 5.3 on a Mac:
+
+```sh
+blender -b rootstag.blend -P art/rootstag/derive.py -- \
+  "$PWD/crates/game/assets/models/rootstag.glb"
+```
 
 Working rules are in [AGENTS.md](AGENTS.md).

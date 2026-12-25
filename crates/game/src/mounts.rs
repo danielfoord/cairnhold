@@ -1,10 +1,10 @@
-//! The figures of those who charge: Fordlance riders and Rootstags.
+//! The figures of those who charge. Rootstags are a model file, in `stag`.
 
 use bevy::prelude::*;
 
 use crate::{
     builder::Builder,
-    soldiers::{FLINT, Gear, RIVER_STEEL},
+    soldiers::{Gear, RIVER_STEEL},
 };
 
 /// Metres covered in one cycle of a gallop.
@@ -286,144 +286,5 @@ pub fn fordlance(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
         teal * 1.3,
     );
     f.blob(front(0.030), Vec3::new(0.026, 0.330, 0.028), turn, brass);
-    f.build()
-}
-
-/// A Hollow Court beast: a stag-shaped tangle of roots around old bones.
-pub fn rootstag(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
-    let bone = Vec3::new(0.520, 0.460, 0.330);
-    let root = Vec3::new(0.105, 0.066, 0.040);
-    let moss = Vec3::new(0.075, 0.115, 0.022);
-    let bright_moss = Vec3::new(0.150, 0.190, 0.035);
-    let amber = Vec3::new(1.000, 0.420, 0.040);
-
-    let mut f = Builder {
-        coarse,
-        ..default()
-    };
-    let (rise, rock) = gait(phase);
-    let pivot = Vec3::Y * 1.3;
-    let at = |x: f32, y: f32, z: f32| pivot + rock * (Vec3::new(x, y, z) - pivot) + rise;
-    legs(
-        &mut f,
-        phase,
-        Vec3::new(0.20, 1.16, -0.48),
-        0.66,
-        0.050,
-        [bone, root],
-    );
-
-    // Heavy shoulders and a hollow belly with the ribs showing.
-    f.blob(
-        at(0.0, 1.42, -0.42),
-        Vec3::new(0.330, 0.400, 0.400),
-        rock,
-        root,
-    );
-    f.blob(
-        at(0.0, 1.32, 0.62),
-        Vec3::new(0.265, 0.300, 0.340),
-        rock,
-        root * 1.2,
-    );
-    f.limb(
-        at(0.0, 1.62, -0.40),
-        at(0.0, 1.50, 0.75),
-        [0.120, 0.085],
-        root,
-    );
-    for i in 0..5 {
-        let z = -0.16 + i as f32 * 0.16;
-        for side in [-1.0, 1.0] {
-            let bulge = at(0.27 * side, 1.28, z + 0.03);
-            f.limb(at(0.05 * side, 1.56, z), bulge, [0.032, 0.030], bone);
-            f.limb(bulge, at(0.07 * side, 1.02, z + 0.05), [0.030, 0.014], bone);
-        }
-    }
-    // Moss along the back, trailing at the sides.
-    for (i, (x, y, z, size)) in [
-        (0.0, 1.80, -0.50, 0.300),
-        (-0.20, 1.68, -0.25, 0.200),
-        (0.21, 1.66, -0.30, 0.210),
-        (0.0, 1.66, 0.05, 0.215),
-        (0.04, 1.58, 0.42, 0.205),
-        (-0.05, 1.56, 0.74, 0.215),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let color = [moss, bright_moss * 0.8, moss * 0.8][i % 3];
-        f.blob(at(x, y, z), Vec3::new(size, size * 0.55, size), rock, color);
-    }
-    for i in 0..10 {
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-        let z = -0.68 + (i / 2) as f32 * 0.30;
-        let length = 0.38 + 0.16 * (i * 3 % 4) as f32 / 3.0;
-        f.limb(
-            at(0.25 * side, 1.58, z),
-            at(0.35 * side, 1.58 - length, z + 0.10),
-            [0.060, 0.008],
-            if i % 3 == 0 { bright_moss * 0.8 } else { moss },
-        );
-    }
-    // A thick neck, head low when it runs.
-    let low = if phase.is_some() { -0.30 } else { 0.0 };
-    let (nape, head) = (at(0.0, 1.58, -0.70), at(0.0, 1.98 + low, -1.16));
-    f.limb(nape, head, [0.225, 0.110], root);
-    f.blob(
-        nape.lerp(head, 0.4) - Vec3::Y * 0.12,
-        Vec3::new(0.150, 0.240, 0.170),
-        rock,
-        moss,
-    );
-    let muzzle = head + Vec3::new(0.0, -0.24, -0.38);
-    f.blob(head, Vec3::new(0.110, 0.120, 0.150), rock, bone);
-    f.limb(head, muzzle, [0.105, 0.052], bone);
-    for side in [-1.0, 1.0] {
-        f.blob(
-            head + Vec3::new(0.092 * side, -0.02, -0.09),
-            Vec3::splat(0.026),
-            rock,
-            amber,
-        );
-        // Wide antlers like bare branches.
-        let points = [
-            (0.06, 0.08, 0.02),
-            (0.34, 0.30, 0.16),
-            (0.62, 0.56, 0.10),
-            (0.74, 0.92, -0.10),
-        ]
-        .map(|(x, y, z)| head + Vec3::new(x * side, y, z));
-        for (i, pair) in points.windows(2).enumerate() {
-            let thick = 0.050 - 0.012 * i as f32;
-            f.limb(pair[0], pair[1], [thick, thick - 0.012], bone);
-        }
-        for (from, x, y, z) in [
-            (1, 0.02, 0.26, -0.26),
-            (1, 0.16, 0.02, -0.24),
-            (2, -0.12, 0.34, -0.06),
-            (2, 0.24, 0.12, -0.16),
-        ] {
-            let tine = points[from] + Vec3::new(x * side, y, z);
-            if gear.weapon {
-                let tip = points[from].lerp(tine, 1.25);
-                f.limb(points[from], tip, [0.052, 0.004], FLINT);
-            } else {
-                f.limb(points[from], tine, [0.032, 0.005], bone * 1.1);
-            }
-        }
-        f.limb(
-            points[2],
-            points[2] - Vec3::Y * 0.30,
-            [0.030, 0.004],
-            bright_moss,
-        );
-    }
-    f.limb(
-        at(0.0, 1.46, 0.92),
-        at(0.0, 1.18, 1.10),
-        [0.070, 0.010],
-        moss,
-    );
     f.build()
 }

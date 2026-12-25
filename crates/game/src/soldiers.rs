@@ -9,15 +9,15 @@ use cairnhold_sim::{BattalionId, BattalionStats, Cell, Faction, Visibility};
 use crate::{
     Match,
     builder::Builder,
-    loading::{MakeWorld, world_made},
-    mounts::{self, fordlance, rootstag},
+    loading::{Awaited, MakeWorld, world_made},
+    mounts::{self, fordlance},
     settings::Settings,
-    step_match,
+    stag, step_match,
     terrain::{drawn_height, point},
 };
 
 /// Pictures in one walking cycle of two steps.
-const FRAMES: usize = 10;
+pub const FRAMES: usize = 10;
 /// Seconds that a blow takes to show.
 const LUNGE: f32 = 0.45;
 /// Seconds that the fallen take to fall, and then to go.
@@ -46,9 +46,10 @@ impl Plugin for SoldiersPlugin {
 }
 
 /// The meshes for one kind of soldier.
-struct Figure {
-    standing: Handle<Mesh>,
-    walking: Vec<Handle<Mesh>>,
+pub struct Figure {
+    pub standing: Handle<Mesh>,
+    pub walking: Vec<Handle<Mesh>>,
+    pub material: Handle<StandardMaterial>,
 }
 
 /// What a battalion has bought, as far as it shows.
@@ -100,20 +101,35 @@ const LOOKS: [Look; 8] = [
     (Faction::HollowCourt, Role::Rider),
 ];
 
+/// These come from a model file. The others are made here.
+const ROOTSTAG: Look = (Faction::HollowCourt, Role::Rider);
+
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (Faction::Valemark, Role::Rider) => fordlance(phase, coarse, gear),
-        (Faction::HollowCourt, Role::Rider) => rootstag(phase, coarse, gear),
+        ROOTSTAG => unreachable!("Rootstags are a model file"),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
     }
 }
 
 impl Figures {
-    fn make(&mut self, meshes: &mut Assets<Mesh>, look: Look, gear: Gear) {
+    fn make(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+        assets: &AssetServer,
+        look: Look,
+        gear: Gear,
+    ) {
+        let material = &self.material;
         self.made.entry((look, gear)).or_insert_with(|| {
+            if look == ROOTSTAG {
+                return stag::figures(assets, materials, gear);
+            }
             [false, true].map(|far| Figure {
+                material: material.clone(),
                 standing: meshes.add(shape(look, None, far, gear)),
                 walking: (0..FRAMES)
                     .map(|frame| frame as f32 / FRAMES as f32 * TAU)
@@ -154,7 +170,10 @@ fn make_figures(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut awaited: ResMut<Awaited>,
+    assets: Res<AssetServer>,
 ) {
+    awaited.0.push(stag::file(&assets).untyped());
     let mut figures = Figures {
         made: HashMap::new(),
         material: materials.add(StandardMaterial {
@@ -164,7 +183,7 @@ fn make_figures(
         }),
     };
     for look in LOOKS {
-        figures.make(&mut meshes, look, Gear::default());
+        figures.make(&mut meshes, &mut materials, &assets, look, Gear::default());
     }
     commands.insert_resource(figures);
 }
@@ -175,6 +194,8 @@ fn follow_match(
     current: Res<Match>,
     mut figures: ResMut<Figures>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    assets: Res<AssetServer>,
     mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
     let mut soldiers = HashMap::new();
@@ -187,7 +208,7 @@ fn follow_match(
             armour: battalion.has_better_armour(),
         };
         if figures.of(look, gear, false).is_none() {
-            figures.make(&mut meshes, look, gear);
+            figures.make(&mut meshes, &mut materials, &assets, look, gear);
         }
         for soldier in battalion.soldiers() {
             // Someone who is fighting faces their enemy.
@@ -237,7 +258,7 @@ fn follow_match(
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         commands.spawn((
             Mesh3d(figure.standing.clone()),
-            MeshMaterial3d(figures.material.clone()),
+            MeshMaterial3d(figure.material.clone()),
             Transform::from_xyz(at.x, 0.0, -at.y),
             Drawn {
                 id,
@@ -263,13 +284,18 @@ fn animate(
     time: Res<Time>,
     settings: Res<Settings>,
     camera: Single<&Transform, (With<Camera3d>, Without<Drawn>)>,
-    mut drawn: Query<(&mut Drawn, &mut Transform, &mut Mesh3d)>,
+    mut drawn: Query<(
+        &mut Drawn,
+        &mut Transform,
+        &mut Mesh3d,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
 ) {
     let (map, share) = (current.0.map(), fixed.overstep_fraction());
     let detailed = settings.quality.soldier_detail as f32;
     let seconds = time.delta_secs();
     let ticks = seconds / fixed.timestep().as_secs_f32();
-    for (mut drawn, mut transform, mut mesh) in &mut drawn {
+    for (mut drawn, mut transform, mut mesh, mut material) in &mut drawn {
         let at = drawn.from.lerp(drawn.to, share);
         let step = drawn.to - drawn.from;
         // Under a third of a metre per second is shuffling, not walking.
@@ -305,6 +331,9 @@ fn animate(
         };
         if mesh.0 != *picture {
             mesh.0 = picture.clone();
+        }
+        if material.0 != figure.material {
+            material.0 = figure.material.clone();
         }
     }
 }
@@ -943,7 +972,8 @@ mod tests {
 
     fn every_figure() -> impl Iterator<Item = (Look, Gear)> {
         let both = [false, true];
-        LOOKS.into_iter().flat_map(move |look| {
+        let made = LOOKS.into_iter().filter(|look| *look != ROOTSTAG);
+        made.flat_map(move |look| {
             both.into_iter().flat_map(move |weapon| {
                 both.map(|armour| (look, Gear { weapon, armour }))
                     .into_iter()
@@ -958,10 +988,6 @@ mod tests {
             format!("{:?}", mesh.attribute(Mesh::ATTRIBUTE_COLOR))
         };
         for (look, gear) in every_figure().filter(|&(_, gear)| gear != Gear::default()) {
-            // There is no better armour for Rootstags.
-            if look == (Faction::HollowCourt, Role::Rider) && !gear.weapon {
-                continue;
-            }
             assert_ne!(
                 colors(look, gear),
                 colors(look, Gear::default()),

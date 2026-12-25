@@ -1,6 +1,10 @@
 """Derives the game's Rootstag from the high-detail one, which stays as it is.
 
-Run: blender -b HIGH.blend -P derive.py -- OUT.glb [PREVIEW_FOLDER]
+Run: blender -b HIGH.blend -P derive.py -- OUT.glb [WORK_FOLDER]
+
+A work folder gets a .blend of the result and the raw bakes. Baking takes minutes,
+so while the bakes are there they are used again: delete bakes*.npz after changing
+the high-detail model or the shapes.
 
 The shapes are the high-detail meshes with fewer triangles, and the textures are
 baked from its materials. The file holds a standing mesh and ten of a gallop, each
@@ -17,7 +21,7 @@ import numpy as np
 
 args = sys.argv[sys.argv.index("--") + 1 :]
 OUT = args[0]
-PREVIEW = args[1] if len(args) > 1 else None
+WORK = args[1] if len(args) > 1 else None
 FRAMES = 10
 SIZE = 2048
 scene = bpy.context.scene
@@ -42,6 +46,8 @@ def say(*words):
     print(f"[{time.time() - begun:5.1f}s]", *words, flush=True)
 
 
+# Triangles kept for the lower legs far away, which would vanish otherwise.
+SHINS = {"Roots": 300, "Bones": 200}
 high = {ob.name: ob for ob in scene.objects if ob.type == "MESH"}
 
 
@@ -106,17 +112,38 @@ def keep_pieces(v, t, good):
     return v[used], t.reshape(-1, 3)
 
 
+near_parts = {}
+
+
 def shrink(name, far):
     voxel, thinnest, *budgets = PARTS[name]
     budget = budgets[far]
     if not budget:
         return None
+    if far:  # From the near one, whose thin legs are already whole.
+        v, t = near_parts[name]
+        shins = v[t].mean(1)[:, 2] < 0.85
+        shin_budget = SHINS.get(name, 0)
+        pieces_made = []
+        for chosen, triangles in ([(shins, shin_budget), (~shins, budget)] if shin_budget
+                                  else [(shins | True, budget)]):
+            used, some = np.unique(t[chosen], return_inverse=True)
+            ob = object_of(name + "Far", v[used], some.reshape(-1, 3))
+            apply(ob, "DECIMATE", ratio=min(1, triangles / chosen.sum()),
+                  use_collapse_triangulate=True)
+            pieces_made.append(arrays(ob.data))
+            bpy.data.objects.remove(ob)
+        starts = np.cumsum([0] + [len(p[0]) for p in pieces_made])
+        made = (np.vstack([p[0] for p in pieces_made]),
+                np.vstack([p[1] + at for p, at in zip(pieces_made, starts)]))
+        say("  far", name, len(made[1]))
+        return made
     v, t = arrays(high[name].data)
     v, t = keep_pieces(v, t, lambda thick, area: thick >= thinnest)
     ob = object_of(name + "Low", v, t)
     apply(ob, "WELD", merge_threshold=0.0002)
     if voxel:
-        apply(ob, "REMESH", mode="VOXEL", voxel_size=voxel * (1.15 if far else 1))
+        apply(ob, "REMESH", mode="VOXEL", voxel_size=voxel)
         v, t = arrays(ob.data)
         v, t = keep_pieces(v, t, lambda thick, area: area > (0.05 if name == "Roots" else 0.10))
         bpy.data.objects.remove(ob)
@@ -124,7 +151,8 @@ def shrink(name, far):
     apply(ob, "DECIMATE", ratio=min(1, budget / len(t)), use_collapse_triangulate=True)
     v, t = arrays(ob.data)
     bpy.data.objects.remove(ob)
-    say(f"  {'far' if far else 'near'} {name}: {len(t)}")
+    say("  near", name, len(t))
+    near_parts[name] = v, t
     return v, t
 
 
@@ -208,9 +236,12 @@ def show(what):
 
 def bake(sources, low, size, reach, looks):
     """Images of the sources on the low mesh. `looks` has what to do before each."""
+    kept = os.path.join(WORK, f"bakes{low.name}.npz") if WORK else None
     m = bpy.data.materials.new("Rootstag" + low.name)
     m.use_nodes = True
     low.data.materials.append(m)
+    if kept and os.path.exists(kept):
+        return m, dict(np.load(kept))
     target = m.node_tree.nodes.new("ShaderNodeTexImage")
     m.node_tree.nodes.active = target
     bpy.ops.object.select_all(action="DESELECT")
@@ -233,6 +264,8 @@ def bake(sources, low, size, reach, looks):
         bpy.data.images.remove(image)
         say("baked", low.name, name)
     m.node_tree.nodes.remove(target)
+    if kept:
+        np.savez_compressed(kept, **images)
     return m, images
 
 
@@ -254,16 +287,21 @@ def finish(m, images, size):
     tree = m.node_tree
     shader = tree.nodes["Principled BSDF"]
     heat = np.clip(images["extra"][:, 1:2], 0, 1) * 14
-    fire = 1 - np.exp(-heat * [1, .20, .025])
+    fire = (1 - np.exp(-heat * .6)) * [1, .115, .002]
     rough = np.zeros_like(images["extra"])
     rough[:, 1] = np.clip(images["extra"][:, 0], .35, 1)  # glTF keeps it in green.
-    # The bake is dark and contrasty for a studio. Outdoors and small, lift it.
-    color = images["color"].copy()
-    color[:, :3] = np.clip(color[:, :3], 0, 1) ** 0.90 * 1.12
+    # In daylight, bark would wash out to grey. Darken it, and leave the bones pale.
+    color = np.clip(images["color"][:, :3], 0, 1)
+    light = color @ [.21, .72, .07]
+    color = light[:, None] + (color - light[:, None]) * 1.35
+    color *= (.50 + .55 * ease((light - .10) / .30))[:, None]
 
-    def texture(name, pixels, srgb):
+    def texture(name, pixels, srgb, half=False):
         n = tree.nodes.new("ShaderNodeTexImage")
-        n.image = saved(f"{m.name}_{name}", pixels, srgb, size)
+        if half:  # Roughness doesn't need the detail.
+            pixels = pixels.reshape(size // 2, 2, size // 2, 2, -1).mean((1, 3))
+            pixels = pixels.reshape(-1, pixels.shape[-1])
+        n.image = saved(f"{m.name}_{name}", pixels, srgb, size // 2 if half else size)
         return n.outputs[0]
 
     tree.links.new(texture("color", color, True), shader.inputs["Base Color"])
@@ -271,7 +309,7 @@ def finish(m, images, size):
     shader.inputs["Emission Strength"].default_value = 3
     tree.nodes.active = next(n for n in tree.nodes if n.type == "TEX_IMAGE")
     split = tree.nodes.new("ShaderNodeSeparateColor")
-    tree.links.new(texture("rough", rough, False), split.inputs[0])
+    tree.links.new(texture("rough", rough, False, True), split.inputs[0])
     tree.links.new(split.outputs["Green"], shader.inputs["Roughness"])
     if "normal" not in images:
         return
@@ -393,5 +431,5 @@ bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True,
                           export_tangents=False, export_image_format="JPEG", export_image_quality=88,
                           export_animations=False)
 say(f"{OUT}: {os.path.getsize(OUT) / 1e6:.1f} MB")
-if PREVIEW:
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(PREVIEW, "derived.blend"), copy=True)
+if WORK:
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, "derived.blend"), copy=True)

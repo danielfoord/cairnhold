@@ -21,6 +21,7 @@ mod screenshot;
 mod selection;
 mod settings;
 mod soldiers;
+mod stag;
 mod terrain;
 mod training;
 

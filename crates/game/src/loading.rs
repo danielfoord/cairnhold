@@ -37,6 +37,20 @@ pub enum Loading {
 #[derive(Resource, Clone, Default)]
 struct ShadersReady(Arc<AtomicBool>);
 
+/// Model files that must be read before the match is shown.
+#[derive(Resource, Default)]
+pub struct Awaited(pub Vec<UntypedHandle>);
+
+impl Awaited {
+    /// Whether each has been read, or can't be. Bevy logs why not.
+    fn settled(&self, assets: &AssetServer) -> bool {
+        self.0.iter().all(|file| {
+            let state = assets.recursive_dependency_load_state(file);
+            state.is_loaded() || state.is_failed()
+        })
+    }
+}
+
 #[derive(Component)]
 struct Message;
 
@@ -55,6 +69,7 @@ impl Plugin for LoadingPlugin {
         let ready = ShadersReady::default();
         app.init_schedule(MakeWorld)
             .init_resource::<Loading>()
+            .init_resource::<Awaited>()
             .insert_resource(ready.clone())
             .add_systems(Startup, show_message)
             .add_systems(First, load);
@@ -93,7 +108,10 @@ fn show_message(mut commands: Commands) {
 
 fn load(world: &mut World, mut frames: Local<u32>) {
     let ready = world.resource::<ShadersReady>().0.load(Ordering::Relaxed);
-    *frames = if ready { *frames + 1 } else { 0 };
+    let read = world
+        .get_resource::<AssetServer>()
+        .is_none_or(|assets| world.resource::<Awaited>().settled(assets));
+    *frames = if ready && read { *frames + 1 } else { 0 };
     if *frames < READY_FRAMES {
         return;
     }

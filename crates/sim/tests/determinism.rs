@@ -1,12 +1,27 @@
 //! The same seed and commands must give the same match.
 
-use cairnhold_sim::{Command, PlayerId, Sim, first_difference};
+use cairnhold_sim::{Command, Destination, GameData, PlayerId, Sim, Vec2, first_difference};
 
 const TICKS: u64 = 2_000;
 
 /// Plays a match and returns the state hash after every tick.
 fn play(seed: u64, surrender_at: u64) -> Vec<u64> {
+    let data = GameData::builtin().unwrap();
     let mut sim = Sim::new(seed);
+    for (i, stats) in (0..).zip(data.battalions.values().cycle().take(6)) {
+        let player = PlayerId(i as u8 % 2);
+        let at = Vec2::from_ints(20 + 25 * i, 40);
+        let id = sim.spawn(player, stats, at, Vec2::from_ints(0, 1));
+        for leg in 0..5 {
+            let to = Destination {
+                at: Vec2::from_ints(150 - 20 * i, 30 + 25 * ((leg + i) % 5)),
+                facing: Some(Vec2::from_ints(leg - 2, 1)),
+            };
+            let battalions = vec![id];
+            let tick = 1 + 350 * leg as u64;
+            sim.schedule(tick, player, Command::Move { battalions, to });
+        }
+    }
     sim.schedule(surrender_at, PlayerId(1), Command::Surrender);
     (0..TICKS)
         .map(|_| {

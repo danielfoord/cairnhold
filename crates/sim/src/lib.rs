@@ -3,6 +3,7 @@
 //! This crate must stay deterministic: the same seed and commands always give
 //! the same state. It therefore doesn't depend on Bevy.
 
+mod battalion;
 mod command;
 mod data;
 mod fixed;
@@ -12,6 +13,7 @@ mod rng;
 
 use std::collections::BTreeSet;
 
+pub use battalion::{Battalion, BattalionId, Destination, Soldier};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use data::{BattalionStats, DataError, Faction, GameData};
 pub use fixed::{Fx, Vec2};
@@ -31,6 +33,9 @@ pub struct Sim {
     map: Map,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
+    /// In order of their IDs.
+    battalions: Vec<Battalion>,
+    next_battalion: u32,
 }
 
 impl Sim {
@@ -42,7 +47,24 @@ impl Sim {
             map: Map::river_valley(seed),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
+            battalions: Vec::new(),
+            next_battalion: 0,
         }
+    }
+
+    /// Adds a battalion in formation. For setting up a match, not for use during one.
+    pub fn spawn(
+        &mut self,
+        owner: PlayerId,
+        stats: &BattalionStats,
+        position: Vec2,
+        facing: Vec2,
+    ) -> BattalionId {
+        let id = BattalionId(self.next_battalion);
+        self.next_battalion += 1;
+        self.battalions
+            .push(Battalion::new(id, owner, stats.clone(), position, facing));
+        id
     }
 
     /// Gives a command for the next tick.
@@ -63,12 +85,22 @@ impl Sim {
                 self.apply(player, command);
             }
         }
+        for battalion in &mut self.battalions {
+            battalion.step();
+        }
     }
 
     fn apply(&mut self, player: PlayerId, command: Command) {
         match command {
             Command::Surrender => {
                 self.surrendered.insert(player);
+            }
+            Command::Move { battalions, to } => {
+                for battalion in &mut self.battalions {
+                    if battalion.owner == player && battalions.contains(&battalion.id) {
+                        battalion.order(to);
+                    }
+                }
             }
         }
     }
@@ -79,6 +111,15 @@ impl Sim {
 
     pub fn map(&self) -> &Map {
         &self.map
+    }
+
+    pub fn battalions(&self) -> &[Battalion] {
+        &self.battalions
+    }
+
+    pub fn battalion(&self, id: BattalionId) -> Option<&Battalion> {
+        let index = self.battalions.binary_search_by_key(&id, |b| b.id).ok()?;
+        self.battalions.get(index)
     }
 
     /// Ticks played so far.
@@ -115,6 +156,27 @@ mod tests {
         assert!(!sim.has_surrendered(PlayerId(1)));
         sim.step();
         assert!(sim.has_surrendered(PlayerId(1)));
+    }
+
+    #[test]
+    fn players_move_only_their_own_battalions() {
+        let data = GameData::builtin().unwrap();
+        let mut sim = Sim::new(0);
+        let at = Vec2::from_ints(20, 20);
+        let ids = [0, 1].map(|player| {
+            let stats = &data.battalions["reedguard"];
+            sim.spawn(PlayerId(player), stats, at, Vec2::ZERO)
+        });
+        let to = Destination {
+            at: Vec2::from_ints(30, 20),
+            facing: None,
+        };
+        let battalions = ids.to_vec();
+        sim.order(PlayerId(0), Command::Move { battalions, to });
+        sim.step();
+        let positions = ids.map(|id| sim.battalion(id).unwrap().position());
+        assert!(positions[0].x > at.x);
+        assert_eq!(positions[1], at);
     }
 
     #[test]

@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn building_errors_name_the_building_and_field() {
         let text = r#"{"hut": (name: "Hut", faction: Valemark, cost: 1, build_time: 1.0,
-            health: 1.0, size: (2, 13))}"#;
+            health: 1.0, armour: Hall, size: (2, 13))}"#;
         let error = parse_buildings("test.ron", text).unwrap_err().to_string();
         assert_eq!(
             error,

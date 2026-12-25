@@ -32,6 +32,13 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         target: BattalionId,
     },
+    /// Send battalions to tear an enemy building down.
+    AttackBuilding {
+        battalions: Vec<BattalionId>,
+        building: BuildingId,
+    },
+    /// Start repairing a building, or stop.
+    Repair { building: BuildingId },
     /// Start a building. Nothing happens if it can't stand there.
     Build { kind: String, site: Site },
     /// Pay for a battalion and add it to a building's queue, if there is room.

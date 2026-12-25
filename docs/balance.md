@@ -40,8 +40,8 @@ haven't been compared with the files of BFME2 itself.
 - Damage from the side and behind, the time a charge takes to build up, veterancy
   and reinforcement don't use its numbers yet.
 - Melee reach of units without pikes is 2 m instead of 1.15 m, because our
-  soldiers don't press as close together. Archers' damage hand to hand, and all
-  damage to buildings except siege, are placeholders.
+  soldiers don't press as close together. Archers' damage hand to hand is a
+  placeholder.
 
 `task headless -- --matchups 20` fights every pair and whole armies of the same
 cost.
@@ -90,6 +90,34 @@ the numbers here are the ones it calls original.
 
 Up to nine can wait in a building, and cancelling gives the whole price back. Both
 of those are ours: the files don't say what theirs are.
+
+## Buildings under attack
+
+`data/damage.ron` has five kinds of armour for them:
+
+| | Theirs | Blade | Pike | Arrow | Crush | Rider | Siege |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hall (all that train, except two) | `FactoryArmor` | 20% | 20% | 10% | 1% | 20% | 100% |
+| Workshop (Hammer Mill, Ember Hoard) | `TechnologyArmor` | 20% | 20% | 10% | 1% | 10% | 100% |
+| Farm (Millstead, Moss Warren) | `ResourceArmor` | 50% | 50% | 10% | 1% | 50% | 150% |
+| Shelter (Rootdelve, Thorn Hollow) | `StructureArmor` | 40% | 40% | 20% | 1% | 40% | 150% |
+| Fortress | `FortressArmor` | 10% | 10% | 5% | 1% | 10% | 100% |
+
+Comments there that only say "originally" or "changed from" aren't the patch's marks, so
+we use the values in force.
+
+Experience needed for each rank, added health, and faster training or higher income
+are theirs too, in `data/buildings.ron`. The files give no higher income for the mine
+shaft, so Rootdelve gets the farm's.
+
+Ours alone:
+
+- Buildings gain experience from the money they earn or the price of what they train.
+  In those files training gives none (`GiveNoXP`), and ranks have a price instead. So
+  the thresholds may not suit: a Muster Hall gets its first rank after one battalion,
+  a Moss Warren only after spending 2,400.
+- Repairs take at most the build time and cost at most half the price.
+- A building starts with a tenth of its health and gains the rest as it goes up.
 
 Ours alone, for buildings:
 

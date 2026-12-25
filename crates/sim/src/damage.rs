@@ -28,7 +28,13 @@ pub enum Armour {
     Brute,
     SwarmArcher,
     BeastRider,
-    Building,
+    /// Where battalions are trained.
+    Hall,
+    Workshop,
+    Farm,
+    /// Lighter buildings of the Hollow Court.
+    Shelter,
+    Fortress,
 }
 
 /// One blow or shot.
@@ -56,7 +62,7 @@ impl DamageType {
 }
 
 impl Armour {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 13] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -65,7 +71,11 @@ impl Armour {
         Self::Brute,
         Self::SwarmArcher,
         Self::BeastRider,
-        Self::Building,
+        Self::Hall,
+        Self::Workshop,
+        Self::Farm,
+        Self::Shelter,
+        Self::Fortress,
     ];
 }
 
@@ -128,8 +138,8 @@ mod tests {
             (DamageType::Blade, Armour::Soldier, Fx::ratio(17, 2)),
             (DamageType::Blade, Armour::Pikeman, Fx::from_int(12)),
             (DamageType::Pike, Armour::Rider, Fx::ratio(27, 2)),
-            (DamageType::Arrow, Armour::Building, Fx::HALF),
-            (DamageType::Siege, Armour::Building, Fx::from_int(30)),
+            (DamageType::Arrow, Armour::Hall, Fx::ONE),
+            (DamageType::Siege, Armour::Shelter, Fx::from_int(15)),
         ] {
             let damage = Fx::from_int(10);
             let dealt = table.dealt(Attack { damage, kind }, armour);

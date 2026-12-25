@@ -231,6 +231,15 @@ impl Map {
         self.regions = self.regions_without(&[]);
     }
 
+    /// Opens the cells under a building that is gone.
+    pub(crate) fn clear(&mut self, cells: &[Cell]) {
+        for &cell in cells {
+            let index = self.index(cell);
+            self.built_on[index] = false;
+        }
+        self.regions = self.regions_without(&[]);
+    }
+
     /// Whether closing these cells would cut some open ground off from the rest.
     pub(crate) fn would_split(&self, cells: &[Cell]) -> bool {
         let count = |regions: &[u32]| regions.iter().max().copied().unwrap_or_default();

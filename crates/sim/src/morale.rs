@@ -87,6 +87,7 @@ impl Sim {
             if !battalion.routed && battalion.morale == Fx::ZERO {
                 battalion.stop();
                 battalion.march = None;
+                battalion.siege = None;
                 battalion.told = false;
                 battalion.routed = true;
             } else if battalion.routed && battalion.morale >= full * RALLY {

@@ -1,6 +1,8 @@
 //! Shooting: volleys, and the projectiles in the air.
 
-use crate::{Attack, BattalionId, Faction, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2, fight};
+use crate::{
+    Attack, BattalionId, BuildingId, Faction, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2, fight,
+};
 
 /// Something in the air. It hits the one it was shot at, if they still live.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -16,8 +18,14 @@ pub struct Projectile {
     pub shot: u64,
     pub lands: u64,
     pub(crate) attack: Attack,
-    /// The soldier it was shot at.
-    pub(crate) at: u32,
+    pub(crate) at: Mark,
+}
+
+/// What something was shot at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Mark {
+    Soldier(u32),
+    Building(BuildingId),
 }
 
 impl Sim {
@@ -31,18 +39,32 @@ impl Sim {
             };
             let target = battalion.target.and_then(|id| self.battalion(id));
             // On the march there's no time to aim.
-            let Some(target) = target.filter(|_| battalion.destination.is_none()) else {
+            if battalion.destination.is_some() || battalion.routed {
                 continue;
-            };
-            let marks: Vec<(u32, Vec2)> =
-                target.soldiers.iter().map(|s| (s.id, s.position)).collect();
+            }
+            let building = battalion.siege.and_then(|id| self.building(id)).cloned();
+            let marks: Vec<(Mark, Vec2)> = target.map_or(Vec::new(), |target| {
+                let soldiers = target.soldiers.iter();
+                soldiers
+                    .map(|s| (Mark::Soldier(s.id), s.position))
+                    .collect()
+            });
+            if marks.is_empty() && building.is_none() {
+                continue;
+            }
             let (wait, owner) = (ticks(ranged.every), battalion.owner);
             let (faction, by) = (battalion.stats.faction, battalion.id);
             for soldier in &mut self.battalions[index].soldiers {
                 if soldier.foe.is_some() {
                     continue;
                 }
-                let (at, mark) = marks[self.rng.below(marks.len() as u32) as usize];
+                let (at, mark) = match &building {
+                    Some(building) if marks.is_empty() => {
+                        let point = building.nearest_point(soldier.position);
+                        (Mark::Building(building.id), point)
+                    }
+                    _ => marks[self.rng.below(marks.len() as u32) as usize],
+                };
                 let way = mark - soldier.position;
                 let distance = way.length();
                 if distance < ranged.min_range || distance > ranged.range {
@@ -80,9 +102,16 @@ impl Sim {
         self.projectiles = flying;
         let landed: Vec<Projectile> = landed;
         for projectile in landed {
+            let at = match projectile.at {
+                Mark::Soldier(at) => at,
+                Mark::Building(building) => {
+                    self.hurt_building(building, projectile.attack);
+                    continue;
+                }
+            };
             let hit = self.battalions.iter().find_map(|battalion| {
                 let mut soldiers = battalion.soldiers.iter();
-                let slot = soldiers.position(|soldier| soldier.id == projectile.at)?;
+                let slot = soldiers.position(|soldier| soldier.id == at)?;
                 Some((battalion.id, slot, battalion.facing))
             });
             if let Some((id, slot, facing)) = hit {

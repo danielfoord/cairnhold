@@ -66,6 +66,8 @@ struct Choice(String);
 struct Looks {
     shapes: BTreeMap<String, Handle<Mesh>>,
     solid: Handle<StandardMaterial>,
+    /// For those that have lost half their health.
+    battered: Handle<StandardMaterial>,
     allowed: Handle<StandardMaterial>,
     refused: Handle<StandardMaterial>,
 }
@@ -79,7 +81,11 @@ impl Plugin for BuildingsPlugin {
             .add_systems(Startup, add_list)
             .add_systems(
                 Update,
-                (draw_buildings.run_if(resource_exists::<Looks>), write_money),
+                (
+                    draw_buildings.run_if(resource_exists::<Looks>),
+                    sink,
+                    write_money,
+                ),
             )
             // After the selection has had its clicks, so that the click that places
             // a building doesn't also clear the selection.
@@ -126,6 +132,12 @@ fn make_looks(
         shapes,
         allowed,
         refused,
+        battered: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.48, 0.43, 0.40),
+            perceptual_roughness: 1.0,
+            cull_mode: None,
+            ..default()
+        }),
         solid: materials.add(StandardMaterial {
             perceptual_roughness: 0.9,
             // Banners show from both sides.
@@ -162,14 +174,29 @@ fn draw_buildings(
     mut commands: Commands,
     current: Res<Match>,
     looks: Res<Looks>,
-    mut drawn: Query<(Entity, &DrawnBuilding, &mut Transform)>,
+    mut drawn: Query<(
+        Entity,
+        &DrawnBuilding,
+        &mut Transform,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
 ) {
     let mut seen = Vec::new();
-    for (entity, building, mut transform) in &mut drawn {
+    for (entity, building, mut transform, mut material) in &mut drawn {
         let Some(building) = current.0.building(building.0) else {
-            commands.entity(entity).despawn();
+            // It sinks into the ground.
+            commands
+                .entity(entity)
+                .remove::<DrawnBuilding>()
+                .insert(Falling(1.0));
             continue;
         };
+        let half =
+            building.is_damaged() && building.health() + building.health() < building.full_health();
+        let look = if half { &looks.battered } else { &looks.solid };
+        if material.0 != *look {
+            material.0 = look.clone();
+        }
         seen.push(building.id());
         let progress = building.progress().to_f32();
         // It rises out of the ground.
@@ -190,6 +217,27 @@ fn draw_buildings(
             MeshMaterial3d(looks.solid.clone()),
             transform,
         ));
+    }
+}
+
+/// How much of a fallen building still shows.
+#[derive(Component)]
+struct Falling(f32);
+
+fn sink(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut falling: Query<(Entity, &mut Falling, &mut Transform)>,
+) {
+    for (entity, mut left, mut transform) in &mut falling {
+        left.0 -= time.delta_secs() / 1.4;
+        if left.0 <= 0.0 {
+            commands.entity(entity).despawn();
+        } else {
+            // Faster and faster, leaning over.
+            transform.scale.y = 1.0 - (1.0 - left.0).powi(2);
+            transform.rotate_local_z(time.delta_secs() * 0.09);
+        }
     }
 }
 

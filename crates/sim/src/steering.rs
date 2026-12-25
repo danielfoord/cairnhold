@@ -4,7 +4,7 @@
 use crate::charge::{CHARGING, momentum};
 use crate::fight::Foe;
 use crate::path::line_is_clear;
-use crate::{Battalion, CELL_SIZE, Cell, Fx, Map, Vec2};
+use crate::{Battalion, BuildingId, CELL_SIZE, Cell, Fx, Map, Vec2};
 
 /// Metres that soldiers try to keep between them.
 const ELBOW_ROOM: Fx = Fx::ratio(7, 10);
@@ -14,8 +14,13 @@ const CLOSE_ENOUGH: Fx = Fx::ratio(3, 2);
 
 /// Moves every soldier by one tick.
 ///
-/// `foes` has the enemy that each is going for.
-pub(crate) fn step(map: &Map, battalions: &mut [Battalion], foes: &[Option<Foe>]) {
+/// `foes` has the enemy that each is going for, and `walls` the point of a building.
+pub(crate) fn step(
+    map: &Map,
+    battalions: &mut [Battalion],
+    foes: &[Option<Foe>],
+    walls: &[Option<(BuildingId, Vec2)>],
+) {
     let positions: Vec<Vec2> = battalions
         .iter()
         .flat_map(|battalion| battalion.soldiers.iter().map(|soldier| soldier.position))
@@ -36,15 +41,20 @@ pub(crate) fn step(map: &Map, battalions: &mut [Battalion], foes: &[Option<Foe>]
             }
             let charging = battalion.soldiers[slot].momentum >= CHARGING;
             let foe = foes[index].filter(|_| battalion.may_fight() && !charging);
-            let mut way = match foe {
-                Some(foe) => approach(foe.position - from, battalion.stats.reach),
-                None => target(map, battalion, slot, from) - from,
+            let mut way = match (foe, walls[index]) {
+                (Some(foe), _) => approach(foe.position - from, battalion.stats.reach),
+                (None, Some((_, wall))) => approach(wall - from, battalion.stats.reach),
+                (None, None) => target(map, battalion, slot, from) - from,
             };
             let mut push = crowd.push(index).clamped(battalion.stride());
             if charging {
                 push = push * Fx::ratio(1, 4);
             }
-            if foe.is_none() && push != Vec2::ZERO && way.length() < CLOSE_ENOUGH {
+            if foe.is_none()
+                && walls[index].is_none()
+                && push != Vec2::ZERO
+                && way.length() < CLOSE_ENOUGH
+            {
                 // Near the slot, having room matters more than standing exactly on it.
                 way = way * Fx::ratio(1, 10);
             }

@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::battalion::Soldier;
 use crate::morale::CALM;
-use crate::{Battalion, DataError, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{Battalion, BuildingId, DataError, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
 /// Experience for destroying a whole battalion.
 const WHOLE: Fx = Fx::from_int(100);
@@ -72,6 +72,8 @@ impl Ranks {
 pub struct Haven {
     pub owner: PlayerId,
     pub position: Vec2,
+    /// The building that it belongs to, if any. They fall together.
+    pub building: Option<BuildingId>,
 }
 
 impl Battalion {
@@ -105,7 +107,12 @@ impl Sim {
     /// Adds a place where a player's battalions get replacements.
     pub fn add_haven(&mut self, owner: PlayerId, position: Vec2) {
         let position = self.map.nearest_open_point(position, position);
-        self.havens.push(Haven { owner, position });
+        let building = None;
+        self.havens.push(Haven {
+            owner,
+            position,
+            building,
+        });
     }
 
     pub fn havens(&self) -> &[Haven] {

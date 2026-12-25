@@ -15,8 +15,9 @@ const CLEAR: Fx = Fx::from_int(10);
 pub struct Training {
     /// Its name in the data.
     pub kind: String,
-    /// Ticks of training so far.
+    /// Training so far, in hundredths of a tick.
     done: u32,
+    /// How much it takes, in the same.
     ticks: u32,
 }
 
@@ -110,7 +111,7 @@ impl Sim {
             building.queue.push(Training {
                 kind: kind.into(),
                 done: 0,
-                ticks: (seconds * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32,
+                ticks: 100 * (seconds * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32,
             });
         }
     }
@@ -145,7 +146,11 @@ impl Sim {
         }
     }
 
-    fn own_building(&mut self, player: PlayerId, id: BuildingId) -> Option<&mut Building> {
+    pub(crate) fn own_building(
+        &mut self,
+        player: PlayerId,
+        id: BuildingId,
+    ) -> Option<&mut Building> {
         let index = self.buildings.binary_search_by_key(&id, |b| b.id).ok()?;
         Some(&mut self.buildings[index]).filter(|b| b.owner == player)
     }
@@ -155,10 +160,11 @@ impl Sim {
     pub(crate) fn train_all(&mut self) {
         for index in 0..self.buildings.len() {
             let owner = self.buildings[index].owner;
+            let speed = self.buildings[index].speed();
             let Some(first) = self.buildings[index].queue.first_mut() else {
                 continue;
             };
-            first.done = (first.done + 1).min(first.ticks);
+            first.done = (first.done + speed).min(first.ticks);
             if first.done < first.ticks {
                 continue;
             }
@@ -176,6 +182,7 @@ impl Sim {
             }
             let building = &mut self.buildings[index];
             building.queue.remove(0);
+            building.learn(stats.cost);
             let (door, facing) = (
                 building.site.door(building.stats.size),
                 building.site.facing(),

@@ -7,6 +7,7 @@ mod loading;
 mod menu;
 mod noise;
 mod options;
+mod projectiles;
 mod scenery;
 mod screenshot;
 mod selection;
@@ -24,6 +25,7 @@ use camera::CameraPlugin;
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use options::{Options, View};
+use projectiles::ProjectilesPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::SelectionPlugin;
@@ -107,6 +109,7 @@ fn main() -> AppExit {
             TerrainPlugin,
             SceneryPlugin,
             SoldiersPlugin,
+            ProjectilesPlugin,
             CameraPlugin {
                 // The benchmark's view must not depend on where armies start.
                 start: options.view.or(options.bench.then_some(View {
@@ -154,6 +157,10 @@ fn first_match() -> Sim {
             facing: Some(facing),
         };
         sim.order(player, Command::Move { battalions, to });
+        // Archers behind them.
+        let at = Vec2::from_ints(east, north) - facing * Fx::from_int(12);
+        let archers = ["weirbow", "burrcaster"][usize::from(player.0)];
+        sim.spawn(player, &data.battalions[archers], at, facing);
     }
     // Gives out the orders, so the camera can start where the army is going.
     sim.step();

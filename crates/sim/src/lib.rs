@@ -14,6 +14,7 @@ mod map;
 mod orders;
 mod path;
 mod rng;
+mod shoot;
 mod steering;
 
 use std::collections::BTreeSet;
@@ -21,11 +22,12 @@ use std::collections::BTreeSet;
 pub use battalion::{Battalion, BattalionId, Destination, Soldier};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
-pub use data::{BattalionStats, DataError, Faction, GameData};
+pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
 pub use rng::Rng;
+pub use shoot::Projectile;
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -44,6 +46,9 @@ pub struct Sim {
     battalions: Vec<Battalion>,
     next_battalion: u32,
     next_soldier: u32,
+    /// In the order they were shot.
+    projectiles: Vec<Projectile>,
+    next_projectile: u32,
 }
 
 impl Sim {
@@ -64,6 +69,8 @@ impl Sim {
             battalions: Vec::new(),
             next_battalion: 0,
             next_soldier: 0,
+            projectiles: Vec::new(),
+            next_projectile: 0,
         }
     }
 
@@ -120,6 +127,8 @@ impl Sim {
         let foes = fight::find_foes(&self.map, &self.battalions);
         steering::step(&self.map, &mut self.battalions, &foes);
         self.strike(&foes);
+        self.shoot();
+        self.land();
         self.remove_dead();
     }
 

@@ -33,6 +33,25 @@ pub struct BattalionStats {
     pub reach: Fx,
     /// Seconds between blows.
     pub attack_every: Fx,
+    /// For archers and the like, who fight hand to hand only when they have to.
+    #[serde(default)]
+    pub ranged: Option<Ranged>,
+}
+
+/// Shooting. Distances are in metres.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ranged {
+    pub attack: Attack,
+    pub range: Fx,
+    /// Enemies nearer than this can't be shot.
+    pub min_range: Fx,
+    /// Of the projectile, in metres per second.
+    pub speed: Fx,
+    /// Seconds between shots.
+    pub every: Fx,
+    /// How far shots stray, in percent of the distance.
+    pub spread: Fx,
 }
 
 /// What is wrong with a data file, and where.
@@ -114,6 +133,41 @@ impl BattalionStats {
                 "must be at least 0.2",
             ),
         ];
+        let ranged = self.ranged.map(|ranged| {
+            [
+                (
+                    ranged.attack.damage > Fx::ZERO,
+                    "ranged.attack.damage",
+                    "must be above 0",
+                ),
+                (
+                    ranged.min_range >= Fx::ZERO && ranged.min_range < ranged.range,
+                    "ranged.min_range",
+                    "must be from 0 to below the range",
+                ),
+                (
+                    ranged.range <= Fx::from_int(100),
+                    "ranged.range",
+                    "must be at most 100",
+                ),
+                (
+                    ranged.speed >= Fx::ONE,
+                    "ranged.speed",
+                    "must be at least 1",
+                ),
+                (
+                    ranged.every >= Fx::ratio(1, 5),
+                    "ranged.every",
+                    "must be at least 0.2",
+                ),
+                (
+                    ranged.spread >= Fx::ZERO && ranged.spread <= Fx::from_int(50),
+                    "ranged.spread",
+                    "must be from 0 to 50",
+                ),
+            ]
+        });
+        let rules = rules.into_iter().chain(ranged.into_iter().flatten());
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),
             None => Ok(()),
@@ -169,6 +223,28 @@ mod tests {
                 error.starts_with("test.ron: ") && error.contains(field),
                 "{to}: {error}"
             );
+        }
+    }
+
+    #[test]
+    fn ranged_stats_are_checked() {
+        let good =
+            "attack_every: 1.0, ranged: Some((attack: (damage: 5.0, kind: Arrow), range: 30.0,
+            min_range: 5.0, speed: 25.0, every: 2.0, spread: 3.0))";
+        let with = |from: &str, to: &str| {
+            assert!(good.contains(from));
+            let text = GOOD.replace("attack_every: 1.0", &good.replace(from, to));
+            GameData::parse("test.ron", &text)
+        };
+        assert!(with("5.0", "5.0").is_ok());
+        for (from, to, field) in [
+            ("min_range: 5.0", "min_range: 30.0", "min_range"),
+            ("speed: 25.0", "speed: 0.0", "ranged.speed"),
+            ("every: 2.0", "every: 0.0", "ranged.every"),
+            ("spread: 3.0", "spread: -1.0", "spread"),
+        ] {
+            let error = with(from, to).unwrap_err().to_string();
+            assert!(error.contains(field), "{to}: {error}");
         }
     }
 

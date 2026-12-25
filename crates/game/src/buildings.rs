@@ -478,7 +478,8 @@ fn place(
         return;
     }
     let at = point(at.x, at.y);
-    let in_wall = current.0.gate_site(PLAYER, &plan.kind, at);
+    let gate = current.0.gate_site(PLAYER, &plan.kind, at);
+    let in_wall = gate.or_else(|| current.0.stairs_site(PLAYER, &plan.kind, at));
     let site = in_wall.unwrap_or(Site::around(at, stats.size, plan.turns));
     let answer = current.0.can_build(PLAYER, &plan.kind, site);
     let earns = stats.income.zip(current.0.would_claim(&plan.kind, site));

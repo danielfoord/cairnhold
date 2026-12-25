@@ -71,6 +71,7 @@ disk. Later builds take seconds.
   Shift places another, and Escape or a right click cancels.
 - Walls: pick Wall from the same list, then drag from one end to the other
 - Gates: pick Gate, then click a wall. Click a gate to lock it
+- Soldiers on walls: build Stairs against the wall, then right click its top
 - Train: click a building, then pick from the list at the bottom right. Right click
   the ground or a battalion to say where new ones go.
 - Upgrades: research them in a Hammer Mill, then select battalions and buy them at the

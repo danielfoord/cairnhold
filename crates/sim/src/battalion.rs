@@ -308,15 +308,17 @@ impl Battalion {
             return;
         };
         // Straight there once it's in view, and along the route until then.
-        let next = if line_is_clear(map, self.position, destination.at) {
-            destination.at
-        } else {
-            self.route
-                .as_ref()
-                .and_then(|route| route.waypoint(map, self.position))
-                // The end of the route is as close as it can get.
-                .unwrap_or(self.position)
-        };
+        // Without stairs, they climb down where they are.
+        let next =
+            if line_is_clear(map, self.position, destination.at) || map.is_cut_off(self.position) {
+                destination.at
+            } else {
+                self.route
+                    .as_ref()
+                    .and_then(|route| route.waypoint(map, self.position))
+                    // The end of the route is as close as it can get.
+                    .unwrap_or(self.position)
+            };
         let way = next - self.position;
         let stride = if self.is_charging() {
             self.stride()

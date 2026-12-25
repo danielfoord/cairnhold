@@ -103,6 +103,7 @@ impl Sim {
             }
         }
         self.ground_changed();
+        self.open_tops();
         self.look();
         built
     }

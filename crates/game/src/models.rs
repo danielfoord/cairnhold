@@ -49,6 +49,7 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
         "ford_stables" => ford_stables(&mut f),
         "hammer_mill" => hammer_mill(&mut f),
         "gate" => gate(&mut f),
+        "stairs" => stairs(&mut f),
         "heartwood" => heartwood(&mut f),
         "rootdelve" => rootdelve(&mut f),
         "moss_warren" => moss_warren(&mut f),
@@ -306,6 +307,28 @@ fn hay(f: &mut Builder, at: Vec3, size: f32) {
 }
 
 /// Walls with walkways, a round tower at each corner, a gatehouse and a keep.
+/// From the ground at the front up to the wall behind.
+fn stairs(f: &mut Builder) {
+    const STEPS: usize = 12;
+    const TOP: f32 = 3.6;
+    let deep = 4.0 / STEPS as f32;
+    for i in 0..STEPS {
+        let height = TOP * (i + 1) as f32 / STEPS as f32;
+        let z = 2.0 - deep * (i as f32 + 0.5);
+        let color = if i % 2 == 0 {
+            PALE_STONE
+        } else {
+            PALE_STONE * 0.88
+        };
+        let size = v(3.3, FOOTING + height, deep);
+        stand(f, v(0.0, -FOOTING, z), size, color);
+        for side in [-1.0, 1.0] {
+            let size = v(0.3, FOOTING + height + 0.45, deep);
+            stand(f, v(side * 1.8, -FOOTING, z), size, STONE);
+        }
+    }
+}
+
 /// As high as the walls on both sides of it, which reach to its towers.
 fn gate(f: &mut Builder) {
     for side in [-1.0, 1.0] {

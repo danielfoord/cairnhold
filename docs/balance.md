@@ -133,7 +133,15 @@ goblins have none.
 A gate costs 500, takes 25 seconds and has 1,500 health and the armour of a wall, like
 the gate of the men's wall.
 
-Ours alone: theirs start from hubs, which cost 200 each, and ours don't need any.
+Soldiers on a wall get their `WallBonus`: 20% less damage taken, 20% more dealt, 10%
+more range and 15% more sight.
+
+Ours alone:
+
+- Theirs start from hubs, which cost 200 each, and ours don't need any.
+- Stairs cost and take as much as the 4 m of wall they stand against.
+- When a wall falls, those on it lose half of a soldier's full health and are down for
+  2 seconds.
 
 ## Buildings under attack
 

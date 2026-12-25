@@ -4,22 +4,45 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{Building, BuildingId, Cell, Map, PlayerId};
+use cairnhold_sim::{Building, BuildingId, Cell, Map, PlayerId, WALL_TOP};
 
 use crate::{
     Match,
     builder::Builder,
     buildings::{Falling, Looks},
     models::{FOOTING, PALE_STONE, STONE},
-    terrain::drawn_height,
+    terrain::{drawn_height, point},
 };
 
 /// Metres from the ground to where soldiers would walk.
-const HEIGHT: f32 = 3.6;
+pub const HEIGHT: f32 = 3.6;
 /// Half as wide as the wall.
 const HALF: f32 = 0.85;
 /// Pieces from one turret to the next.
 const TURRETS: i32 = 9;
+
+/// The height at which one stands somewhere: on the ground, on stairs or on a wall.
+pub fn standing_height(map: &Map, x: f32, y: f32) -> f32 {
+    let ground = drawn_height(map, x, y);
+    let cell = Cell::containing(point(x, y));
+    let climb = map.climb(cell);
+    if climb == 0 || climb == WALL_TOP {
+        return ground + if climb == 0 { 0.0 } else { HEIGHT };
+    }
+    // Up is towards the other half of the stairs from the lower one, and away from it
+    // from the upper one.
+    let other = 3 - climb;
+    let up = SIDES
+        .into_iter()
+        .find(|side| map.climb(Cell::new(cell.x + side.x, cell.y + side.y)) == other)
+        .map_or(Vec2::ZERO, |side| {
+            side.as_vec2() * if climb == 1 { 1.0 } else { -1.0 }
+        });
+    let middle = cell.center();
+    let from_middle = Vec2::new(x - middle.x.to_f32(), y - middle.y.to_f32());
+    let share = (from_middle.dot(up) + 1.0) / 2.0;
+    ground + HEIGHT / 2.0 * (f32::from(climb - 1) + share.clamp(0.0, 1.0))
+}
 
 /// Whether there are pieces to the east, north, west and south.
 pub type Links = [bool; 4];
@@ -37,7 +60,7 @@ pub fn wall_cells<'a>(
     buildings: impl Iterator<Item = &'a Building>,
 ) -> BTreeMap<(i32, i32), PlayerId> {
     buildings
-        .filter(|building| building.stats().is_barrier())
+        .filter(|building| building.stats().wall || building.stats().gate)
         .flat_map(|b| {
             let cells = b.site().cells(b.stats().size);
             cells.map(|cell| ((cell.x, cell.y), b.owner()))
@@ -303,6 +326,30 @@ mod tests {
         let (one, two) = (ends(&one), ends(&two));
         assert!(one.len() >= 8, "{one:?}");
         assert_eq!(one, two);
+    }
+
+    #[test]
+    fn stairs_rise_evenly_to_the_top() {
+        let mut sim = crate::first_match();
+        let me = crate::PLAYER;
+        sim.found_wall(me, "wall", Cell::new(60, 34), Cell::new(66, 34));
+        let corner = Cell::new(62, 32);
+        let site = cairnhold_sim::Site { corner, turns: 0 };
+        sim.found(me, "stairs", site).unwrap();
+        let above = |y: f32| {
+            let map = sim.map();
+            standing_height(map, 126.0, y) - drawn_height(map, 126.0, y)
+        };
+        assert_eq!(above(63.9), 0.0);
+        for i in 0..=20 {
+            let share = i as f32 / 20.0;
+            let height = above(64.01 + share * 3.98);
+            assert!(
+                (height - share * HEIGHT).abs() < 0.03,
+                "{height} at {share}"
+            );
+        }
+        assert!((above(69.0) - HEIGHT).abs() < 0.001);
     }
 
     #[test]

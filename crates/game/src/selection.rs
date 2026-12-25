@@ -17,6 +17,7 @@ use crate::{
     soldiers::Drawn,
     terrain::{drawn_height, point},
     training::building_under,
+    walls::standing_height,
 };
 
 /// The player at this computer.
@@ -399,7 +400,12 @@ fn order(
         let ray = camera.viewport_to_world(eye, at).ok()?;
         ground_under(current.0.map(), ray)
     };
-    let Some(at) = ground(start) else { return };
+    // A click on one's own wall is for its top, not the ground behind it.
+    let top = camera.viewport_to_world(eye, start).ok();
+    let top = top.and_then(|ray| own_wall_under(&current.0, ray));
+    let Some(at) = top.or_else(|| ground(start)) else {
+        return;
+    };
     let facing = if start.distance(pointer) < DRAG {
         None
     } else {
@@ -451,12 +457,20 @@ fn set_stance(
     }
 }
 
+/// The middle of the piece of the player's wall that a line of sight meets.
+fn own_wall_under(sim: &cairnhold_sim::Sim, ray: Ray3d) -> Option<Vec2> {
+    let wall = sim.building(building_under(sim, ray, true)?)?;
+    let middle = wall.site().middle(wall.stats().size);
+    let is_top = wall.stats().wall && wall.is_open();
+    is_top.then(|| Vec2::new(middle.x.to_f32(), middle.y.to_f32()))
+}
+
 /// The mark of an order. It follows the ground, or a slope would cover part of it.
 fn order_ring(map: &Map, middle: Vec2, size: f32) -> Mesh {
     ring(|out| {
         let at = middle + Vec2::new(out.x, -out.z) * size;
         // On the river it lies on the surface.
-        let height = drawn_height(map, at.x, at.y).max(0.0);
+        let height = standing_height(map, at.x, at.y).max(0.0);
         Vec3::new(at.x, height + 0.15, -at.y)
     })
 }

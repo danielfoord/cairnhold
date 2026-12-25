@@ -44,7 +44,12 @@ fn main() -> ExitCode {
     for _ in 0..options.ticks {
         sim.step();
     }
-    println!("seed {}: played {} ticks", sim.seed(), sim.tick());
+    println!(
+        "seed {}: played {} ticks, state {:016x}",
+        sim.seed(),
+        sim.tick(),
+        sim.state_hash()
+    );
     ExitCode::SUCCESS
 }
 

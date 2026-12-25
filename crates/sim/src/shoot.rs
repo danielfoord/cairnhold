@@ -1,6 +1,6 @@
 //! Shooting: volleys, and the projectiles in the air.
 
-use crate::{Attack, Faction, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2, fight};
+use crate::{Attack, BattalionId, Faction, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2, fight};
 
 /// Metres from where a projectile lands within which it hits someone.
 const HIT: Fx = Fx::ratio(6, 10);
@@ -12,6 +12,7 @@ pub struct Projectile {
     /// Unique in the match.
     pub id: u32,
     pub owner: PlayerId,
+    pub(crate) by: BattalionId,
     pub faction: Faction,
     pub from: Vec2,
     pub to: Vec2,
@@ -37,7 +38,7 @@ impl Sim {
             };
             let marks: Vec<Vec2> = target.soldiers.iter().map(|s| s.position).collect();
             let (wait, owner) = (ticks(ranged.every), battalion.owner);
-            let faction = battalion.stats.faction;
+            let (faction, by) = (battalion.stats.faction, battalion.id);
             for soldier in &mut self.battalions[index].soldiers {
                 if soldier.foe.is_some() {
                     continue;
@@ -60,6 +61,7 @@ impl Sim {
                 shots.push(Projectile {
                     id: self.next_projectile,
                     owner,
+                    by,
                     faction,
                     from: soldier.position,
                     to: mark + Vec2::new(off(), off()),
@@ -91,7 +93,7 @@ impl Sim {
                 .min_by_key(|&(distance, id, slot, _)| (distance, id, slot));
             if let Some((_, id, slot, facing)) = hit {
                 let side = fight::side(facing, projectile.from - projectile.to);
-                self.hurt_from(id, slot, projectile.attack, side);
+                self.hurt_from(id, slot, projectile.attack, side, Some(projectile.by));
             }
         }
     }

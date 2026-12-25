@@ -359,9 +359,13 @@ fn description(battalion: &Battalion) -> String {
     } else {
         format!("{:?}", battalion.stance())
     };
-    let morale = battalion.morale().to_f32() / stats.morale.to_f32() * 100.0;
+    let morale = battalion.morale().to_f32() / battalion.full_morale().to_f32() * 100.0;
+    let rank = match battalion.rank() {
+        0 => String::new(),
+        rank => format!("  rank {rank}"),
+    };
     format!(
-        "{}  {left}/{}  {morale:.0}% morale  {mood}",
+        "{}  {left}/{}  {morale:.0}% morale{rank}  {mood}",
         stats.name, stats.soldiers
     )
 }

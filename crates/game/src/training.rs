@@ -1,14 +1,18 @@
-//! The selected building: what it trains and researches, what waits in it, and where
-//! they go. For selected battalions, the upgrades to buy.
+//! What the selection can do: what a building trains and researches, and where they
+//! go; for battalions, how they react to enemies and the upgrades to buy.
 
 use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate};
-use cairnhold_sim::{BattalionId, Building, BuildingId, CannotUpgrade, Command, Map, Rally, Sim};
+use cairnhold_sim::{
+    BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command, Gain, GameData, Map,
+    Rally, Sim, Stance,
+};
 
 use crate::{
     Match,
     builder::Builder,
     buildings::{GOLD, WARNING, height_of},
-    menu::{EDGE, FAINT, Menu, PANEL, TEXT, button_look, label},
+    hud::{About, GAP, RIGHT, panel, tip_line},
+    menu::{FAINT, Menu, TEXT, button_in, button_look, label},
     models,
     selection::{MarkLook, PLAYER, Selection},
     terrain::drawn_height,
@@ -21,7 +25,7 @@ struct Panel;
 
 /// What a button in the panel does.
 #[derive(Component, Clone, Debug, PartialEq)]
-enum Action {
+pub enum Action {
     Train(BuildingId, String),
     Cancel(BuildingId, usize),
     Repair(BuildingId),
@@ -29,11 +33,8 @@ enum Action {
     StopResearch(BuildingId),
     /// For all selected battalions that can have it.
     Upgrade(String),
+    Stance(Stance),
 }
-
-/// How far the first in the queue is.
-#[derive(Component)]
-struct Progress;
 
 /// Why something can't be bought.
 #[derive(Component)]
@@ -50,7 +51,11 @@ struct Flag;
 #[derive(Clone, PartialEq)]
 enum Shown {
     Building(BuildingState),
-    Battalions(Vec<Offer>),
+    Battalions {
+        /// If they all have the same.
+        stance: Option<Stance>,
+        offers: Vec<Offer>,
+    },
 }
 
 /// An upgrade that some of the selected battalions can have.
@@ -66,8 +71,6 @@ struct BuildingState {
     finished: bool,
     damaged: bool,
     repairing: bool,
-    queue: Vec<String>,
-    study: Option<String>,
     /// What can still be researched here.
     unknown: Vec<String>,
 }
@@ -95,20 +98,13 @@ fn setup(
 ) {
     commands.spawn((
         Panel,
-        Node {
+        panel(Node {
             position_type: PositionType::Absolute,
-            bottom: px(10),
-            right: px(10),
-            width: px(260),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5),
-            padding: UiRect::all(px(10)),
-            border: UiRect::all(px(1)),
+            bottom: px(GAP),
+            right: px(GAP),
+            width: px(RIGHT),
             ..default()
-        },
-        BackgroundColor(PANEL),
-        BorderColor::all(EDGE),
-        GlobalZIndex(20),
+        }),
         Visibility::Hidden,
     ));
     commands.spawn((
@@ -124,7 +120,7 @@ fn setup(
 }
 
 /// The player's selected building, if it still stands.
-fn selected<'a>(sim: &'a Sim, selection: &Selection) -> Option<&'a Building> {
+pub fn selected<'a>(sim: &'a Sim, selection: &Selection) -> Option<&'a Building> {
     let building = sim.building(selection.building()?)?;
     (building.owner() == PLAYER).then_some(building)
 }
@@ -138,19 +134,28 @@ fn show_panel(
 ) {
     let sim = &current.0;
     let building = selected(sim, &selection);
-    let offers = offers(sim, &selection);
-    let next = building.map(|building| {
+    let stances: Vec<Stance> = selection
+        .battalions()
+        .iter()
+        .filter_map(|&id| Some(sim.battalion(id)?.stance()))
+        .collect();
+    let next = building.filter(|b| b.is_finished() || b.is_damaged());
+    let next = next.map(|building| {
         Shown::Building(BuildingState {
             building: building.id(),
             finished: building.is_finished(),
             damaged: building.is_damaged(),
             repairing: building.is_repairing(),
-            queue: building.queue().iter().map(|t| t.kind.clone()).collect(),
-            study: building.study().map(|study| study.upgrade.clone()),
             unknown: unknown(sim, building),
         })
     });
-    let next = next.or((!offers.is_empty()).then(|| Shown::Battalions(offers.clone())));
+    let next = next.or_else(|| {
+        let first = *stances.first()?;
+        Some(Shown::Battalions {
+            stance: stances.iter().all(|&s| s == first).then_some(first),
+            offers: offers(sim, &selection),
+        })
+    });
     if *shown == next {
         return;
     }
@@ -161,23 +166,12 @@ fn show_panel(
         None => Visibility::Hidden,
     };
     *shown = next;
-    let Some(building) = building else {
-        if !offers.is_empty() {
-            commands.entity(panel).with_children(|panel| {
-                panel.spawn(label("Upgrades", 18.0, TEXT));
-                for offer in &offers {
-                    let Some(stats) = sim.data().upgrades.get(&offer.upgrade) else {
-                        continue;
-                    };
-                    let text = match offer.battalions {
-                        1 => stats.name.clone(),
-                        many => format!("{} for {many}", stats.name),
-                    };
-                    let cost = stats.cost * offer.battalions as u32;
-                    offer_button(panel, Action::Upgrade(offer.upgrade.clone()), &text, cost);
-                }
-            });
-        }
+    if let Some(Shown::Battalions { stance, offers }) = &*shown {
+        commands.entity(panel).with_children(|panel| {
+            battalion_buttons(panel, sim, *stance, offers);
+        });
+    }
+    let Some(building) = building.filter(|_| matches!(*shown, Some(Shown::Building(_)))) else {
         return;
     };
     let name = |kind: &str| {
@@ -185,7 +179,7 @@ fn show_panel(
         stats.map_or(String::new(), |stats| stats.name.clone())
     };
     commands.entity(panel).with_children(|panel| {
-        panel.spawn(label(&building.stats().name, 18.0, TEXT));
+        panel.spawn(label("Orders", 16.0, TEXT));
         if building.is_finished() {
             for kind in &building.stats().trains {
                 let cost = sim
@@ -194,18 +188,20 @@ fn show_panel(
                     .get(kind)
                     .map_or(0, |stats| stats.cost);
                 let action = Action::Train(building.id(), kind.clone());
-                offer_button(panel, action, &format!("Train {}", name(kind)), cost);
+                let about = sim.data().battalions.get(kind).map(about_battalion);
+                let text = format!("Train {}", name(kind));
+                offer_button(panel, action, &text, cost, about.unwrap_or_default());
             }
             for upgrade in unknown(sim, building) {
                 let Some(stats) = sim.data().upgrades.get(&upgrade) else {
                     continue;
                 };
-                let action = Action::Research(building.id(), upgrade);
+                let action = Action::Research(building.id(), upgrade.clone());
                 let text = format!("Research {}", stats.name);
-                offer_button(panel, action, &text, stats.research_cost);
+                let about = about_upgrade(sim.data(), &upgrade);
+                offer_button(panel, action, &text, stats.research_cost, about);
             }
         }
-        panel.spawn((Progress, label("", 14.0, GOLD)));
         if building.is_damaged() {
             let text = if building.is_repairing() {
                 "Stop repairs"
@@ -218,37 +214,124 @@ fn show_panel(
                 children![label(text, 14.0, TEXT)],
             ));
         }
-        if let Some(study) = building.study() {
-            let stats = sim.data().upgrades.get(&study.upgrade);
-            panel.spawn((
-                Action::StopResearch(building.id()),
-                button_look(percent(100), JustifyContent::SpaceBetween),
-                children![
-                    label(stats.map_or("", |stats| &stats.name), 13.0, FAINT),
-                    label("cancel", 12.0, FAINT)
-                ],
-            ));
-        }
-        for (place, training) in building.queue().iter().enumerate() {
-            panel.spawn((
-                Action::Cancel(building.id(), place),
-                button_look(percent(100), JustifyContent::SpaceBetween),
-                children![
-                    label(&name(&training.kind), 13.0, FAINT),
-                    label("cancel", 12.0, FAINT)
-                ],
-            ));
-        }
         if building.is_finished() && !building.stats().trains.is_empty() {
-            panel.spawn(label("Right click sets where they go", 12.0, FAINT));
+            panel.spawn(tip_line("Right click the ground to set where they go."));
+        } else {
+            panel.spawn(tip_line(""));
         }
     });
 }
 
+fn battalion_buttons(
+    panel: &mut ChildSpawnerCommands,
+    sim: &Sim,
+    current: Option<Stance>,
+    offers: &[Offer],
+) {
+    panel.spawn(label("Orders", 16.0, TEXT));
+    let row = Node {
+        column_gap: px(5),
+        ..default()
+    };
+    panel.spawn(row).with_children(|row| {
+        for (key, stance, about) in STANCES {
+            let color = if current == Some(stance) { GOLD } else { TEXT };
+            row.spawn((
+                Action::Stance(stance),
+                About(format!("{about} Key: {key}.")),
+                button_in(Node {
+                    flex_grow: 1.0,
+                    height: px(28),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                }),
+                children![label(&format!("{stance:?}"), 13.0, color)],
+            ));
+        }
+    });
+    for offer in offers {
+        let Some(stats) = sim.data().upgrades.get(&offer.upgrade) else {
+            continue;
+        };
+        let text = match offer.battalions {
+            1 => stats.name.clone(),
+            many => format!("{} for {many}", stats.name),
+        };
+        let cost = stats.cost * offer.battalions as u32;
+        let about = about_upgrade(sim.data(), &offer.upgrade);
+        let action = Action::Upgrade(offer.upgrade.clone());
+        offer_button(panel, action, &text, cost, about);
+    }
+    let tip = "Right click to move or attack. With Alt they fight whoever they meet.";
+    panel.spawn(tip_line(tip));
+}
+
+const STANCES: [(&str, Stance, &str); 3] = [
+    (
+        "Z",
+        Stance::Hold,
+        "They stay, and fight what comes to them.",
+    ),
+    (
+        "X",
+        Stance::Defend,
+        "They meet enemies nearby, then go back.",
+    ),
+    (
+        "C",
+        Stance::Pursue,
+        "They go after enemies and don't give up.",
+    ),
+];
+
+fn about_battalion(stats: &BattalionStats) -> String {
+    let time = stats.train_time.to_f32();
+    let mut about = format!(
+        "{} soldiers in {time} s, for {} of the army limit",
+        stats.soldiers, stats.command_points
+    );
+    if let Some(ranged) = &stats.ranged {
+        about += &format!(". They shoot {} m", ranged.range.to_f32());
+    }
+    if stats.trample.is_some() {
+        about += ". They ride down soldiers on foot";
+    }
+    if stats.braces {
+        about += ". They stop riders";
+    }
+    about
+}
+
+/// What an upgrade does, and for whom.
+fn about_upgrade(data: &GameData, upgrade: &str) -> String {
+    let having = data.battalions.values();
+    let having = having.filter_map(|stats| Some((stats, stats.upgrades.get(upgrade)?)));
+    let (mut names, mut does) = (Vec::new(), "");
+    for (stats, gain) in having {
+        names.push(stats.name.as_str());
+        does = match gain {
+            Gain {
+                armour: Some(_), ..
+            } => "Better armour",
+            Gain { fire: Some(_), .. } => "Burning shots",
+            _ => "Stronger blows",
+        };
+    }
+    format!("{does} for {}", names.join(", "))
+}
+
 /// A button with a price, and a line for why it can't be bought now.
-fn offer_button(panel: &mut ChildSpawnerCommands, action: Action, text: &str, cost: u32) {
+fn offer_button(
+    panel: &mut ChildSpawnerCommands,
+    action: Action,
+    text: &str,
+    cost: u32,
+    about: String,
+) {
     panel.spawn((
         action.clone(),
+        About(about),
         button_look(percent(100), JustifyContent::SpaceBetween),
         children![
             label(text, 14.0, TEXT),
@@ -316,21 +399,11 @@ fn obstacle(sim: &Sim, action: &Action) -> String {
     reason.unwrap_or_default()
 }
 
-/// Keeps the numbers up to date.
+/// Says what stands in the way of buying things.
 fn write_panel(
     current: Res<Match>,
-    selection: Res<Selection>,
-    mut progress: Query<&mut Text, (With<Progress>, Without<Obstacle>)>,
     mut obstacles: Query<(&Action, &mut Text, &mut Node), With<Obstacle>>,
 ) {
-    if let Some(building) = selected(&current.0, &selection) {
-        let now = status(&current.0, building);
-        for mut text in &mut progress {
-            if text.0 != now {
-                text.0 = now.clone();
-            }
-        }
-    }
     for (action, mut text, mut node) in &mut obstacles {
         let now = obstacle(&current.0, action);
         if text.0 != now {
@@ -344,7 +417,7 @@ fn write_panel(
     }
 }
 
-fn status(sim: &Sim, building: &Building) -> String {
+pub fn status(sim: &Sim, building: &Building) -> String {
     let percent = |progress: f32| (progress * 100.0).floor();
     if !building.is_finished() {
         return format!("Building: {}%", percent(building.progress().to_f32()));
@@ -388,6 +461,10 @@ fn act(
         Ok(Action::Upgrade(upgrade)) => Command::Upgrade {
             battalions: selection.battalions().iter().copied().collect(),
             upgrade,
+        },
+        Ok(Action::Stance(stance)) => Command::SetStance {
+            battalions: selection.battalions().iter().copied().collect(),
+            stance,
         },
         Err(_) => return,
     };
@@ -565,6 +642,79 @@ mod tests {
         sim.order(PLAYER, command);
         sim.step();
         assert_eq!(offers(&sim, &selection), [offer("river_steel", 1)]);
+    }
+
+    /// An app with only the panel's plugin, and the buttons in it.
+    fn panel_of(sim: Sim, selection: Selection) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(crate::settings::Settings::default())
+            .insert_resource(selection)
+            .insert_resource(Match(sim))
+            .add_plugins((
+                crate::menu::MenuPlugin {
+                    open: false,
+                    save: false,
+                },
+                TrainingPlugin,
+            ));
+        app.update();
+        app
+    }
+
+    fn press(app: &mut App, wanted: &Action) {
+        let world = app.world_mut();
+        let mut buttons = world.query_filtered::<(Entity, &Action), Without<Obstacle>>();
+        let found = buttons.iter(world).find(|(_, action)| *action == wanted);
+        let entity = found
+            .unwrap_or_else(|| panic!("no button for {wanted:?}"))
+            .0;
+        world.trigger(Activate { entity });
+        world.resource_mut::<Match>().0.step();
+        app.update();
+    }
+
+    #[test]
+    fn buttons_give_orders() {
+        let mut sim = crate::first_match();
+        sim.grant(PLAYER, 5000);
+        let own = sim.battalions()[0].id();
+        let mut app = panel_of(sim, Selection::of([own]));
+        press(&mut app, &Action::Stance(Stance::Hold));
+        let sim = &app.world().resource::<Match>().0;
+        assert_eq!(sim.battalion(own).unwrap().stance(), Stance::Hold);
+
+        let mut sim = sim.clone();
+        let near = sim.buildings()[0].position();
+        let site = sim.nearest_site(PLAYER, "muster_hall", near, 0).unwrap();
+        let hall = sim.found(PLAYER, "muster_hall", site).unwrap();
+        let mut app = panel_of(sim, Selection::of_building(hall));
+        press(&mut app, &Action::Train(hall, "bridgeward".into()));
+        let sim = &app.world().resource::<Match>().0;
+        assert_eq!(sim.building(hall).unwrap().queue().len(), 1);
+    }
+
+    #[test]
+    fn says_what_battalions_and_upgrades_are_for() {
+        let data = GameData::builtin().unwrap();
+        assert_eq!(
+            about_battalion(&data.battalions["bridgeward"])
+                .split(" in ")
+                .next(),
+            Some("15 soldiers")
+        );
+        assert!(about_battalion(&data.battalions["weirbow"]).contains("shoot"));
+        assert!(about_upgrade(&data, "pitch_arrows").starts_with("Burning shots for "));
+        for upgrade in data.upgrades.keys() {
+            assert!(
+                !about_upgrade(&data, upgrade).ends_with("for "),
+                "{upgrade}"
+            );
+        }
     }
 
     #[test]

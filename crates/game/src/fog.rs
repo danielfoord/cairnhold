@@ -97,12 +97,12 @@ impl Plugin for FogPlugin {
     }
 }
 
-fn cells(map: &Map) -> impl Iterator<Item = Cell> + use<> {
+pub fn cells(map: &Map) -> impl Iterator<Item = Cell> + use<> {
     let (width, height) = (map.width(), map.height());
     (0..height).flat_map(move |y| (0..width).map(move |x| Cell::new(x, y)))
 }
 
-fn darkness(view: View, cell: Cell) -> f32 {
+pub fn darkness(view: View, cell: Cell) -> f32 {
     match view.visibility(cell) {
         Visibility::Hidden => 1.0,
         Visibility::Explored => EXPLORED,

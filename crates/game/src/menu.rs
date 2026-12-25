@@ -55,9 +55,9 @@ pub enum Action {
     Step(Item, i32),
 }
 
-/// A run condition: clicks and keys are meant for the match.
-pub fn playing(menu: Res<Menu>, buttons: Query<&Hovered, With<Button>>) -> bool {
-    !menu.open && !buttons.iter().any(|hovered| hovered.get())
+/// A run condition: the settings screen isn't open.
+pub fn closed(menu: Res<Menu>) -> bool {
+    !menu.open
 }
 
 impl Plugin for MenuPlugin {
@@ -184,6 +184,10 @@ fn next_number(choices: &[u32], current: u32, by: i32) -> u32 {
 }
 
 impl Menu {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
     fn toggle(&mut self, settings: &Settings) {
         self.open = !self.open;
         if !self.open && self.changed && self.save {
@@ -251,17 +255,24 @@ pub fn label(text: &str, size: f32, color: Color) -> impl Bundle {
 
 /// A button without what is on it.
 pub fn button_look(width: Val, across: JustifyContent) -> impl Bundle {
+    button_in(Node {
+        width,
+        height: px(28),
+        padding: UiRect::horizontal(px(10)),
+        align_items: AlignItems::Center,
+        justify_content: across,
+        ..default()
+    })
+}
+
+/// A button of any shape.
+pub fn button_in(node: Node) -> impl Bundle {
     (
         Button,
         Hovered::default(),
         Node {
-            width,
-            height: px(28),
-            padding: UiRect::horizontal(px(12)),
             border: UiRect::all(px(1)),
-            align_items: AlignItems::Center,
-            justify_content: across,
-            ..default()
+            ..node
         },
         BackgroundColor(BUTTON),
         BorderColor::all(EDGE),

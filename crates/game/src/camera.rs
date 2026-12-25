@@ -14,7 +14,7 @@ use cairnhold_sim::{Map, Sim};
 use crate::{
     HAZE, Match,
     loading::loaded,
-    menu::{Menu, playing},
+    menu::{Menu, closed},
     options::View,
     selection::PLAYER,
     terrain::drawn_height,
@@ -43,7 +43,19 @@ pub struct Focus {
 
 /// Where the player is steering to. `Focus` follows it smoothly.
 #[derive(Resource)]
-struct Goal(Focus);
+pub struct Goal(Focus);
+
+impl Goal {
+    #[cfg(test)]
+    pub fn at(&self) -> Vec2 {
+        self.0.at
+    }
+
+    /// Moves the view to a place in metres east and north.
+    pub fn look_at(&mut self, at: Vec2, map: &Map) {
+        self.0 = Focus { at, ..self.0 }.limited(map);
+    }
+}
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
@@ -67,7 +79,7 @@ impl Plugin for CameraPlugin {
             .add_systems(
                 Update,
                 (
-                    steer.run_if(resource_exists::<Menu>.and_then(playing)),
+                    steer.run_if(resource_exists::<Menu>.and_then(closed)),
                     follow,
                     place,
                 )

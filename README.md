@@ -57,6 +57,7 @@ disk. Later builds take seconds.
 ## Controls
 
 - Pan: WASD, arrow keys, or the pointer at the window's edge
+- Small map: click or drag to move the view, right click to send the selection
 - Zoom: scroll
 - Rotate: Q and E, or drag with the middle mouse button
 - Select: click, or drag a box. Shift adds or takes out. Escape clears.
@@ -66,7 +67,7 @@ disk. Later builds take seconds.
 - Graphics settings: F10, or the button in the corner
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
-- Build: pick from the list at the top right, then click. R turns the building,
+- Build: with nothing selected, pick from the list at the bottom right, then click. R turns the building,
   Shift places another, and Escape or a right click cancels.
 - Train: click a building, then pick from the list at the bottom right. Right click
   the ground or a battalion to say where new ones go.

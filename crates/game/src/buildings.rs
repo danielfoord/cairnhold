@@ -1,19 +1,24 @@
 //! Draws buildings, and lets the player place them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate, window::PrimaryWindow};
-use cairnhold_sim::{BuildingId, BuildingStats, Claim, Command, Income, Map, Site};
+use cairnhold_sim::{
+    Building, BuildingId, BuildingStats, Cell, Claim, Command, Income, Map, Refusal, Sim, Site,
+    WallPlan,
+};
 
 use crate::{
     Match,
+    builder::Builder,
     hud::{About, GAP, Interface, RIGHT, about_building, panel, tip_line},
     loading::{MakeWorld, loaded},
     menu::{FAINT, Menu, TEXT, button_look, label},
     models,
     selection::{PLAYER, Selection, ground_under},
     terrain::{drawn_height, point},
+    walls::{add_piece, draw_walls, links, wall_cells},
 };
 
 pub const GOLD: Color = Color::srgb(1.0, 0.80, 0.36);
@@ -31,6 +36,8 @@ pub struct Placing(Option<Plan>);
 struct Plan {
     kind: String,
     turns: u8,
+    /// Where a wall that is being dragged starts.
+    from: Option<Cell>,
 }
 
 #[derive(Component)]
@@ -55,7 +62,7 @@ struct BuildList;
 pub struct Choice(pub String);
 
 #[derive(Resource)]
-struct Looks {
+pub struct Looks {
     shapes: BTreeMap<String, Handle<Mesh>>,
     solid: Handle<StandardMaterial>,
     /// For those that have lost half their health.
@@ -66,15 +73,22 @@ struct Looks {
 
 impl Plugin for BuildingsPlugin {
     fn build(&self, app: &mut App) {
-        let plan = self.placing.clone().map(|kind| Plan { kind, turns: 0 });
+        let plan = self.placing.clone().map(|kind| Plan {
+            kind,
+            turns: 0,
+            from: None,
+        });
         app.insert_resource(Placing(plan))
             .add_observer(choose)
-            .add_systems(MakeWorld, (make_looks, draw_buildings).chain())
+            .add_systems(
+                MakeWorld,
+                (make_looks, (draw_buildings, draw_walls)).chain(),
+            )
             .add_systems(Startup, add_list)
             .add_systems(
                 Update,
                 (
-                    draw_buildings.run_if(resource_exists::<Looks>),
+                    (draw_buildings, draw_walls).run_if(resource_exists::<Looks>),
                     sink,
                     show_list,
                     color_prices,
@@ -94,6 +108,14 @@ impl Plugin for BuildingsPlugin {
 /// A run condition: clicks and keys are for placing a building.
 pub fn placing(placing: Res<Placing>) -> bool {
     placing.0.is_some()
+}
+
+impl Looks {
+    pub fn of(&self, building: &Building) -> &Handle<StandardMaterial> {
+        let half =
+            building.is_damaged() && building.health() + building.health() < building.full_health();
+        if half { &self.battered } else { &self.solid }
+    }
 }
 
 fn make_looks(
@@ -184,9 +206,7 @@ fn draw_buildings(
                 .insert(Falling(1.0));
             continue;
         };
-        let half =
-            building.is_damaged() && building.health() + building.health() < building.full_health();
-        let look = if half { &looks.battered } else { &looks.solid };
+        let look = looks.of(building);
         if material.0 != *look {
             material.0 = look.clone();
         }
@@ -215,7 +235,7 @@ fn draw_buildings(
 
 /// How much of a fallen building still shows.
 #[derive(Component)]
-struct Falling(f32);
+pub struct Falling(pub f32);
 
 fn sink(
     mut commands: Commands,
@@ -316,7 +336,11 @@ fn choose(click: On<Activate>, choices: Query<&Choice>, mut placing: ResMut<Plac
     if let Ok(Choice(kind)) = choices.get(click.entity) {
         let turns = placing.0.as_ref().map_or(0, |plan| plan.turns);
         let kind = kind.clone();
-        placing.0 = Some(Plan { kind, turns });
+        placing.0 = Some(Plan {
+            kind,
+            turns,
+            from: None,
+        });
     }
 }
 
@@ -330,6 +354,7 @@ fn place(
     menu: Res<Menu>,
     interface: Interface,
     looks: Res<Looks>,
+    mut meshes: ResMut<Assets<Mesh>>,
     scale: Res<UiScale>,
     previews: Query<Entity, With<Preview>>,
     reason: Single<(&mut Text, &mut TextColor, &mut Node), With<Reason>>,
@@ -365,6 +390,46 @@ fn place(
     let Some(at) = ground_under(current.0.map(), ray) else {
         return;
     };
+    let beside = pointer / scale.0 + Vec2::new(18.0, 14.0);
+    node.left = px(beside.x);
+    node.top = px(beside.y);
+    if stats.wall {
+        let to = Cell::containing(point(at.x, at.y));
+        if buttons.just_pressed(MouseButton::Left) {
+            plan.from = Some(to);
+        }
+        let from = plan.from.unwrap_or(to);
+        let wall = current.0.plan_wall(PLAYER, &plan.kind, from, to);
+        let short = wall.cost > current.0.money(PLAYER);
+        text.0 = about_wall(&wall, short);
+        color.0 = if short { WARNING } else { GOLD };
+        for (fits, look) in [(true, &looks.allowed), (false, &looks.refused)] {
+            let fits = |fine: bool| (fine && !short) == fits;
+            if let Some(shape) = wall_preview(&current.0, &wall, fits) {
+                commands.spawn((
+                    Preview,
+                    Mesh3d(meshes.add(shape)),
+                    MeshMaterial3d(look.clone()),
+                    NotShadowCaster,
+                ));
+            }
+        }
+        if buttons.just_released(MouseButton::Left) && plan.from.is_some() {
+            let kind = plan.kind.clone();
+            current
+                .0
+                .order(PLAYER, Command::BuildWall { kind, from, to });
+            plan.from = None;
+            // With Shift, the next one starts anywhere.
+            if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+                placing.0 = None;
+            }
+        } else if !buttons.pressed(MouseButton::Left) {
+            // The button was let go over a panel.
+            plan.from = None;
+        }
+        return;
+    }
     let site = Site::around(point(at.x, at.y), stats.size, plan.turns);
     let answer = current.0.can_build(PLAYER, &plan.kind, site);
     let earns = stats.income.zip(current.0.would_claim(&plan.kind, site));
@@ -373,9 +438,6 @@ fn place(
         (Ok(()), Some((income, claim))) => (earning(income, claim), GOLD),
         (Ok(()), None) => (String::new(), GOLD),
     };
-    let beside = pointer / scale.0 + Vec2::new(18.0, 14.0);
-    node.left = px(beside.x);
-    node.top = px(beside.y);
     if let Some(shape) = looks.shapes.get(&plan.kind) {
         let look = if answer.is_ok() {
             &looks.allowed
@@ -398,6 +460,43 @@ fn place(
             placing.0 = None;
         }
     }
+}
+
+/// What a wall costs, and what is in its way.
+fn about_wall(wall: &WallPlan, too_expensive: bool) -> String {
+    let mut text = match wall.standing().count() {
+        0 => String::new(),
+        1 => format!("1 piece: {}", wall.cost),
+        many => format!("{many} pieces: {}", wall.cost),
+    };
+    let obstacle = wall.pieces.iter().find_map(|(_, answer)| answer.err());
+    let obstacle = obstacle.or(too_expensive.then_some(Refusal::TooExpensive));
+    if let Some(obstacle) = obstacle {
+        if !text.is_empty() {
+            text += "\n";
+        }
+        text += &obstacle.to_string();
+    }
+    text
+}
+
+/// The pieces of a planned wall that can stand, or those that can't.
+fn wall_preview(sim: &Sim, wall: &WallPlan, wanted: impl Fn(bool) -> bool) -> Option<Mesh> {
+    let mut own = wall_cells(sim.buildings().iter());
+    own.retain(|_, owner| *owner == PLAYER);
+    let planned: BTreeSet<_> = wall
+        .pieces
+        .iter()
+        .map(|(cell, _)| (cell.x, cell.y))
+        .collect();
+    let mut f = Builder::default();
+    for &(cell, answer) in &wall.pieces {
+        if wanted(answer.is_ok()) && sim.map().contains(cell) {
+            let is_wall = |at| own.contains_key(&at) || planned.contains(&at);
+            add_piece(&mut f, sim.map(), cell, links(cell, is_wall), Vec3::ZERO);
+        }
+    }
+    (!f.positions.is_empty()).then(|| f.build())
 }
 
 /// What a building would earn on the land it gets.

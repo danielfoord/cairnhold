@@ -255,6 +255,9 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     if stats.command_points > 0 {
         uses.push(format!("Army limit +{}", stats.command_points));
     }
+    if stats.wall {
+        uses.push("Nobody gets through it. Drag to place it. This is the price of 2 m".into());
+    }
     if stats.haven {
         uses.push("Battalions get new soldiers near it".into());
     }

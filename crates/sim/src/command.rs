@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{BattalionId, BuildingId, Destination, Rally, Site, Stance};
+use crate::{BattalionId, BuildingId, Cell, Destination, Rally, Site, Stance};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
@@ -41,6 +41,9 @@ pub enum Command {
     Repair { building: BuildingId },
     /// Start a building. Nothing happens if it can't stand there.
     Build { kind: String, site: Site },
+    /// Start the pieces of a wall between two cells. Nothing happens if the player
+    /// can't pay for all that can stand.
+    BuildWall { kind: String, from: Cell, to: Cell },
     /// Pay for a battalion and add it to a building's queue, if there is room.
     Train { building: BuildingId, kind: String },
     /// Take a battalion out of a queue and get its price back. 0 is the first.

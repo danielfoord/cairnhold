@@ -44,6 +44,7 @@ pub enum Armour {
     /// Lighter buildings of the Hollow Court.
     Shelter,
     Fortress,
+    Wall,
 }
 
 /// One blow or shot.
@@ -72,7 +73,7 @@ impl DamageType {
 }
 
 impl Armour {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -93,6 +94,7 @@ impl Armour {
         Self::Farm,
         Self::Shelter,
         Self::Fortress,
+        Self::Wall,
     ];
 }
 

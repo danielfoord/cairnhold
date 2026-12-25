@@ -87,6 +87,17 @@
             (experience: 4000, health: 1500, speed: 125),
         ],
     ),
+    // Each piece is 2 m long.
+    "wall": (
+        name: "Wall",
+        faction: Valemark,
+        cost: 25,
+        build_time: 20.0,
+        health: 1500.0,
+        armour: Wall,
+        size: (1, 1),
+        wall: true,
+    ),
     "heartwood": (
         name: "Heartwood",
         faction: HollowCourt,

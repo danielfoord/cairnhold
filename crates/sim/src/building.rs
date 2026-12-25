@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::economy::{Claim, Income};
 use crate::path::FlowField;
+use crate::training::{Rally, Training};
 use crate::{
     Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
 };
@@ -35,6 +36,9 @@ pub struct BuildingStats {
     pub claims: Fx,
     #[serde(default)]
     pub income: Option<Income>,
+    /// The battalions it trains, by their names in the data.
+    #[serde(default)]
+    pub trains: Vec<String>,
     /// What it adds to its owner's limit.
     #[serde(default)]
     pub command_points: u32,
@@ -82,6 +86,8 @@ pub struct Building {
     pub(crate) claim: Claim,
     /// Ticks since it last paid.
     pub(crate) earned_for: u32,
+    pub(crate) queue: Vec<Training>,
+    pub(crate) rally: Option<Rally>,
 }
 
 impl fmt::Display for Refusal {
@@ -233,6 +239,11 @@ impl Building {
         self.site.middle(self.stats.size)
     }
 
+    /// Whether a point is inside it.
+    pub fn covers(&self, point: Vec2) -> bool {
+        self.site.distance(self.stats.size, point) == Fx::ZERO
+    }
+
     /// From 0 when it is started to 1 when it is finished.
     pub fn progress(&self) -> Fx {
         let whole = self.stats.build_ticks().max(1);
@@ -368,6 +379,8 @@ impl Sim {
             built: 0,
             claim: Claim::default(),
             earned_for: 0,
+            queue: Vec::new(),
+            rally: None,
         });
         self.share_land();
         self.find_new_routes();

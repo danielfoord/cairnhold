@@ -21,6 +21,7 @@ mod rng;
 mod rules;
 mod shoot;
 mod steering;
+mod training;
 mod veterans;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,6 +38,7 @@ pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
+pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
 
 /// Simulation steps per second of game time.
@@ -158,6 +160,7 @@ impl Sim {
         }
         self.raise();
         self.earn();
+        self.train_all();
         self.flee();
         self.chase();
         for battalion in &mut self.battalions {
@@ -254,6 +257,11 @@ impl Sim {
             Command::Build { kind, site } => {
                 self.buy_building(player, &kind, site);
             }
+            Command::Train { building, kind } => self.train(player, building, &kind),
+            Command::CancelTraining { building, place } => {
+                self.cancel_training(player, building, place);
+            }
+            Command::SetRally { building, rally } => self.set_rally(player, building, rally),
         }
     }
 

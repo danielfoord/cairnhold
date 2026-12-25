@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 
 use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
-use cairnhold_sim::{Battalion, BattalionId, Command, Destination, Map, PlayerId, Stance};
+use cairnhold_sim::{
+    Battalion, BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Stance,
+};
 
 use crate::{
     Match,
@@ -13,6 +15,7 @@ use crate::{
     menu::{Menu, playing},
     soldiers::Drawn,
     terrain::{drawn_height, point},
+    training::building_under,
 };
 
 /// The player at this computer.
@@ -28,11 +31,15 @@ const MARK_TIME: f32 = 0.7;
 pub struct SelectionPlugin {
     /// Start with all of the player's battalions selected.
     pub all: bool,
+    /// Start with the first building of this kind selected.
+    pub building: Option<String>,
 }
 
 #[derive(Resource, Default)]
 pub struct Selection {
     chosen: BTreeSet<BattalionId>,
+    /// One of the player's buildings, when no battalions are chosen.
+    building: Option<BuildingId>,
     groups: [BTreeSet<BattalionId>; 10],
 }
 
@@ -57,9 +64,9 @@ struct Description;
 struct OrderMark(Timer);
 
 #[derive(Resource)]
-struct MarkLook {
+pub struct MarkLook {
     ring: Handle<Mesh>,
-    selected: Handle<StandardMaterial>,
+    pub selected: Handle<StandardMaterial>,
     ordered: Handle<StandardMaterial>,
     attack: Handle<StandardMaterial>,
 }
@@ -71,6 +78,11 @@ impl Plugin for SelectionPlugin {
             let battalions = app.world().resource::<Match>().0.battalions();
             let own = battalions.iter().filter(|b| b.owner() == PLAYER);
             selection.chosen = own.map(|b| b.id()).collect();
+        }
+        if let Some(kind) = &self.building {
+            let buildings = app.world().resource::<Match>().0.buildings();
+            let mut own = buildings.iter().filter(|b| b.owner() == PLAYER);
+            selection.building = own.find(|b| b.kind() == kind).map(|b| b.id());
         }
         app.insert_resource(selection)
             .init_resource::<Presses>()
@@ -96,6 +108,10 @@ impl Plugin for SelectionPlugin {
 }
 
 impl Selection {
+    pub fn building(&self) -> Option<BuildingId> {
+        self.building
+    }
+
     /// Replaces the selection. When adding, picks what isn't chosen yet; if all of
     /// it is, takes it out instead.
     fn pick(&mut self, picked: BTreeSet<BattalionId>, adding: bool) {
@@ -115,6 +131,7 @@ impl Selection {
     /// Selects a group. An empty group changes nothing.
     fn recall_group(&mut self, number: usize) {
         if !self.groups[number].is_empty() {
+            self.building = None;
             self.chosen = self.groups[number].clone();
         }
     }
@@ -179,6 +196,7 @@ fn select(
 ) {
     if keys.just_pressed(KeyCode::Escape) {
         selection.chosen.clear();
+        selection.building = None;
         presses.select = None;
     }
     let Some(pointer) = window.cursor_position() else {
@@ -206,6 +224,11 @@ fn select(
         in_box(Rect::from_corners(start, pointer), soldiers)
     };
     let adding = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    selection.building = None;
+    if picked.is_empty() && !adding && start.distance(pointer) < DRAG {
+        let ray = camera.viewport_to_world(eye, pointer).ok();
+        selection.building = ray.and_then(|ray| building_under(&current.0, ray));
+    }
     selection.pick(picked, adding);
 }
 
@@ -259,13 +282,35 @@ fn order(
     if buttons.just_pressed(MouseButton::Right) {
         presses.order = Some(pointer);
     }
-    if !buttons.just_released(MouseButton::Right) || selection.chosen.is_empty() {
+    if !buttons.just_released(MouseButton::Right) {
         return;
     }
     let Some(start) = presses.order.take() else {
         return;
     };
     let (camera, eye) = *camera;
+    if let Some(building) = selection.building {
+        let own = drawn.iter().filter_map(|(drawn, transform)| {
+            let owner = current.0.battalion(drawn.battalion)?.owner();
+            let chest = transform.translation() + Vec3::Y;
+            let at = camera.world_to_viewport(eye, chest).ok()?;
+            (owner == PLAYER).then_some((drawn.battalion, at))
+        });
+        let place = || {
+            let ray = camera.viewport_to_world(eye, pointer).ok()?;
+            let at = ground_under(current.0.map(), ray)?;
+            Some(Rally::To(point(at.x, at.y)))
+        };
+        if let Some(rally) = at_click(pointer, own).map(Rally::Join).or_else(place) {
+            current
+                .0
+                .order(PLAYER, Command::SetRally { building, rally });
+        }
+        return;
+    }
+    if selection.chosen.is_empty() {
+        return;
+    }
     let enemies = drawn.iter().filter_map(|(drawn, transform)| {
         let owner = current.0.battalion(drawn.battalion)?.owner();
         let chest = transform.translation() + Vec3::Y;

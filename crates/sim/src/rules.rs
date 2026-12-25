@@ -50,16 +50,16 @@ impl CommandPoints {
 }
 
 impl Sim {
+    /// Battalions in training count too.
     pub fn command_points(&self, player: PlayerId) -> CommandPoints {
         let rules = &self.data.rules;
-        let own = self.battalions.iter().filter(|b| b.owner == player);
         let finished = self
             .buildings
             .iter()
             .filter(|b| b.owner == player && b.is_finished());
         let bonus: u32 = finished.map(|b| b.stats.command_points).sum();
         CommandPoints {
-            used: own.map(|b| b.stats.command_points).sum(),
+            used: self.fielded(player) + self.in_training(player),
             allowed: (rules.command_points + bonus).min(rules.most_command_points),
         }
     }

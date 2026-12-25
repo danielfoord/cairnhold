@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{BattalionId, Destination, Site, Stance};
+use crate::{BattalionId, BuildingId, Destination, Rally, Site, Stance};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
@@ -34,6 +34,12 @@ pub enum Command {
     },
     /// Start a building. Nothing happens if it can't stand there.
     Build { kind: String, site: Site },
+    /// Pay for a battalion and add it to a building's queue, if there is room.
+    Train { building: BuildingId, kind: String },
+    /// Take a battalion out of a queue and get its price back. 0 is the first.
+    CancelTraining { building: BuildingId, place: usize },
+    /// Say where a building's new battalions go.
+    SetRally { building: BuildingId, rally: Rally },
 }
 
 /// Commands waiting for their tick.

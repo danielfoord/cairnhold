@@ -20,6 +20,8 @@ pub struct BattalionStats {
     pub faction: Faction,
     /// Price of the battalion.
     pub cost: u32,
+    /// Seconds that it takes to train.
+    pub train_time: Fx,
     /// How much of its owner's limit it takes up.
     pub command_points: u32,
     pub soldiers: u32,
@@ -155,6 +157,7 @@ impl BattalionStats {
                 "files",
                 "must be from 1 to the number of soldiers",
             ),
+            (self.train_time > Fx::ZERO, "train_time", "must be above 0"),
             (self.spacing >= Fx::HALF, "spacing", "must be at least 0.5"),
             (self.speed > Fx::ZERO, "speed", "must be above 0"),
             (self.health > Fx::ZERO, "health", "must be above 0"),
@@ -227,7 +230,7 @@ impl BattalionStats {
 mod tests {
     use super::*;
 
-    const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, cost: 100, command_points: 60, soldiers: 4, files: 2,
+    const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, cost: 100, train_time: 20.0, command_points: 60, soldiers: 4, files: 2,
         spacing: 1.5, speed: 3.0, health: 50.0, armour: Soldier,
         attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0, morale: 100.0)}"#;
 
@@ -310,6 +313,25 @@ mod tests {
             error,
             "test.ron: hut: size must be from 1 to 12 cells each way"
         );
+    }
+
+    #[test]
+    fn every_battalion_is_trained_by_one_building_of_its_faction() {
+        let data = GameData::builtin().unwrap();
+        for (kind, stats) in &data.battalions {
+            let trainers: Vec<_> = data
+                .buildings
+                .values()
+                .filter(|building| building.trains.contains(kind))
+                .map(|building| building.faction)
+                .collect();
+            assert_eq!(trainers, [stats.faction], "{kind}");
+        }
+        for building in data.buildings.values() {
+            for kind in &building.trains {
+                assert!(data.battalions.contains_key(kind), "no {kind}");
+            }
+        }
     }
 
     #[test]

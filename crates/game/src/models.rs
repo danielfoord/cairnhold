@@ -680,6 +680,13 @@ fn way_in(f: &mut Builder, at: Vec3, out: Vec3, size: f32) {
     }
 }
 
+/// Marks where new battalions go.
+pub fn rally_flag() -> Mesh {
+    let mut f = Builder::default();
+    banner(&mut f, Vec3::ZERO, 3.6, v(0.62, 0.40, 0.06), PLASTER, WOOD);
+    f.build()
+}
+
 fn green_banner(f: &mut Builder, at: Vec3, height: f32) {
     banner(f, at, height, v(0.085, 0.120, 0.024), AMBER, BONE);
 }

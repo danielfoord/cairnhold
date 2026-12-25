@@ -60,13 +60,16 @@ pub struct Map {
     /// One per cell corner, so one more each way than there are cells.
     heights: Vec<Fx>,
     ground: Vec<Ground>,
+    /// Cells under buildings.
+    built_on: Vec<bool>,
     /// A number for each cell, shared by all cells that can be walked between.
     /// Zero where nobody can walk.
     regions: Vec<u32>,
     checksum: u64,
 }
 
-/// The map is large and doesn't change, so its hash is worked out only once.
+/// The map is large and its ground doesn't change, so its hash is worked out only
+/// once. The cells under buildings follow from the match's list of buildings.
 impl Hash for Map {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.checksum.hash(state);
@@ -83,6 +86,7 @@ impl Map {
             height,
             heights,
             regions: regions(width, height, |i| ground[i].passable()),
+            built_on: vec![false; ground.len()],
             ground,
             checksum,
         }
@@ -207,7 +211,40 @@ impl Map {
     }
 
     pub fn passable(&self, cell: Cell) -> bool {
-        self.ground(cell).passable()
+        self.ground(cell).passable() && !self.is_built_on(cell)
+    }
+
+    pub fn is_built_on(&self, cell: Cell) -> bool {
+        self.contains(cell) && self.built_on[self.index(cell)]
+    }
+
+    fn index(&self, cell: Cell) -> usize {
+        (cell.y * self.width + cell.x) as usize
+    }
+
+    /// Closes the cells under a new building.
+    pub(crate) fn build_on(&mut self, cells: &[Cell]) {
+        for &cell in cells {
+            let index = self.index(cell);
+            self.built_on[index] = true;
+        }
+        self.regions = self.regions_without(&[]);
+    }
+
+    /// Whether closing these cells would cut some open ground off from the rest.
+    pub(crate) fn would_split(&self, cells: &[Cell]) -> bool {
+        let count = |regions: &[u32]| regions.iter().max().copied().unwrap_or_default();
+        count(&self.regions_without(cells)) > count(&self.regions)
+    }
+
+    fn regions_without(&self, closed: &[Cell]) -> Vec<u32> {
+        let mut open: Vec<bool> = (0..self.ground.len())
+            .map(|i| self.ground[i].passable() && !self.built_on[i])
+            .collect();
+        for &cell in closed {
+            open[self.index(cell)] = false;
+        }
+        regions(self.width, self.height, |i| open[i])
     }
 
     /// The cell nearest to `wanted` that can be walked to from `from`, or simply the

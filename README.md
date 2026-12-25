@@ -65,6 +65,8 @@ disk. Later builds take seconds.
 - Graphics settings: F10, or the button in the corner
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
+- Build: pick from the list at the top right, then click. R turns the building,
+  Shift places another, and Escape or a right click cancels.
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout

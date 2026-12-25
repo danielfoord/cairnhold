@@ -45,3 +45,33 @@ haven't been compared with the files of BFME2 itself.
 
 `task headless -- --matchups 20` fights every pair and whole armies of the same
 cost.
+
+## Buildings
+
+Cost, build time and health come from these buildings in the same files:
+
+| Ours | From | Cost | Seconds | Health |
+| --- | --- | ---: | ---: | ---: |
+| Bridgehold | Men fortress | 5000 | 120 | 7500 |
+| Millstead | Gondor farm | 300 | 15 | 2000 |
+| Muster Hall | Gondor barracks | 300 | 30 | 3000 |
+| Weir Range | Gondor archery range | 300 | 30 | 3000 |
+| Ford Stables | Gondor stable | 600 | 30 | 3000 |
+| Hammer Mill | Gondor forge | 1000 | 60 | 1500 |
+| Heartwood | Goblin fortress | 5000 | 120 | 7500 |
+| Rootdelve | Goblin mine shaft | 300 | 15 | 2000 |
+| Moss Warren | Goblin cave | 400 | 30 | 1500 |
+| Thorn Hollow | Goblin fissure | 600 | 30 | 1500 |
+| Stag Ring | Goblin spider pit | 600 | 30 | 1500 |
+| Ember Hoard | Goblin treasure trove | 1000 | 45 | 1500 |
+
+Ours alone:
+
+- Sizes are near theirs, rounded to cells of 2 m. The source has no size for the
+  farm, the fortresses, the barracks, the archery range, the cave, the fissure or
+  the spider pit.
+- The ground under a building may rise 2 m. Theirs is 1 m, which left only a tenth
+  of our open ground for a fortress.
+- Nobody can build within 30 m of an enemy's building, or where it would cut some
+  open ground off from the rest.
+- Buildings go up by themselves. In BFME2 a builder has to walk there.

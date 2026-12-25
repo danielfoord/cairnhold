@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::settings::Preset;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -13,7 +13,8 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --bench       measure 1,000 marching soldiers without a window, then quit
   --quality     graphics for this run only, instead of the saved settings
   --settings    start with the settings screen open
-  --fight       start with the two armies attacking each other";
+  --fight       start with the two armies attacking each other
+  --build       start with a kind of building ready to place, such as millstead";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +34,7 @@ pub struct Options {
     pub quality: Option<Preset>,
     pub settings: bool,
     pub fight: bool,
+    pub build: Option<String>,
 }
 
 impl Options {
@@ -48,6 +50,7 @@ impl Options {
                 "--bench" => options.bench = true,
                 "--settings" => options.settings = true,
                 "--fight" => options.fight = true,
+                "--build" => options.build = Some(value()?),
                 "--quality" => {
                     let name = value()?;
                     let preset = Preset::parse(&name);
@@ -101,6 +104,7 @@ mod tests {
         for args in [
             &["--screenshot"][..],
             &["--picture", "a.png"],
+            &["--build"],
             &["--view", "1,2,3"],
             &["--quality", "best"],
             &["--view", "1,2,3,NaN"],

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{BattalionId, Destination, Stance};
+use crate::{BattalionId, Destination, Site, Stance};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
@@ -32,6 +32,8 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         target: BattalionId,
     },
+    /// Start a building. Nothing happens if it can't stand there.
+    Build { kind: String, site: Site },
 }
 
 /// Commands waiting for their tick.

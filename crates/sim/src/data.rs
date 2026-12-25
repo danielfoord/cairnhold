@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, Fx};
+use crate::{Armour, Attack, BuildingStats, Fx};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -87,6 +87,7 @@ impl std::error::Error for DataError {}
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GameData {
     pub battalions: BTreeMap<String, BattalionStats>,
+    pub buildings: BTreeMap<String, BuildingStats>,
 }
 
 impl GameData {
@@ -98,7 +99,8 @@ impl GameData {
         )
     }
 
-    /// Reads battalion stats from text. `file` is only used in errors.
+    /// Reads battalion stats from text, to use with the game's own buildings. `file`
+    /// is only used in errors.
     pub fn parse(file: &str, text: &str) -> Result<Self, DataError> {
         let error = |problem: String| DataError {
             file: file.into(),
@@ -111,8 +113,28 @@ impl GameData {
                 .check()
                 .map_err(|(field, rule)| error(format!("{id}: {field} {rule}")))?;
         }
-        Ok(Self { battalions })
+        let buildings =
+            parse_buildings("buildings.ron", include_str!("../../../data/buildings.ron"))?;
+        Ok(Self {
+            battalions,
+            buildings,
+        })
     }
+}
+
+fn parse_buildings(file: &str, text: &str) -> Result<BTreeMap<String, BuildingStats>, DataError> {
+    let error = |problem: String| DataError {
+        file: file.into(),
+        problem,
+    };
+    let buildings: BTreeMap<String, BuildingStats> =
+        ron::from_str(text).map_err(|e| error(e.to_string()))?;
+    for (id, stats) in &buildings {
+        stats
+            .check()
+            .map_err(|(field, rule)| error(format!("{id}: {field} {rule}")))?;
+    }
+    Ok(buildings)
 }
 
 impl BattalionStats {
@@ -273,5 +295,25 @@ mod tests {
     fn wrong_types_give_the_line() {
         let error = error_after("speed: 3.0", "speed: \"fast\"");
         assert!(error.starts_with("test.ron: 2:"), "{error}");
+    }
+
+    #[test]
+    fn building_errors_name_the_building_and_field() {
+        let text = r#"{"hut": (name: "Hut", faction: Valemark, cost: 1, build_time: 1.0,
+            health: 1.0, size: (2, 13))}"#;
+        let error = parse_buildings("test.ron", text).unwrap_err().to_string();
+        assert_eq!(
+            error,
+            "test.ron: hut: size must be from 1 to 12 cells each way"
+        );
+    }
+
+    #[test]
+    fn every_faction_has_one_kind_of_fortress() {
+        let data = GameData::builtin().unwrap();
+        for faction in data.buildings.values().map(|b| b.faction) {
+            let own = data.buildings.values().filter(|b| b.faction == faction);
+            assert_eq!(own.filter(|b| b.haven).count(), 1, "{faction:?}");
+        }
     }
 }

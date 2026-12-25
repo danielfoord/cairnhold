@@ -1,0 +1,424 @@
+//! Buildings: where they may stand, and how they go up.
+
+use std::fmt;
+use std::sync::Arc;
+
+use serde::Deserialize;
+
+use crate::path::FlowField;
+use crate::{
+    Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
+};
+
+/// Metres that the ground under a building may rise or fall.
+const SLOPE: Fx = Fx::from_int(2);
+/// Metres around a building where its owner's enemies can't build.
+pub const TERRITORY: i32 = 30;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BuildingId(pub u32);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildingStats {
+    pub name: String,
+    pub faction: Faction,
+    pub cost: u32,
+    /// Seconds.
+    pub build_time: Fx,
+    pub health: Fx,
+    /// Cells across the front, and from front to back.
+    pub size: (i32, i32),
+    /// Whether battalions get replacements near it.
+    #[serde(default)]
+    pub haven: bool,
+}
+
+/// A place for a building.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Site {
+    /// The south-west cell.
+    pub corner: Cell,
+    /// Quarter turns to the left. The front faces south without any.
+    pub turns: u8,
+}
+
+/// Why a building can't stand somewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    NotYours,
+    OffMap,
+    BadGround,
+    TooSteep,
+    Occupied,
+    EnemyLand,
+    SoldiersInTheWay,
+    BlocksTheWay,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Building {
+    pub(crate) id: BuildingId,
+    pub(crate) owner: PlayerId,
+    pub(crate) kind: String,
+    pub(crate) stats: BuildingStats,
+    pub(crate) site: Site,
+    /// Ticks that it has been going up.
+    pub(crate) built: u32,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotYours => "Your side can't build this",
+            Self::OffMap => "Outside the map",
+            Self::BadGround => "Needs open grass",
+            Self::TooSteep => "Too steep",
+            Self::Occupied => "Another building is in the way",
+            Self::EnemyLand => "Too close to an enemy building",
+            Self::SoldiersInTheWay => "Soldiers are in the way",
+            Self::BlocksTheWay => "Would block the only way through",
+        })
+    }
+}
+
+impl BuildingStats {
+    pub(crate) fn check(&self) -> Result<(), (&'static str, &'static str)> {
+        let sides = 1..=12;
+        let rules = [
+            (!self.name.is_empty(), "name", "must not be empty"),
+            (self.build_time > Fx::ZERO, "build_time", "must be above 0"),
+            (self.health > Fx::ZERO, "health", "must be above 0"),
+            (
+                sides.contains(&self.size.0) && sides.contains(&self.size.1),
+                "size",
+                "must be from 1 to 12 cells each way",
+            ),
+        ];
+        match rules.into_iter().find(|(ok, ..)| !ok) {
+            Some((_, field, rule)) => Err((field, rule)),
+            None => Ok(()),
+        }
+    }
+
+    fn build_ticks(&self) -> u32 {
+        (self.build_time * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32
+    }
+}
+
+impl Site {
+    /// The site whose middle is as near as possible to a point.
+    pub fn around(point: Vec2, size: (i32, i32), turns: u8) -> Self {
+        let (east, north) = turned(size, turns);
+        let half = |cells: i32| Fx::ratio(cells * CELL_SIZE, 2);
+        let to_nearest = Fx::ratio(CELL_SIZE, 2);
+        let corner = Vec2::new(
+            point.x - half(east) + to_nearest,
+            point.y - half(north) + to_nearest,
+        );
+        Self {
+            corner: Cell::containing(corner),
+            turns: turns % 4,
+        }
+    }
+
+    /// Cells it covers to the east and to the north.
+    pub fn extent(&self, size: (i32, i32)) -> (i32, i32) {
+        turned(size, self.turns)
+    }
+
+    pub fn cells(&self, size: (i32, i32)) -> impl Iterator<Item = Cell> + use<> {
+        let (east, north) = self.extent(size);
+        let corner = self.corner;
+        (0..north).flat_map(move |y| (0..east).map(move |x| Cell::new(corner.x + x, corner.y + y)))
+    }
+
+    pub fn middle(&self, size: (i32, i32)) -> Vec2 {
+        let (east, north) = self.extent(size);
+        let along = |corner: i32, cells: i32| Fx::ratio((2 * corner + cells) * CELL_SIZE, 2);
+        Vec2::new(along(self.corner.x, east), along(self.corner.y, north))
+    }
+
+    /// The way the front faces.
+    pub fn facing(&self) -> Vec2 {
+        match self.turns % 4 {
+            0 => Vec2::from_ints(0, -1),
+            1 => Vec2::from_ints(1, 0),
+            2 => Vec2::from_ints(0, 1),
+            _ => Vec2::from_ints(-1, 0),
+        }
+    }
+
+    /// Just outside the middle of the front.
+    pub fn door(&self, size: (i32, i32)) -> Vec2 {
+        let out = Fx::from_int(size.1 + 1) * Fx::ratio(CELL_SIZE, 2);
+        self.middle(size) + self.facing() * out
+    }
+
+    /// Metres from a point to the nearest edge, or zero inside.
+    fn distance(&self, size: (i32, i32), point: Vec2) -> Fx {
+        let (east, north) = self.extent(size);
+        let outside = |at: Fx, corner: i32, cells: i32| {
+            let low = Fx::from_int(corner * CELL_SIZE);
+            let high = Fx::from_int((corner + cells) * CELL_SIZE);
+            (low - at).max(at - high).max(Fx::ZERO)
+        };
+        Vec2::new(
+            outside(point.x, self.corner.x, east),
+            outside(point.y, self.corner.y, north),
+        )
+        .length()
+    }
+}
+
+fn turned((across, deep): (i32, i32), turns: u8) -> (i32, i32) {
+    if turns.is_multiple_of(2) {
+        (across, deep)
+    } else {
+        (deep, across)
+    }
+}
+
+impl Building {
+    pub fn id(&self) -> BuildingId {
+        self.id
+    }
+
+    pub fn owner(&self) -> PlayerId {
+        self.owner
+    }
+
+    /// Its name in the data.
+    pub fn kind(&self) -> &str {
+        &self.kind
+    }
+
+    pub fn stats(&self) -> &BuildingStats {
+        &self.stats
+    }
+
+    pub fn site(&self) -> Site {
+        self.site
+    }
+
+    pub fn position(&self) -> Vec2 {
+        self.site.middle(self.stats.size)
+    }
+
+    /// From 0 when it is started to 1 when it is finished.
+    pub fn progress(&self) -> Fx {
+        let whole = self.stats.build_ticks().max(1);
+        Fx::ratio(self.built.min(whole) as i32, whole as i32)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.built >= self.stats.build_ticks()
+    }
+}
+
+/// Whether the ground itself can carry a building.
+fn ground_allows(map: &Map, size: (i32, i32), site: Site) -> Result<(), Refusal> {
+    if site.cells(size).any(|cell| !map.contains(cell)) {
+        return Err(Refusal::OffMap);
+    }
+    if site
+        .cells(size)
+        .any(|cell| map.ground(cell) != Ground::Grass)
+    {
+        return Err(Refusal::BadGround);
+    }
+    let (east, north) = site.extent(size);
+    let heights = (0..=north).flat_map(|y| {
+        (0..=east).map(move |x| map.corner_height(site.corner.x + x, site.corner.y + y))
+    });
+    let first = map.corner_height(site.corner.x, site.corner.y);
+    let (low, high) = heights.fold((first, first), |(low, high), height| {
+        (low.min(height), high.max(height))
+    });
+    if high - low > SLOPE {
+        return Err(Refusal::TooSteep);
+    }
+    Ok(())
+}
+
+impl Sim {
+    /// Whether a player may put a building there now, and if not, why.
+    pub fn can_build(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
+        let own = self.players.get(&player);
+        let stats = self.data.buildings.get(kind);
+        let (Some(own), Some(stats)) = (own, stats) else {
+            return Err(Refusal::NotYours);
+        };
+        if own.faction != stats.faction {
+            return Err(Refusal::NotYours);
+        }
+        let size = stats.size;
+        ground_allows(&self.map, size, site)?;
+        if site.cells(size).any(|cell| self.map.is_built_on(cell)) {
+            return Err(Refusal::Occupied);
+        }
+        let middle = site.middle(size);
+        let near_enemy = self.buildings.iter().any(|building| {
+            building.owner != player
+                && building.site.distance(building.stats.size, middle) < Fx::from_int(TERRITORY)
+        });
+        if near_enemy {
+            return Err(Refusal::EnemyLand);
+        }
+        let inside = |point: Vec2| site.distance(size, point) == Fx::ZERO;
+        let stands_there =
+            |b: &Battalion| inside(b.position) || b.soldiers.iter().any(|s| inside(s.position));
+        if self.battalions.iter().any(stands_there) {
+            return Err(Refusal::SoldiersInTheWay);
+        }
+        let cells: Vec<Cell> = site.cells(size).collect();
+        if self.map.would_split(&cells) {
+            return Err(Refusal::BlocksTheWay);
+        }
+        Ok(())
+    }
+
+    /// The nearest place to a point where a player may put a building now.
+    pub fn nearest_site(
+        &self,
+        player: PlayerId,
+        kind: &str,
+        point: Vec2,
+        turns: u8,
+    ) -> Option<Site> {
+        let size = self.data.buildings.get(kind)?.size;
+        let wanted = Site::around(point, size, turns).corner;
+        let far = |cell: &Cell| {
+            let (x, y) = (cell.x - wanted.x, cell.y - wanted.y);
+            x * x + y * y
+        };
+        let (width, height) = (self.map.width(), self.map.height());
+        let mut corners: Vec<Cell> = (0..height)
+            .flat_map(|y| (0..width).map(move |x| Cell::new(x, y)))
+            .collect();
+        corners.sort_by_key(far);
+        corners
+            .into_iter()
+            .map(|corner| Site { corner, turns })
+            .find(|&site| self.can_build(player, kind, site).is_ok())
+    }
+
+    /// Starts a building, if it may stand there.
+    pub(crate) fn build(&mut self, player: PlayerId, kind: &str, site: Site) -> Option<BuildingId> {
+        self.can_build(player, kind, site).ok()?;
+        let stats = self.data.buildings.get(kind)?.clone();
+        let id = BuildingId(self.next_building);
+        self.next_building += 1;
+        let cells: Vec<Cell> = site.cells(stats.size).collect();
+        self.map.build_on(&cells);
+        self.buildings.push(Building {
+            id,
+            owner: player,
+            kind: kind.into(),
+            stats,
+            site,
+            built: 0,
+        });
+        self.find_new_routes();
+        Some(id)
+    }
+
+    /// Adds a finished building. For setting up a match, not for use during one.
+    pub fn found(
+        &mut self,
+        player: PlayerId,
+        kind: &str,
+        site: Site,
+    ) -> Result<BuildingId, Refusal> {
+        self.can_build(player, kind, site)?;
+        let id = self.build(player, kind, site).ok_or(Refusal::NotYours)?;
+        let index = self.buildings.len() - 1;
+        self.buildings[index].built = self.buildings[index].stats.build_ticks();
+        self.finish(index);
+        Ok(id)
+    }
+
+    /// Continues the buildings that are going up.
+    pub(crate) fn raise(&mut self) {
+        for index in 0..self.buildings.len() {
+            if !self.buildings[index].is_finished() {
+                self.buildings[index].built += 1;
+                if self.buildings[index].is_finished() {
+                    self.finish(index);
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self, index: usize) {
+        let building = &self.buildings[index];
+        if building.stats.haven {
+            let door = building.site.door(building.stats.size);
+            self.add_haven(building.owner, door);
+        }
+    }
+
+    /// Keeps battalions from walking where they no longer can.
+    fn find_new_routes(&mut self) {
+        let map = &self.map;
+        for battalion in &mut self.battalions {
+            let from = battalion.position;
+            let route = |at: Vec2| Some(Arc::new(FlowField::new(map, Cell::containing(at))));
+            battalion.post = map.nearest_open_point(battalion.post, from);
+            if let Some(to) = &mut battalion.destination {
+                to.at = map.nearest_open_point(to.at, from);
+                battalion.route = route(to.at);
+            }
+            if let Some(march) = &mut battalion.march {
+                march.to.at = map.nearest_open_point(march.to.at, from);
+                march.route = route(march.to.at);
+            }
+        }
+    }
+
+    pub fn buildings(&self) -> &[Building] {
+        &self.buildings
+    }
+
+    pub fn building(&self, id: BuildingId) -> Option<&Building> {
+        let index = self.buildings.binary_search_by_key(&id, |b| b.id).ok()?;
+        self.buildings.get(index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: (i32, i32) = (5, 3);
+
+    #[test]
+    fn a_site_turns_around_its_middle() {
+        let point = Vec2::from_ints(41, 41);
+        for turns in 0..4 {
+            let site = Site::around(point, SIZE, turns);
+            assert_eq!(site.cells(SIZE).count(), 15);
+            let off = site.middle(SIZE) - point;
+            assert!(off.length() <= Fx::ratio(3, 2), "{off:?} off");
+            // The door is outside, on the side that the front faces.
+            let door = site.door(SIZE);
+            assert!(site.cells(SIZE).all(|cell| cell != Cell::containing(door)));
+            assert_eq!(site.distance(SIZE, door), Fx::ONE);
+        }
+        assert_eq!(Site::around(point, SIZE, 1).extent(SIZE), (3, 5));
+    }
+
+    #[test]
+    fn distance_is_zero_inside_and_grows_outside() {
+        let site = Site {
+            corner: Cell::new(5, 5),
+            turns: 0,
+        };
+        assert_eq!(site.distance(SIZE, Vec2::from_ints(12, 12)), Fx::ZERO);
+        assert_eq!(
+            site.distance(SIZE, Vec2::from_ints(24, 12)),
+            Fx::from_int(4)
+        );
+        assert_eq!(site.distance(SIZE, Vec2::from_ints(7, 20)).floor(), 5);
+    }
+}

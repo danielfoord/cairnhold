@@ -5,13 +5,14 @@ use std::path::PathBuf;
 use crate::settings::Preset;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
   --select-all  start with all of your battalions selected
   --bench       measure 1,000 marching soldiers without a window, then quit
-  --quality     graphics for this run only, instead of the saved settings";
+  --quality     graphics for this run only, instead of the saved settings
+  --settings    start with the settings screen open";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +30,7 @@ pub struct Options {
     pub select_all: bool,
     pub bench: bool,
     pub quality: Option<Preset>,
+    pub settings: bool,
 }
 
 impl Options {
@@ -42,6 +44,7 @@ impl Options {
                 "--view" => options.view = Some(parse_view(&value()?)?),
                 "--select-all" => options.select_all = true,
                 "--bench" => options.bench = true,
+                "--settings" => options.settings = true,
                 "--quality" => {
                     let name = value()?;
                     let preset = Preset::parse(&name);

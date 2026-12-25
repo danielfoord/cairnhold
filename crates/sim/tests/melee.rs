@@ -48,7 +48,7 @@ fn an_attack_goes_all_the_way_and_ends_with_one_side() {
     play(&mut sim, 5);
     assert_eq!(
         (count(&sim, a), count(&sim, b)),
-        (20, 30),
+        (15, 20),
         "too far to notice"
     );
     attack(&mut sim, 0, a, b);
@@ -105,7 +105,7 @@ fn a_second_attack_from_behind_does_more_harm() {
         let helper = spawn(&mut sim, 0, "reedguard", (x + ahead, 40), facing);
         attack(&mut sim, 0, helper, target);
         let before = health(&sim, target);
-        play(&mut sim, 8);
+        play(&mut sim, 5);
         before - health(&sim, target)
     };
     let (front, behind) = (harm(-15, EAST), harm(15, WEST));
@@ -119,7 +119,7 @@ fn a_battalion_told_to_move_leaves_the_fight() {
     let a = spawn(&mut sim, 0, "mossbound", (40, 40), EAST);
     let b = spawn(&mut sim, 1, "reedguard", (50, 40), WEST);
     play(&mut sim, 5);
-    assert!(health(&sim, b) < Fx::from_int(2000), "no fight");
+    assert!(health(&sim, b) < Fx::from_int(4800), "no fight");
     let to = Destination {
         at: Vec2::from_ints(10, 40),
         facing: None,
@@ -138,8 +138,8 @@ fn nobody_attacks_their_own_side() {
     let b = spawn(&mut sim, 0, "mossbound", (44, 40), WEST);
     attack(&mut sim, 0, a, b);
     play(&mut sim, 5);
-    assert_eq!(health(&sim, a), Fx::from_int(2000));
-    assert_eq!(health(&sim, b), Fx::from_int(2400));
+    assert_eq!(health(&sim, a), Fx::from_int(4800));
+    assert_eq!(health(&sim, b), Fx::from_int(1000));
 }
 
 #[test]

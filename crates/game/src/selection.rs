@@ -564,7 +564,7 @@ mod tests {
     fn describes_a_battalion() {
         let sim = crate::first_match();
         let text = description(&sim.battalions()[0]);
-        assert_eq!(text, "Reedguard  20/20  100% morale  Defend");
+        assert_eq!(text, "Bridgeward  15/15  100% morale  Defend");
     }
 
     #[test]

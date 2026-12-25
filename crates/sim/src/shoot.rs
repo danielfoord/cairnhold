@@ -2,11 +2,7 @@
 
 use crate::{Attack, BattalionId, Faction, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2, fight};
 
-/// Metres from where a projectile lands within which it hits someone.
-const HIT: Fx = Fx::ratio(6, 10);
-
-/// Something in the air. It lands where its target stood when it was shot, so
-/// a target that keeps moving may be missed.
+/// Something in the air. It hits the one it was shot at, if they still live.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Projectile {
     /// Unique in the match.
@@ -20,6 +16,8 @@ pub struct Projectile {
     pub shot: u64,
     pub lands: u64,
     pub(crate) attack: Attack,
+    /// The soldier it was shot at.
+    pub(crate) at: u32,
 }
 
 impl Sim {
@@ -36,14 +34,15 @@ impl Sim {
             let Some(target) = target.filter(|_| battalion.destination.is_none()) else {
                 continue;
             };
-            let marks: Vec<Vec2> = target.soldiers.iter().map(|s| s.position).collect();
+            let marks: Vec<(u32, Vec2)> =
+                target.soldiers.iter().map(|s| (s.id, s.position)).collect();
             let (wait, owner) = (ticks(ranged.every), battalion.owner);
             let (faction, by) = (battalion.stats.faction, battalion.id);
             for soldier in &mut self.battalions[index].soldiers {
                 if soldier.foe.is_some() {
                     continue;
                 }
-                let mark = marks[self.rng.below(marks.len() as u32) as usize];
+                let (at, mark) = marks[self.rng.below(marks.len() as u32) as usize];
                 let way = mark - soldier.position;
                 let distance = way.length();
                 if distance < ranged.min_range || distance > ranged.range {
@@ -55,19 +54,17 @@ impl Sim {
                 }
                 soldier.struck = true;
                 soldier.ready_in = wait + self.rng.below(12);
-                // Farther shots scatter more.
-                let scatter = distance * ranged.spread / Fx::from_int(100);
-                let mut off = || scatter * Fx::ratio(self.rng.below(201) as i32 - 100, 100);
                 shots.push(Projectile {
                     id: self.next_projectile,
                     owner,
                     by,
                     faction,
                     from: soldier.position,
-                    to: mark + Vec2::new(off(), off()),
+                    to: mark,
                     shot: self.tick,
                     lands: self.tick + u64::from(ticks(distance / ranged.speed)).max(1),
                     attack: ranged.attack,
+                    at,
                 });
                 self.next_projectile += 1;
             }
@@ -75,7 +72,7 @@ impl Sim {
         self.projectiles.extend(shots);
     }
 
-    /// Projectiles whose time has come hit whoever stands there, if anyone does.
+    /// Projectiles whose time has come hit the one they were shot at.
     pub(crate) fn land(&mut self) {
         let (landed, flying) = std::mem::take(&mut self.projectiles)
             .into_iter()
@@ -83,15 +80,12 @@ impl Sim {
         self.projectiles = flying;
         let landed: Vec<Projectile> = landed;
         for projectile in landed {
-            let hit = self
-                .battalions
-                .iter()
-                .filter(|battalion| battalion.owner != projectile.owner)
-                .flat_map(|b| b.soldiers.iter().enumerate().map(move |s| (b, s)))
-                .map(|(b, (slot, s))| ((s.position - projectile.to).length(), b.id, slot, b.facing))
-                .filter(|&(distance, ..)| distance <= HIT)
-                .min_by_key(|&(distance, id, slot, _)| (distance, id, slot));
-            if let Some((_, id, slot, facing)) = hit {
+            let hit = self.battalions.iter().find_map(|battalion| {
+                let mut soldiers = battalion.soldiers.iter();
+                let slot = soldiers.position(|soldier| soldier.id == projectile.at)?;
+                Some((battalion.id, slot, battalion.facing))
+            });
+            if let Some((id, slot, facing)) = hit {
                 let side = fight::side(facing, projectile.from - projectile.to);
                 self.hurt_from(id, slot, projectile.attack, side, Some(projectile.by));
             }

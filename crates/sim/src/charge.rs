@@ -11,8 +11,6 @@ pub(crate) const CHARGING: Fx = Fx::HALF;
 const COST: Fx = Fx::ratio(15, 100);
 /// Ticks before someone who was run down can strike.
 const DOWN: u32 = 20;
-/// How many times its usual damage a set pike does to a charging rider.
-const SET_PIKE: Fx = Fx::from_int(4);
 
 impl Battalion {
     /// Whether most of its riders have the speed for a charge.
@@ -68,14 +66,22 @@ impl Sim {
                 let distance = way.length();
                 let set = foot.is_braced() && fight::side(foot.facing, way) == Fx::ONE;
                 if set && distance <= foot.stats.reach {
-                    let Attack { damage, kind } = foot.stats.attack;
-                    let damage = damage * SET_PIKE * momentum;
+                    let (damage, kind) = (foot.stats.revenge * momentum, foot.stats.attack.kind);
                     hits.push(((index, slot), Attack { damage, kind }, foot.id));
                     left = Fx::ZERO;
                     break;
                 }
                 let fresh = foot.soldiers[victim].down == 0;
                 if !set && fresh && distance <= TRAMPLE && left >= CHARGING {
+                    // Those run down hit back, each as well as they can.
+                    let (revenge, kind) = (foot.stats.revenge * left, foot.stats.attack.kind);
+                    if revenge > Fx::ZERO {
+                        let attack = Attack {
+                            damage: revenge,
+                            kind,
+                        };
+                        hits.push(((index, slot), attack, foot.id));
+                    }
                     let damage = trample.damage * left;
                     hits.push(((theirs, victim), Attack { damage, ..trample }, riders.id));
                     left -= COST;

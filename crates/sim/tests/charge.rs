@@ -56,8 +56,8 @@ impl Clash {
 
 #[test]
 fn a_charge_needs_a_run_up() {
-    let (_, charged) = Clash::new("mossbound", 50, -1).losses();
-    let (_, walked) = Clash::new("mossbound", 9, -1).losses();
+    let (_, charged) = Clash::new("bridgeward", 50, -1).losses();
+    let (_, walked) = Clash::new("bridgeward", 9, -1).losses();
     println!("{charged:?} with a run-up, {walked:?} without");
     assert!(
         charged > walked * Fx::ratio(3, 2),

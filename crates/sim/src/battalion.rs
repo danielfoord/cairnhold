@@ -373,12 +373,13 @@ mod tests {
         let stats = BattalionStats {
             name: "Test".into(),
             faction: Faction::Valemark,
+            cost: 100,
             soldiers,
             files,
             spacing: Fx::from_int(2),
             speed: Fx::from_int(4),
             health: Fx::from_int(10),
-            armour: Armour::Mail,
+            armour: Armour::Soldier,
             attack: Attack {
                 damage: Fx::from_int(5),
                 kind: DamageType::Blade,
@@ -390,6 +391,7 @@ mod tests {
             inspires: None,
             trample: None,
             braces: false,
+            revenge: Fx::ZERO,
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)

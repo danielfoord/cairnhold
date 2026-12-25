@@ -45,13 +45,13 @@ fn losses_cost_morale_and_break_a_battalion_before_it_is_dead() {
     let mut sim = field();
     let id = spawn(&mut sim, US, "reedguard", 60, 1);
     let full = morale(&sim, id);
-    kill(&mut sim, id, 5);
+    kill(&mut sim, id, 4);
     let after = morale(&sim, id);
     assert!(after < full && !sim.battalion(id).unwrap().is_routed());
-    kill(&mut sim, id, 10);
+    kill(&mut sim, id, 7);
     let battalion = sim.battalion(id).unwrap();
     assert!(battalion.is_routed());
-    assert_eq!(battalion.soldiers().len(), 5);
+    assert_eq!(battalion.soldiers().len(), 4);
 }
 
 #[test]

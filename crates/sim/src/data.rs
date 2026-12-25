@@ -18,6 +18,8 @@ pub enum Faction {
 pub struct BattalionStats {
     pub name: String,
     pub faction: Faction,
+    /// Price of the battalion.
+    pub cost: u32,
     pub soldiers: u32,
     /// Soldiers side by side in a full rank.
     pub files: u32,
@@ -41,6 +43,10 @@ pub struct BattalionStats {
     /// For riders: what they do to those on foot whom they run down at full speed.
     #[serde(default)]
     pub trample: Option<Attack>,
+    /// What a rider takes for running one of them down, or for meeting their set
+    /// pikes. It is of the same kind as their attack.
+    #[serde(default)]
+    pub revenge: Fx,
     /// Whether they set their pikes against a charge when they stand still.
     #[serde(default)]
     pub braces: bool,
@@ -61,8 +67,6 @@ pub struct Ranged {
     pub speed: Fx,
     /// Seconds between shots.
     pub every: Fx,
-    /// How far shots stray, in percent of the distance.
-    pub spread: Fx,
 }
 
 /// What is wrong with a data file, and where.
@@ -179,11 +183,6 @@ impl BattalionStats {
                     "ranged.every",
                     "must be at least 0.2",
                 ),
-                (
-                    ranged.spread >= Fx::ZERO && ranged.spread <= Fx::from_int(50),
-                    "ranged.spread",
-                    "must be from 0 to 50",
-                ),
             ]
         });
         let rules = rules
@@ -202,8 +201,8 @@ impl BattalionStats {
 mod tests {
     use super::*;
 
-    const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, soldiers: 4, files: 2,
-        spacing: 1.5, speed: 3.0, health: 50.0, armour: Mail,
+    const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, cost: 100, soldiers: 4, files: 2,
+        spacing: 1.5, speed: 3.0, health: 50.0, armour: Soldier,
         attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0, morale: 100.0)}"#;
 
     fn error_after(from: &str, to: &str) -> String {
@@ -238,7 +237,7 @@ mod tests {
             ("damage: 9.0", "damage: -1.0", "damage"),
             ("reach: 1.5", "reach: 9.0", "reach"),
             ("attack_every: 1.0", "attack_every: 0.0", "attack_every"),
-            ("armour: Mail", "armour: Paper", "Paper"),
+            ("armour: Soldier", "armour: Paper", "Paper"),
             (r#"name: "Guard""#, r#"name: """#, "name"),
         ] {
             let error = error_after(from, to);
@@ -253,7 +252,7 @@ mod tests {
     fn ranged_stats_are_checked() {
         let good =
             "attack_every: 1.0, ranged: Some((attack: (damage: 5.0, kind: Arrow), range: 30.0,
-            min_range: 5.0, speed: 25.0, every: 2.0, spread: 3.0))";
+            min_range: 5.0, speed: 25.0, every: 2.0))";
         let with = |from: &str, to: &str| {
             assert!(good.contains(from));
             let text = GOOD.replace("attack_every: 1.0", &good.replace(from, to));
@@ -264,7 +263,6 @@ mod tests {
             ("min_range: 5.0", "min_range: 30.0", "min_range"),
             ("speed: 25.0", "speed: 0.0", "ranged.speed"),
             ("every: 2.0", "every: 0.0", "ranged.every"),
-            ("spread: 3.0", "spread: -1.0", "spread"),
         ] {
             let error = with(from, to).unwrap_err().to_string();
             assert!(error.contains(field), "{to}: {error}");

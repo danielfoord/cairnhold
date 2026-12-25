@@ -43,7 +43,7 @@ fn fighting_gives_experience_and_rank() {
     let mut sim = field();
     let archers = spawn(&mut sim, US, "weirbow", 40);
     let idle = spawn(&mut sim, US, "weirbow", 160);
-    spawn(&mut sim, THEM, "mossbound", 72);
+    spawn(&mut sim, THEM, "mossbound", 64);
     let mut last = Fx::ZERO;
     while sim.battalion(archers).unwrap().rank() == 0 {
         sim.step();
@@ -66,9 +66,9 @@ fn losses_refill_near_a_haven_and_nowhere_else() {
     kill(&mut sim, near, 4);
     kill(&mut sim, far, 4);
     play(&mut sim, 4);
-    assert_eq!(count(&sim, near), 16, "replaced right after the fight");
+    assert_eq!(count(&sim, near), 11, "replaced right after the fight");
     play(&mut sim, 30);
-    assert_eq!((count(&sim, near), count(&sim, far)), (20, 16));
+    assert_eq!((count(&sim, near), count(&sim, far)), (15, 11));
     // Everyone has reached their place.
     let battalion = sim.battalion(near).unwrap();
     for (slot, soldier) in battalion.soldiers().iter().enumerate() {

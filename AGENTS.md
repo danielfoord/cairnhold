@@ -4,10 +4,13 @@ For people and coding agents. Setup and commands are in [README.md](README.md).
 
 ## Original work only
 
-Cairnhold shares a genre with other strategy games, not their content. Names,
-units, stats, abilities, maps, models, interface, sound and music are made for
-this game. Don't copy any of them, or their data, from another game, book or
-film. Record the source and licence of any asset you didn't make.
+Names, maps, models, interface, sound, music and writing are made for this game.
+Don't copy any of them from another game, book or film. Record the source and
+licence of any asset you didn't make.
+
+Unit numbers are different: the owner wants the balance of *The Battle for
+Middle-earth II*, so they are taken from it. [docs/balance.md](docs/balance.md)
+says which, and from where. Don't tune them by feel.
 
 ## The simulation
 

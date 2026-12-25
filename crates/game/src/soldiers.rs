@@ -56,12 +56,15 @@ struct Figures {
     burrcaster: [Figure; 2],
     fordlance: [Figure; 2],
     rootstag: [Figure; 2],
+    bridgeward: [Figure; 2],
+    thornhedge: [Figure; 2],
     material: Handle<StandardMaterial>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
     Foot,
+    Pike,
     Shooter,
     Rider,
 }
@@ -74,6 +77,8 @@ fn look(stats: &BattalionStats) -> Look {
         Role::Rider
     } else if stats.ranged.is_some() {
         Role::Shooter
+    } else if stats.braces {
+        Role::Pike
     } else {
         Role::Foot
     };
@@ -83,10 +88,12 @@ fn look(stats: &BattalionStats) -> Look {
 impl Figures {
     fn of(&self, look: Look, far: bool) -> &Figure {
         let figures = match look {
-            (Faction::Valemark, Role::Foot) => &self.reedguard,
+            (Faction::Valemark, Role::Foot) => &self.bridgeward,
+            (Faction::Valemark, Role::Pike) => &self.reedguard,
             (Faction::Valemark, Role::Rider) => &self.fordlance,
             (Faction::Valemark, Role::Shooter) => &self.weirbow,
             (Faction::HollowCourt, Role::Foot) => &self.mossbound,
+            (Faction::HollowCourt, Role::Pike) => &self.thornhedge,
             (Faction::HollowCourt, Role::Shooter) => &self.burrcaster,
             (Faction::HollowCourt, Role::Rider) => &self.rootstag,
         };
@@ -134,8 +141,10 @@ fn make_figures(
         burrcaster,
         fordlance,
         rootstag,
+        bridgeward,
+        thornhedge,
     ] = [
-        reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag,
+        reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag, bridgeward, thornhedge,
     ]
     .map(figure);
     commands.insert_resource(Figures {
@@ -145,6 +154,8 @@ fn make_figures(
         burrcaster,
         fordlance,
         rootstag,
+        bridgeward,
+        thornhedge,
         material: materials.add(StandardMaterial {
             perceptual_roughness: 0.75,
             reflectance: 0.3,
@@ -347,25 +358,36 @@ fn bob(phase: Option<f32>) -> Vec3 {
 
 /// A Valemark pikeman: teal tabard, wide-brimmed helmet, reed-leaf shield.
 fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
-    valemark(phase, coarse, false)
+    valemark(phase, coarse, Role::Pike)
+}
+
+/// A Valemark swordsman: ivory crest, plated shoulders and a great round shield.
+fn bridgeward(phase: Option<f32>, coarse: bool) -> Mesh {
+    valemark(phase, coarse, Role::Foot)
 }
 
 /// A Valemark archer: an ivory tabard, a teal hood and a bow as tall as they are.
 fn weirbow(phase: Option<f32>, coarse: bool) -> Mesh {
-    valemark(phase, coarse, true)
+    valemark(phase, coarse, Role::Shooter)
 }
 
 /// A Hollow Court footman: bone and root under moss, with antlers and a club.
 fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
-    hollow_court(phase, coarse, false)
+    hollow_court(phase, coarse, Role::Foot)
+}
+
+/// A Hollow Court brute with a thorny back and a stake as long as a pike.
+fn thornhedge(phase: Option<f32>, coarse: bool) -> Mesh {
+    hollow_court(phase, coarse, Role::Pike)
 }
 
 /// A Hollow Court slinger, with a basket of burrs on their back.
 fn burrcaster(phase: Option<f32>, coarse: bool) -> Mesh {
-    hollow_court(phase, coarse, true)
+    hollow_court(phase, coarse, Role::Shooter)
 }
 
-fn valemark(phase: Option<f32>, coarse: bool, archer: bool) -> Mesh {
+fn valemark(phase: Option<f32>, coarse: bool, role: Role) -> Mesh {
+    let archer = role == Role::Shooter;
     let teal = Vec3::new(0.012, 0.130, 0.140);
     let ivory = Vec3::new(0.620, 0.560, 0.430);
     let steel = Vec3::new(0.330, 0.350, 0.370);
@@ -515,6 +537,64 @@ fn valemark(phase: Option<f32>, coarse: bool, archer: bool) -> Mesh {
         none,
         brass,
     );
+    if role == Role::Foot {
+        // Plates on the shoulders and a crest along the helmet.
+        for side in [-1.0, 1.0] {
+            let plate = Vec3::new(0.125, 0.085, 0.130);
+            f.blob(at(0.225 * side, 1.43, 0.0), plate, none, steel);
+        }
+        for i in 0..5 {
+            let back = i as f32 * 0.055 - 0.10;
+            let tall = 0.115 - (back * 2.2).powi(2);
+            let size = Vec3::new(0.026, tall, 0.045);
+            f.blob(at(0.0, 1.86, back), size, none, ivory * 1.2);
+        }
+        // The sword, held low and forward.
+        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.08);
+        let hand = at(0.330, 1.04, -0.260 + swing);
+        let elbow = at(0.330, 1.12, 0.050);
+        f.limb(at(0.215, 1.40, 0.0), elbow, [0.075, 0.058], ivory * 0.85);
+        f.limb(elbow, hand, [0.058, 0.046], steel * 0.8);
+        f.blob(hand, Vec3::splat(0.055), none, leather);
+        let along = Vec3::new(-0.10, 0.72, -0.69).normalize();
+        f.limb(
+            hand - along * 0.16,
+            hand + along * 0.08,
+            [0.024, 0.024],
+            leather,
+        );
+        f.blob(hand - along * 0.18, Vec3::splat(0.036), none, brass);
+        let guard = hand + along * 0.09;
+        f.limb(
+            guard - Vec3::X * 0.13,
+            guard + Vec3::X * 0.13,
+            [0.022, 0.022],
+            brass,
+        );
+        f.limb(guard, guard + along * 0.72, [0.040, 0.028], steel * 1.4);
+        f.limb(
+            guard + along * 0.72,
+            guard + along * 0.88,
+            [0.028, 0.002],
+            steel * 1.4,
+        );
+        // The shield covers them from chin to knee.
+        let grip = at(-0.290, 1.10, -0.200);
+        f.limb(at(-0.215, 1.40, 0.0), grip, [0.075, 0.050], ivory * 0.85);
+        let turn = Quat::from_rotation_y(0.30);
+        let shield = grip + Vec3::new(-0.02, 0.0, -0.05);
+        let front = |out: f32| shield + turn * Vec3::new(0.0, 0.0, -out);
+        f.blob(shield, Vec3::new(0.385, 0.385, 0.045), turn, brass);
+        f.blob(
+            front(0.012),
+            Vec3::new(0.350, 0.350, 0.046),
+            turn,
+            teal * 1.3,
+        );
+        f.blob(front(0.026), Vec3::new(0.195, 0.195, 0.044), turn, ivory);
+        f.blob(front(0.050), Vec3::new(0.085, 0.085, 0.050), turn, brass);
+        return f.build();
+    }
     // Right arm, holding the pike upright.
     let sway = phase.map_or(0.0, |phase| phase.sin() * 0.03);
     let hand = at(0.300, 1.13, -0.200 + sway);
@@ -553,7 +633,8 @@ fn valemark(phase: Option<f32>, coarse: bool, archer: bool) -> Mesh {
     f.build()
 }
 
-fn hollow_court(phase: Option<f32>, coarse: bool, slinger: bool) -> Mesh {
+fn hollow_court(phase: Option<f32>, coarse: bool, role: Role) -> Mesh {
+    let slinger = role == Role::Shooter;
     let bone = Vec3::new(0.520, 0.460, 0.330);
     let root = Vec3::new(0.105, 0.066, 0.040);
     let moss = Vec3::new(0.075, 0.115, 0.022);
@@ -674,6 +755,36 @@ fn hollow_court(phase: Option<f32>, coarse: bool, slinger: bool) -> Mesh {
         burr(&mut f, pouch, 0.095);
         return f.build();
     }
+    if role == Role::Pike {
+        // Thorns stand out of the moss, all along the back.
+        for i in 0..11 {
+            let (across, down) = ((i * 4 % 11) as f32 / 10.0 - 0.5, (i % 4) as f32 / 3.0);
+            let from = at(across * 0.50, 1.46 - down * 0.32, 0.10 + down * 0.10);
+            let out = Vec3::new(across * 0.55, 0.42 - down * 0.30, 0.34 + down * 0.10);
+            f.limb(from, from + out, [0.042, 0.003], root * 2.0);
+        }
+        // Both hands on a stake of twisted briar, point up and forward.
+        let sway = phase.map_or(0.0, |phase| phase.sin() * 0.04);
+        let along = Vec3::new(-0.04, 0.80, -0.60).normalize();
+        let low = at(0.26, 0.86, -0.14 + sway);
+        let hands = [(1.0, low), (-1.0, low + along * 0.52)];
+        for (side, hand) in hands {
+            let elbow = at(0.40 * side, 1.02, -0.02);
+            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.085, 0.060], root);
+            f.limb(elbow, hand, [0.060, 0.044], bone);
+            f.blob(hand, Vec3::splat(0.060), none, root);
+        }
+        let (end, tip) = (low - along * 0.70, low + along * 2.35);
+        f.limb(end, tip, [0.040, 0.034], root * 1.7);
+        f.limb(tip, tip + along * 0.42, [0.052, 0.002], bone * 1.1);
+        for i in 0..9 {
+            let from = low + along * (0.80 + i as f32 * 0.17);
+            let angle = i as f32 * 2.4;
+            let out = Vec3::new(angle.cos(), 0.35, angle.sin()) * 0.15;
+            f.limb(from, from + out, [0.024, 0.002], root * 2.2);
+        }
+        return f.build();
+    }
     // Long arms. The right one drags a knotted club.
     let swing = phase.map_or(0.0, |phase| phase.sin() * 0.22);
     for side in [-1.0, 1.0] {
@@ -739,7 +850,10 @@ mod tests {
 
     #[test]
     fn figures_stand_on_the_ground() {
-        let on_foot = [reedguard, weirbow, mossbound, burrcaster].map(|make| (make, false));
+        let on_foot = [
+            reedguard, weirbow, mossbound, burrcaster, bridgeward, thornhedge,
+        ]
+        .map(|make| (make, false));
         let mounted = [fordlance, rootstag].map(|make| (make, true));
         for (make, rides) in on_foot.into_iter().chain(mounted) {
             for phase in [None, Some(0.0), Some(1.0), Some(2.5), Some(4.0)] {
@@ -764,7 +878,7 @@ mod tests {
     #[test]
     fn far_figures_have_under_half_the_triangles() {
         for make in [
-            reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag,
+            reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag, bridgeward, thornhedge,
         ] {
             let [near, far] = [false, true].map(|far| {
                 let mesh = make(None, far);

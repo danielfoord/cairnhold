@@ -29,6 +29,10 @@ pub struct BattalionStats {
     pub health: Fx,
     pub armour: Armour,
     pub attack: Attack,
+    /// Metres at which a blow lands.
+    pub reach: Fx,
+    /// Seconds between blows.
+    pub attack_every: Fx,
 }
 
 /// What is wrong with a data file, and where.
@@ -99,6 +103,16 @@ impl BattalionStats {
                 "attack.damage",
                 "must be above 0",
             ),
+            (
+                self.reach >= Fx::ONE && self.reach <= Fx::from_int(4),
+                "reach",
+                "must be from 1 to 4",
+            ),
+            (
+                self.attack_every >= Fx::ratio(1, 5),
+                "attack_every",
+                "must be at least 0.2",
+            ),
         ];
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),
@@ -113,7 +127,7 @@ mod tests {
 
     const GOOD: &str = r#"{"guard": (name: "Guard", faction: Valemark, soldiers: 4, files: 2,
         spacing: 1.5, speed: 3.0, health: 50.0, armour: Mail,
-        attack: (damage: 9.0, kind: Blade))}"#;
+        attack: (damage: 9.0, kind: Blade), reach: 1.5, attack_every: 1.0)}"#;
 
     fn error_after(from: &str, to: &str) -> String {
         assert!(GOOD.contains(from));
@@ -145,6 +159,8 @@ mod tests {
             ("spacing: 1.5", "spacing: 0.1", "spacing"),
             ("health: 50.0", "health: 0.0", "health"),
             ("damage: 9.0", "damage: -1.0", "damage"),
+            ("reach: 1.5", "reach: 9.0", "reach"),
+            ("attack_every: 1.0", "attack_every: 0.0", "attack_every"),
             ("armour: Mail", "armour: Paper", "Paper"),
             (r#"name: "Guard""#, r#"name: """#, "name"),
         ] {

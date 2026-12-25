@@ -228,13 +228,15 @@ fn use_groups(keys: Res<ButtonInput<KeyCode>>, mut selection: ResMut<Selection>)
     }
 }
 
-/// Right click sends the selection somewhere. Dragging sets which way to face.
+/// Right click sends the selection somewhere, or after an enemy. Dragging sets
+/// which way to face.
 fn order(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     look: Res<MarkLook>,
+    drawn: Query<(&Drawn, &GlobalTransform)>,
     selection: Res<Selection>,
     mut presses: ResMut<Presses>,
     mut current: ResMut<Match>,
@@ -252,6 +254,21 @@ fn order(
         return;
     };
     let (camera, eye) = *camera;
+    let enemies = drawn.iter().filter_map(|(drawn, transform)| {
+        let owner = current.0.battalion(drawn.battalion)?.owner();
+        let chest = transform.translation() + Vec3::Y;
+        let at = camera.world_to_viewport(eye, chest).ok()?;
+        (owner != PLAYER).then_some((drawn.battalion, at))
+    });
+    if start.distance(pointer) < DRAG
+        && let Some(target) = at_click(pointer, enemies)
+    {
+        let battalions = selection.chosen.iter().copied().collect();
+        current
+            .0
+            .order(PLAYER, Command::Attack { battalions, target });
+        return;
+    }
     let ground = |at: Vec2| {
         let ray = camera.viewport_to_world(eye, at).ok()?;
         ground_under(current.0.map(), ray)

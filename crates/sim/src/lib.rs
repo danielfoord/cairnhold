@@ -7,6 +7,7 @@ mod battalion;
 mod command;
 mod damage;
 mod data;
+mod fight;
 mod fixed;
 mod hash;
 mod map;
@@ -112,10 +113,13 @@ impl Sim {
                 self.apply(player, command);
             }
         }
+        self.chase();
         for battalion in &mut self.battalions {
             battalion.step(&self.map);
         }
-        steering::step(&self.map, &mut self.battalions);
+        let foes = fight::find_foes(&self.map, &self.battalions);
+        steering::step(&self.map, &mut self.battalions, &foes);
+        self.strike(&foes);
         self.remove_dead();
     }
 
@@ -145,6 +149,19 @@ impl Sim {
                 self.surrendered.insert(player);
             }
             Command::Move { battalions, to } => self.move_battalions(player, &battalions, to),
+            Command::Attack { battalions, target } => {
+                if self
+                    .battalion(target)
+                    .is_none_or(|enemy| enemy.owner == player)
+                {
+                    return;
+                }
+                for battalion in &mut self.battalions {
+                    if battalion.owner == player && battalions.contains(&battalion.id) {
+                        battalion.attack(target);
+                    }
+                }
+            }
         }
     }
 

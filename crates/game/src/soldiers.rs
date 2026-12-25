@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::Faction;
+use cairnhold_sim::{BattalionId, Faction};
 
 use crate::{Match, builder::Builder, step_match, terrain::drawn_height};
 
@@ -47,8 +47,9 @@ impl Figures {
 
 /// A drawn soldier. Positions are in metres east and north.
 #[derive(Component)]
-struct Drawn {
+pub struct Drawn {
     id: u32,
+    pub battalion: BattalionId,
     faction: Faction,
     /// At the last tick but one, and at the last tick.
     from: Vec2,
@@ -98,12 +99,13 @@ fn follow_match(
         let rest = facing.x.to_f32().atan2(facing.y.to_f32());
         for soldier in battalion.soldiers() {
             let at = Vec2::new(soldier.position.x.to_f32(), soldier.position.y.to_f32());
-            soldiers.insert(soldier.id, (at, rest, battalion.stats().faction));
+            let about = (at, rest, battalion.id(), battalion.stats().faction);
+            soldiers.insert(soldier.id, about);
         }
     }
     for (entity, mut drawn) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, _)) => {
+            Some((at, rest, ..)) => {
                 drawn.from = drawn.to;
                 drawn.to = at;
                 drawn.rest = rest;
@@ -111,7 +113,7 @@ fn follow_match(
             None => commands.entity(entity).despawn(),
         }
     }
-    for (id, (at, rest, faction)) in soldiers {
+    for (id, (at, rest, battalion, faction)) in soldiers {
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         commands.spawn((
@@ -120,6 +122,7 @@ fn follow_match(
             Transform::from_xyz(at.x, 0.0, -at.y),
             Drawn {
                 id,
+                battalion,
                 faction,
                 from: at,
                 to: at,

@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all]
 
   --screenshot  save one picture without opening a window, then quit
-  --view        start the camera at a place, in metres, turned by degrees";
+  --view        start the camera at a place, in metres, turned by degrees
+  --select-all  start with all of your battalions selected";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +22,7 @@ pub struct View {
 pub struct Options {
     pub screenshot: Option<PathBuf>,
     pub view: Option<View>,
+    pub select_all: bool,
 }
 
 impl Options {
@@ -32,6 +34,7 @@ impl Options {
             match flag.as_str() {
                 "--screenshot" => options.screenshot = Some(value()?.into()),
                 "--view" => options.view = Some(parse_view(&value()?)?),
+                "--select-all" => options.select_all = true,
                 _ => return Err(format!("unknown argument: {flag}")),
             }
         }
@@ -67,6 +70,8 @@ mod tests {
         assert_eq!(parse(&[]), Ok(Options::default()));
         let options = parse(&["--screenshot", "a.png", "--view", "1,2,3.5,-4"]).unwrap();
         assert_eq!(options.screenshot, Some("a.png".into()));
+        assert!(!options.select_all);
+        assert!(parse(&["--select-all"]).unwrap().select_all);
         let view = options.view.unwrap();
         assert_eq!((view.east, view.turn), (1.0, -4.0));
     }

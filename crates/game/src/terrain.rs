@@ -67,7 +67,8 @@ impl Plugin for TerrainPlugin {
     }
 }
 
-fn point(x: f32, y: f32) -> SimVec2 {
+/// A point in the simulation's numbers, from metres east and north.
+pub fn point(x: f32, y: f32) -> SimVec2 {
     let fixed = |v: f32| Fx::ratio((v * 64.0).round() as i32, 64);
     SimVec2::new(fixed(x), fixed(y))
 }

@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::{BattalionId, Destination};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
 
@@ -10,6 +12,11 @@ pub struct PlayerId(pub u8);
 pub enum Command {
     /// Give up. The player's later commands are ignored.
     Surrender,
+    /// Send battalions somewhere. Any that aren't the player's are skipped.
+    Move {
+        battalions: Vec<BattalionId>,
+        to: Destination,
+    },
 }
 
 /// Commands waiting for their tick.

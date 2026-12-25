@@ -1,0 +1,46 @@
+version: "3"
+
+tasks:
+  default:
+    desc: List the tasks
+    cmds: [task --list]
+    silent: true
+
+  run:
+    desc: Start the game
+    cmds:
+      - 'cargo run -p cairnhold-game -- {{.CLI_ARGS}}'
+
+  headless:
+    desc: Run a match without a window
+    cmds:
+      - 'cargo run -p cairnhold-headless -- {{.CLI_ARGS}}'
+
+  fmt:
+    desc: Format the code
+    cmds: [cargo fmt --all]
+
+  # GitHub Actions runs this same task. Add new checks here, not in the workflow.
+  ci:
+    desc: Run every check that CI runs, stopping at the first failure
+    cmds:
+      - task: ci:fmt
+      - task: ci:lint
+      - task: ci:test
+      - task: ci:build
+
+  ci:fmt:
+    desc: Check formatting
+    cmds: [cargo fmt --all --check]
+
+  ci:lint:
+    desc: Run clippy with warnings denied
+    cmds: [cargo clippy --workspace --all-targets --locked -- -D warnings]
+
+  ci:test:
+    desc: Run the tests
+    cmds: [cargo test --workspace --locked]
+
+  ci:build:
+    desc: Build every crate
+    cmds: [cargo build --workspace --locked]

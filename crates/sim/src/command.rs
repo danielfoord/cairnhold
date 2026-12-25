@@ -1,0 +1,67 @@
+//! Orders from players, and the queue that puts them in a fixed order.
+
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PlayerId(pub u8);
+
+/// Everything a player can do to a match.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Command {
+    /// Give up. The player's later commands are ignored.
+    Surrender,
+}
+
+/// Commands waiting for their tick.
+///
+/// Within a tick they run by player, then in the order each player gave them.
+/// The order in which different players' commands arrive makes no difference,
+/// as it can't be the same on every machine.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CommandQueue {
+    waiting: BTreeMap<(u64, PlayerId), Vec<Command>>,
+}
+
+impl CommandQueue {
+    pub fn push(&mut self, tick: u64, player: PlayerId, command: Command) {
+        self.waiting
+            .entry((tick, player))
+            .or_default()
+            .push(command);
+    }
+
+    /// Removes and returns the commands due at or before `tick`.
+    pub fn take_due(&mut self, tick: u64) -> Vec<(PlayerId, Command)> {
+        let later = self.waiting.split_off(&(tick + 1, PlayerId(0)));
+        let due = std::mem::replace(&mut self.waiting, later);
+        due.into_iter()
+            .flat_map(|((_, player), commands)| commands.into_iter().map(move |c| (player, c)))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrival_order_between_players_does_not_matter() {
+        let (mut a, mut b) = (CommandQueue::default(), CommandQueue::default());
+        a.push(3, PlayerId(1), Command::Surrender);
+        a.push(3, PlayerId(0), Command::Surrender);
+        b.push(3, PlayerId(0), Command::Surrender);
+        b.push(3, PlayerId(1), Command::Surrender);
+        let due = a.take_due(3);
+        assert_eq!(due, b.take_due(3));
+        assert_eq!(due[0].0, PlayerId(0));
+    }
+
+    #[test]
+    fn commands_wait_for_their_tick() {
+        let mut queue = CommandQueue::default();
+        queue.push(5, PlayerId(0), Command::Surrender);
+        assert!(queue.take_due(4).is_empty());
+        assert_eq!(queue.take_due(5).len(), 1);
+        assert!(queue.take_due(5).is_empty());
+    }
+}

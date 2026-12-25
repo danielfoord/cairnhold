@@ -3,24 +3,66 @@
 //! This crate must stay deterministic: the same seed and commands always give
 //! the same state. It therefore doesn't depend on Bevy.
 
+mod command;
+mod fixed;
+mod rng;
+
+use std::collections::BTreeSet;
+
+pub use command::{Command, CommandQueue, PlayerId};
+pub use fixed::{Fx, Vec2};
+pub use rng::Rng;
+
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 20;
 
 /// A running match.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Sim {
     seed: u64,
     tick: u64,
+    rng: Rng,
+    commands: CommandQueue,
+    surrendered: BTreeSet<PlayerId>,
 }
 
 impl Sim {
     pub fn new(seed: u64) -> Self {
-        Self { seed, tick: 0 }
+        Self {
+            seed,
+            tick: 0,
+            rng: Rng::new(seed),
+            commands: CommandQueue::default(),
+            surrendered: BTreeSet::new(),
+        }
+    }
+
+    /// Gives a command for the next tick.
+    pub fn order(&mut self, player: PlayerId, command: Command) {
+        self.schedule(self.tick + 1, player, command);
+    }
+
+    /// Gives a command for a chosen tick. One in the past runs on the next tick.
+    pub fn schedule(&mut self, tick: u64, player: PlayerId, command: Command) {
+        self.commands.push(tick.max(self.tick + 1), player, command);
     }
 
     /// Advances the match by one tick.
     pub fn step(&mut self) {
         self.tick += 1;
+        for (player, command) in self.commands.take_due(self.tick) {
+            if !self.surrendered.contains(&player) {
+                self.apply(player, command);
+            }
+        }
+    }
+
+    fn apply(&mut self, player: PlayerId, command: Command) {
+        match command {
+            Command::Surrender => {
+                self.surrendered.insert(player);
+            }
+        }
     }
 
     pub fn seed(&self) -> u64 {
@@ -30,6 +72,10 @@ impl Sim {
     /// Ticks played so far.
     pub fn tick(&self) -> u64 {
         self.tick
+    }
+
+    pub fn has_surrendered(&self, player: PlayerId) -> bool {
+        self.surrendered.contains(&player)
     }
 }
 
@@ -42,5 +88,24 @@ mod tests {
         let mut sim = Sim::new(7);
         sim.step();
         assert_eq!((sim.seed(), sim.tick()), (7, 1));
+    }
+
+    #[test]
+    fn commands_run_on_their_tick() {
+        let mut sim = Sim::new(0);
+        sim.schedule(2, PlayerId(1), Command::Surrender);
+        sim.step();
+        assert!(!sim.has_surrendered(PlayerId(1)));
+        sim.step();
+        assert!(sim.has_surrendered(PlayerId(1)));
+    }
+
+    #[test]
+    fn late_commands_run_on_the_next_tick() {
+        let mut sim = Sim::new(0);
+        sim.step();
+        sim.schedule(0, PlayerId(0), Command::Surrender);
+        sim.step();
+        assert!(sim.has_surrendered(PlayerId(0)));
     }
 }

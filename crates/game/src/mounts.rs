@@ -2,7 +2,10 @@
 
 use bevy::prelude::*;
 
-use crate::builder::Builder;
+use crate::{
+    builder::Builder,
+    soldiers::{FLINT, Gear, RIVER_STEEL},
+};
 
 /// Metres covered in one cycle of a gallop.
 pub const STRIDE: f32 = 5.2;
@@ -52,7 +55,7 @@ fn gait(phase: Option<f32>) -> (Vec3, Quat) {
 }
 
 /// Valemark heavy horse: a bay under a teal cloth, its rider with a long lance.
-pub fn fordlance(phase: Option<f32>, coarse: bool) -> Mesh {
+pub fn fordlance(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     let bay = Vec3::new(0.150, 0.072, 0.036);
     let dark = Vec3::new(0.030, 0.022, 0.018);
     let teal = Vec3::new(0.012, 0.130, 0.140);
@@ -116,6 +119,27 @@ pub fn fordlance(phase: Option<f32>, coarse: bool) -> Mesh {
         rock,
         teal,
     );
+    if gear.armour {
+        // Plates on the horse's chest and rump, and down its neck.
+        for (y, z, size) in [
+            (1.22, -0.56, Vec3::new(0.300, 0.310, 0.300)),
+            (1.36, 0.60, Vec3::new(0.335, 0.270, 0.360)),
+        ] {
+            f.blob(at(0.0, y, z), size, rock, steel * 1.2);
+            f.blob(
+                at(0.0, y - size.y * 0.55, z),
+                Vec3::new(size.x * 0.93, 0.030, size.z * 0.93),
+                rock,
+                brass,
+            );
+        }
+        for i in 0..4 {
+            let up = 0.12 + i as f32 * 0.22;
+            let neck = at(0.0, 1.38, -0.62).lerp(at(0.0, 1.98, -1.05), up);
+            let wide = 0.235 - up * 0.10;
+            f.blob(neck, Vec3::new(wide, 0.085, wide), rock, steel);
+        }
+    }
     // Neck, mane and head.
     let (withers, poll) = (at(0.0, 1.38, -0.62), at(0.0, 1.98, -1.05));
     f.limb(withers, poll, [0.225, 0.115], bay);
@@ -242,7 +266,11 @@ pub fn fordlance(phase: Option<f32>, coarse: bool) -> Mesh {
     f.blob(hand, Vec3::splat(0.058), rock, leather);
     let tip = hand + aim * 2.35;
     f.limb(hand - aim * 0.80, tip, [0.034, 0.022], wood);
-    f.limb(tip, tip + aim * 0.36, [0.050, 0.002], steel * 1.4);
+    if gear.weapon {
+        f.limb(tip, tip + aim * 0.50, [0.075, 0.002], RIVER_STEEL);
+    } else {
+        f.limb(tip, tip + aim * 0.36, [0.050, 0.002], steel * 1.4);
+    }
     f.limb(hand + aim * 0.16, hand + aim * 0.10, [0.036, 0.095], brass);
     // The same leaf-shaped shield as the pikemen's, on the left arm.
     let grip = seat(-0.36, 1.84, -0.06);
@@ -262,7 +290,7 @@ pub fn fordlance(phase: Option<f32>, coarse: bool) -> Mesh {
 }
 
 /// A Hollow Court beast: a stag-shaped tangle of roots around old bones.
-pub fn rootstag(phase: Option<f32>, coarse: bool) -> Mesh {
+pub fn rootstag(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     let bone = Vec3::new(0.520, 0.460, 0.330);
     let root = Vec3::new(0.105, 0.066, 0.040);
     let moss = Vec3::new(0.075, 0.115, 0.022);
@@ -377,7 +405,12 @@ pub fn rootstag(phase: Option<f32>, coarse: bool) -> Mesh {
             (2, 0.24, 0.12, -0.16),
         ] {
             let tine = points[from] + Vec3::new(x * side, y, z);
-            f.limb(points[from], tine, [0.032, 0.005], bone * 1.1);
+            if gear.weapon {
+                let tip = points[from].lerp(tine, 1.25);
+                f.limb(points[from], tip, [0.052, 0.004], FLINT);
+            } else {
+                f.limb(points[from], tine, [0.032, 0.005], bone * 1.1);
+            }
         }
         f.limb(
             points[2],

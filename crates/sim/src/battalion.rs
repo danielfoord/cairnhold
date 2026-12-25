@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
+use std::collections::BTreeSet;
+
 use crate::path::{FlowField, line_is_clear};
+use crate::upgrades::Fitting;
 use crate::{BattalionStats, BuildingId, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,6 +76,10 @@ pub struct Battalion {
     pub(crate) post: Vec2,
     /// Where to go on to after a fight, for an attack-move.
     pub(crate) march: Option<March>,
+    /// By their names in the data.
+    pub(crate) upgrades: BTreeSet<String>,
+    /// Upgrades on their way. The first is being worked on.
+    pub(crate) fittings: Vec<Fitting>,
     /// The enemy building that it was told to attack.
     pub(crate) siege: Option<BuildingId>,
     pub(crate) morale: Fx,
@@ -137,6 +144,8 @@ impl Battalion {
             post: position,
             march: None,
             siege: None,
+            upgrades: BTreeSet::new(),
+            fittings: Vec::new(),
             morale: stats.morale,
             shock: Fx::ZERO,
             calm: 0,
@@ -404,6 +413,7 @@ mod tests {
             trample: None,
             braces: false,
             revenge: Fx::ZERO,
+            upgrades: Default::default(),
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
 use cairnhold_sim::{
-    Battalion, BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Stance,
+    Battalion, BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Sim, Stance,
 };
 
 use crate::{
@@ -108,6 +108,18 @@ impl Plugin for SelectionPlugin {
 }
 
 impl Selection {
+    #[cfg(test)]
+    pub fn of(battalions: impl IntoIterator<Item = BattalionId>) -> Self {
+        Self {
+            chosen: battalions.into_iter().collect(),
+            ..default()
+        }
+    }
+
+    pub fn battalions(&self) -> &BTreeSet<BattalionId> {
+        &self.chosen
+    }
+
     pub fn building(&self) -> Option<BuildingId> {
         self.building
     }
@@ -408,7 +420,7 @@ fn describe(
         .chosen
         .iter()
         .filter_map(|&id| current.0.battalion(id))
-        .map(description)
+        .map(|battalion| description(&current.0, battalion))
         .collect();
     let lines = lines.join("\n");
     if text.0 != lines {
@@ -416,7 +428,7 @@ fn describe(
     }
 }
 
-fn description(battalion: &Battalion) -> String {
+fn description(sim: &Sim, battalion: &Battalion) -> String {
     let stats = battalion.stats();
     let left = battalion.soldiers().len();
     let mood = if battalion.is_routed() {
@@ -429,8 +441,19 @@ fn description(battalion: &Battalion) -> String {
         0 => String::new(),
         rank => format!("  rank {rank}"),
     };
+    let name = |upgrade: &str| {
+        let stats = sim.data().upgrades.get(upgrade);
+        stats.map_or(String::new(), |stats| stats.name.clone())
+    };
+    let mut upgrades: Vec<String> = battalion.upgrades().map(name).collect();
+    let awaited = battalion.awaited().map(|upgrade| name(upgrade) + "...");
+    upgrades.extend(awaited);
+    let upgrades = match upgrades.join(", ") {
+        none if none.is_empty() => none,
+        some => format!("  {some}"),
+    };
     format!(
-        "{}  {left}/{}  {morale:.0}% morale{rank}  {mood}",
+        "{}  {left}/{}  {morale:.0}% morale{rank}  {mood}{upgrades}",
         stats.name, stats.soldiers
     )
 }
@@ -628,7 +651,7 @@ mod tests {
     #[test]
     fn describes_a_battalion() {
         let sim = crate::first_match();
-        let text = description(&sim.battalions()[0]);
+        let text = description(&sim, &sim.battalions()[0]);
         assert_eq!(text, "Bridgeward  15/15  100% morale  Defend");
     }
 

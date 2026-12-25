@@ -9,7 +9,7 @@ use crate::{
     Match,
     builder::Builder,
     loading::{MakeWorld, world_made},
-    soldiers::burr,
+    soldiers::{burr, flame},
     step_match,
     terrain::drawn_height,
 };
@@ -35,7 +35,9 @@ impl Plugin for ProjectilesPlugin {
 struct Shapes {
     arrow: Handle<Mesh>,
     burr: Handle<Mesh>,
+    fire: Handle<Mesh>,
     material: Handle<StandardMaterial>,
+    burning: Handle<StandardMaterial>,
 }
 
 /// A drawn projectile, in metres east, up and south.
@@ -81,7 +83,22 @@ fn make_shapes(
 ) {
     let mut ball = Builder::default();
     burr(&mut ball, Vec3::ZERO, 0.13);
+    // At the tip, streaming back.
+    let mut fire = Builder::default();
+    let tip = Vec3::NEG_Z * 0.55;
+    flame(&mut fire, tip, 0.10);
+    fire.limb(
+        tip,
+        Vec3::Z * 0.25,
+        [0.09, 0.004],
+        Vec3::new(3.0, 0.70, 0.04),
+    );
     commands.insert_resource(Shapes {
+        fire: meshes.add(fire.build()),
+        burning: materials.add(StandardMaterial {
+            unlit: true,
+            ..default()
+        }),
         arrow: meshes.add(arrow()),
         burr: meshes.add(ball.build()),
         material: materials.add(StandardMaterial {
@@ -116,7 +133,7 @@ fn follow_match(
             Faction::Valemark => &shapes.arrow,
             Faction::HollowCourt => &shapes.burr,
         };
-        commands.spawn((
+        let mut shot = commands.spawn((
             Mesh3d(shape.clone()),
             MeshMaterial3d(shapes.material.clone()),
             Transform::from_translation(from),
@@ -129,6 +146,13 @@ fn follow_match(
                 lands: projectile.lands as f32,
             },
         ));
+        if projectile.burns() {
+            shot.with_child((
+                Mesh3d(shapes.fire.clone()),
+                MeshMaterial3d(shapes.burning.clone()),
+                NotShadowCaster,
+            ));
+        }
     }
 }
 

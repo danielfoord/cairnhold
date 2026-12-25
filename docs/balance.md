@@ -69,6 +69,21 @@ Players start with 1,500. A Millstead or a Rootdelve claims the land within 30 m
 pays 25 every 6 seconds if it gets all of it, or less in proportion. Other buildings
 claim 5 m. All of these are theirs too.
 
+## Upgrades
+
+Research costs 1,000 and takes 30 seconds. After that an upgrade costs 300 for each
+Valemark battalion, or 250 for each of the Hollow Court, and takes 10 seconds. What
+they do is theirs too:
+
+| Ours | From | Does |
+| --- | --- | --- |
+| River Steel, Flint Edges | Forged blades | Damage of Bridgeward 80, Reedguard 100, Fordlance 120, Mossbound 35, Thornhedge 175, Rootstag 240 |
+| Pitch Arrows, Ember Burrs | Fire arrows | 25 flame damage on top of each shot |
+| Ford Plate, Ironbark | Heavy armour | Each unit's heavy armour, as `Heavy...` in `data/damage.ron`. Rootstags have none, as there |
+
+Ours alone: a workshop researches one thing at a time, faster with its rank. Stopping
+gives the whole price back.
+
 ## Command points
 
 Each player may use 100 command points, 100 more for each fortress and 50 more for

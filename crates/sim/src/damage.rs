@@ -13,6 +13,7 @@ pub enum DamageType {
     Arrow,
     Crush,
     Siege,
+    Flame,
     /// A rider's weapon.
     Rider,
 }
@@ -28,6 +29,14 @@ pub enum Armour {
     Brute,
     SwarmArcher,
     BeastRider,
+    // The same with better armour.
+    HeavySoldier,
+    HeavyPikeman,
+    HeavyArcher,
+    HeavyRider,
+    HeavySwarm,
+    HeavyBrute,
+    HeavySwarmArcher,
     /// Where battalions are trained.
     Hall,
     Workshop,
@@ -51,18 +60,19 @@ pub struct Attack {
 pub struct DamageTable(BTreeMap<DamageType, BTreeMap<Armour, u32>>);
 
 impl DamageType {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Rider,
         Self::Blade,
         Self::Pike,
         Self::Arrow,
         Self::Crush,
         Self::Siege,
+        Self::Flame,
     ];
 }
 
 impl Armour {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 20] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -71,6 +81,13 @@ impl Armour {
         Self::Brute,
         Self::SwarmArcher,
         Self::BeastRider,
+        Self::HeavySoldier,
+        Self::HeavyPikeman,
+        Self::HeavyArcher,
+        Self::HeavyRider,
+        Self::HeavySwarm,
+        Self::HeavyBrute,
+        Self::HeavySwarmArcher,
         Self::Hall,
         Self::Workshop,
         Self::Farm,

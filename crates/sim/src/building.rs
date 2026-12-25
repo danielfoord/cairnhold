@@ -9,6 +9,7 @@ use crate::economy::{Claim, Income};
 use crate::path::FlowField;
 use crate::siege::BuildingRank;
 use crate::training::{Rally, Training};
+use crate::upgrades::Study;
 use crate::{
     Armour, Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND,
     Vec2,
@@ -42,6 +43,9 @@ pub struct BuildingStats {
     /// The battalions it trains, by their names in the data.
     #[serde(default)]
     pub trains: Vec<String>,
+    /// The upgrades that can be researched in it, by their names in the data.
+    #[serde(default)]
+    pub researches: Vec<String>,
     /// What it gets for its use, from the first rank up.
     #[serde(default)]
     pub ranks: Vec<BuildingRank>,
@@ -94,6 +98,7 @@ pub struct Building {
     pub(crate) earned_for: u32,
     pub(crate) queue: Vec<Training>,
     pub(crate) rally: Option<Rally>,
+    pub(crate) study: Option<Study>,
     pub(crate) health: Fx,
     /// Whether nothing has hit it yet.
     pub(crate) unhurt: bool,
@@ -413,6 +418,7 @@ impl Sim {
             earned_for: 0,
             queue: Vec::new(),
             rally: None,
+            study: None,
             health: Building::starting_health(health),
             unhurt: true,
             experience: 0,

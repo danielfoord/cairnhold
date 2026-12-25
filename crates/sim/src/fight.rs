@@ -7,8 +7,8 @@ use crate::path::{FlowField, line_is_clear};
 use crate::sight::sees;
 use crate::steering::Crowd;
 use crate::{
-    Attack, Battalion, BattalionId, BuildingId, Cell, Destination, Fx, Map, PlayerId, Sim, Stance,
-    TICKS_PER_SECOND, Vec2,
+    Attack, Battalion, BattalionId, BuildingId, Cell, Destination, Fx, Map, Passage, PlayerId, Sim,
+    Stance, TICKS_PER_SECOND, Vec2,
 };
 
 /// Metres within which a soldier goes for an enemy.
@@ -47,6 +47,7 @@ pub(crate) fn find_foes(map: &Map, battalions: &[Battalion]) -> Vec<Option<Foe>>
         }
     }
     let crowd = Crowd::new(map, &positions);
+    let way = map.for_fighters();
     let find = |i: usize| {
         let owner = battalions[places[i].battalion].owner;
         let from = positions[i];
@@ -58,7 +59,7 @@ pub(crate) fn find_foes(map: &Map, battalions: &[Battalion]) -> Vec<Option<Foe>>
             // At the same distance, the first in the list.
             .min()?;
         let position = positions[nearest.1];
-        line_is_clear(map, from, position).then_some(Foe {
+        line_is_clear(way, from, position).then_some(Foe {
             place: places[nearest.1],
             position,
         })
@@ -87,7 +88,7 @@ struct Seen {
 }
 
 /// A way around obstacles, if there are any.
-pub(crate) fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Arc<FlowField>> {
+pub(crate) fn route(map: Passage, from: Vec2, to: Vec2) -> Option<Arc<FlowField>> {
     (!line_is_clear(map, from, to)).then(|| Arc::new(FlowField::new(map, Cell::containing(to))))
 }
 
@@ -126,7 +127,7 @@ impl Battalion {
     }
 
     /// After a fight: on with an attack-move, or back to its post.
-    fn stand_down(&mut self, map: &Map) {
+    fn stand_down(&mut self, map: Passage) {
         self.stop();
         if let Some(march) = self.march.take() {
             self.resume(March {
@@ -186,19 +187,25 @@ impl Sim {
                 continue;
             }
             let owner = battalion.owner;
+            let way = map.for_player(owner);
             let in_sight = |enemy: &Seen| sees(players, map, owner, enemy.at);
+            // Not those behind a wall, unless it can shoot them from here.
+            let (from, shooting) = (battalion.position, battalion.shooting_distance());
+            let in_reach = |enemy: &Seen| {
+                (enemy.at - from).length() <= shooting || way.connects(from, enemy.at)
+            };
             let had_target = battalion.target.is_some();
             let mut target = battalion
                 .target
                 .and_then(|id| seen.iter().find(|enemy| enemy.id == id))
                 .filter(|enemy| in_sight(enemy))
-                .filter(|enemy| battalion.told || battalion.minds(enemy.at));
+                .filter(|enemy| battalion.told || battalion.minds(enemy.at) && in_reach(enemy));
             if target.is_none() {
                 if had_target {
-                    battalion.stand_down(map);
+                    battalion.stand_down(way);
                 }
                 battalion.keep_post();
-                target = battalion.notices(&seen, in_sight);
+                target = battalion.notices(&seen, |enemy| in_sight(enemy) && in_reach(enemy));
                 battalion.told = false;
             }
             let Some(&Seen { id, at, rides, .. }) = target else {
@@ -210,19 +217,20 @@ impl Sim {
                 battalion.destination = None;
                 continue;
             }
-            let way = at - battalion.position;
+            let toward = at - from;
             if battalion.stats.braces && rides && !battalion.told {
                 // Better to let riders come than to be caught on the move.
-                battalion.hold(way);
+                battalion.hold(toward);
                 continue;
             }
-            if battalion.stats.ranged.is_some() && way.length() <= battalion.shooting_distance() {
-                battalion.hold(way);
+            if battalion.stats.ranged.is_some() && toward.length() <= shooting {
+                battalion.hold(toward);
                 continue;
             }
+            let at = way.nearest_open_point(at, from);
             battalion.destination = Some(Destination { at, facing: None });
             if battalion.route.is_none() || tick.is_multiple_of(NEW_ROUTE) {
-                battalion.route = route(map, battalion.position, at);
+                battalion.route = route(way, battalion.position, at);
             }
         }
     }

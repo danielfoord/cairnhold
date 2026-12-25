@@ -1,11 +1,11 @@
 //! The ground: heights, and where soldiers can walk.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
-use crate::{Fx, Rng, Vec2};
+use crate::{Fx, PlayerId, Rng, Vec2};
 
 /// Metres along one side of a cell.
 pub const CELL_SIZE: i32 = 2;
@@ -65,6 +65,10 @@ pub struct Map {
     /// A number for each cell, shared by all cells that can be walked between.
     /// Zero where nobody can walk.
     regions: Vec<u32>,
+    /// The cells of gates that are open to their owners. They are built on too.
+    gates: BTreeMap<Cell, Gate>,
+    /// The regions of players with open gates.
+    own_regions: BTreeMap<PlayerId, Vec<u32>>,
     checksum: u64,
 }
 
@@ -76,7 +80,128 @@ impl Hash for Map {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Gate {
+    owner: PlayerId,
+    /// Whether somebody is in it.
+    busy: bool,
+}
+
+/// Who wants to know where the way is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Who {
+    Player(PlayerId),
+    /// Those who fight each other. They reach through a gate only while somebody
+    /// is in it.
+    Fighters,
+}
+
+/// The map as some find it: a gate is open to its owner and a wall to others.
+#[derive(Clone, Copy)]
+pub struct Passage<'a> {
+    map: &'a Map,
+    who: Who,
+}
+
+impl Passage<'_> {
+    pub fn width(&self) -> i32 {
+        self.map.width
+    }
+
+    pub fn height(&self) -> i32 {
+        self.map.height
+    }
+
+    pub fn passable(&self, cell: Cell) -> bool {
+        if self.map.passable(cell) {
+            return true;
+        }
+        self.map
+            .gates
+            .get(&cell)
+            .is_some_and(|gate| match self.who {
+                Who::Player(player) => gate.owner == player,
+                Who::Fighters => gate.busy,
+            })
+    }
+
+    fn region(&self, cell: Cell) -> u32 {
+        let own = match &self.who {
+            Who::Player(player) => self.map.own_regions.get(player),
+            Who::Fighters => None,
+        };
+        if self.map.contains(cell) {
+            own.unwrap_or(&self.map.regions)[self.map.index(cell)]
+        } else {
+            0
+        }
+    }
+
+    /// Whether one can walk from one place to the other. From a place where nobody
+    /// can stand, one can walk anywhere.
+    pub fn connects(&self, from: Vec2, to: Vec2) -> bool {
+        let [from, to] = [from, to].map(|at| self.region(Cell::containing(at)));
+        from == 0 || from == to
+    }
+
+    /// The cell nearest to `wanted` that can be walked to from `from`, or simply the
+    /// nearest that can be walked on if `from` can't. `None` if there isn't any.
+    pub fn nearest_reachable(&self, wanted: Cell, from: Cell) -> Option<Cell> {
+        let region = self.region(from);
+        let fits = |cell: &Cell| {
+            let own = self.region(*cell);
+            own != 0 && (region == 0 || own == region)
+        };
+        if fits(&wanted) {
+            return Some(wanted);
+        }
+        (0..self.map.height)
+            .flat_map(|y| (0..self.map.width).map(move |x| Cell::new(x, y)))
+            .filter(fits)
+            .min_by_key(|cell| {
+                let (dx, dy) = (i64::from(cell.x - wanted.x), i64::from(cell.y - wanted.y));
+                dx * dx + dy * dy
+            })
+    }
+
+    /// `wanted` itself if it can be walked to from `from`, or else the middle of the
+    /// nearest cell that can.
+    pub fn nearest_open_point(&self, wanted: Vec2, from: Vec2) -> Vec2 {
+        let cell = Cell::containing(wanted);
+        match self.nearest_reachable(cell, Cell::containing(from)) {
+            Some(open) if open != cell => open.center(),
+            _ => wanted,
+        }
+    }
+}
+
 impl Map {
+    /// The map as a player's soldiers find it.
+    pub fn for_player(&self, player: PlayerId) -> Passage<'_> {
+        Passage {
+            map: self,
+            who: Who::Player(player),
+        }
+    }
+
+    pub(crate) fn for_fighters(&self) -> Passage<'_> {
+        Passage {
+            map: self,
+            who: Who::Fighters,
+        }
+    }
+
+    /// Opens the cells of a gate to its owner, or shuts them. Call `find_regions`
+    /// afterwards.
+    pub(crate) fn set_gate(&mut self, cells: &[Cell], open_to: Option<PlayerId>, busy: bool) {
+        for &cell in cells {
+            match open_to {
+                Some(owner) => self.gates.insert(cell, Gate { owner, busy }),
+                None => self.gates.remove(&cell),
+            };
+        }
+    }
+
     fn new(width: i32, height: i32, heights: Vec<Fx>, ground: Vec<Ground>) -> Self {
         assert_eq!(heights.len() as i32, (width + 1) * (height + 1));
         assert_eq!(ground.len() as i32, width * height);
@@ -87,6 +212,8 @@ impl Map {
             heights,
             regions: regions(width, height, |i| ground[i].passable()),
             built_on: vec![false; ground.len()],
+            gates: BTreeMap::new(),
+            own_regions: BTreeMap::new(),
             ground,
             checksum,
         }
@@ -210,6 +337,7 @@ impl Map {
         }
     }
 
+    /// Whether anyone can walk there. See `for_player` for gates.
     pub fn passable(&self, cell: Cell) -> bool {
         self.ground(cell).passable() && !self.is_built_on(cell)
     }
@@ -232,6 +360,17 @@ impl Map {
 
     pub(crate) fn find_regions(&mut self) {
         self.regions = self.regions_without(&[]);
+        let owners: BTreeSet<PlayerId> = self.gates.values().map(|gate| gate.owner).collect();
+        self.own_regions = owners
+            .into_iter()
+            .map(|owner| {
+                let mut open = self.open_cells();
+                for (&cell, _) in self.gates.iter().filter(|(_, gate)| gate.owner == owner) {
+                    open[self.index(cell)] = true;
+                }
+                (owner, regions(self.width, self.height, |i| open[i]))
+            })
+            .collect();
     }
 
     /// Opens the cells under a building that is gone.
@@ -239,8 +378,9 @@ impl Map {
         for &cell in cells {
             let index = self.index(cell);
             self.built_on[index] = false;
+            self.gates.remove(&cell);
         }
-        self.regions = self.regions_without(&[]);
+        self.find_regions();
     }
 
     /// Whether closing these cells would cut some open ground off from the rest.
@@ -249,52 +389,23 @@ impl Map {
         count(&self.regions_without(cells)) > count(&self.regions)
     }
 
-    fn regions_without(&self, closed: &[Cell]) -> Vec<u32> {
-        let mut open: Vec<bool> = (0..self.ground.len())
+    fn open_cells(&self) -> Vec<bool> {
+        (0..self.ground.len())
             .map(|i| self.ground[i].passable() && !self.built_on[i])
-            .collect();
+            .collect()
+    }
+
+    fn regions_without(&self, closed: &[Cell]) -> Vec<u32> {
+        let mut open = self.open_cells();
         for &cell in closed {
             open[self.index(cell)] = false;
         }
         regions(self.width, self.height, |i| open[i])
     }
 
-    /// The cell nearest to `wanted` that can be walked to from `from`, or simply the
-    /// nearest that can be walked on if `from` can't. `None` if there isn't any.
-    pub fn nearest_reachable(&self, wanted: Cell, from: Cell) -> Option<Cell> {
-        let region = self.region(from);
-        let fits = |cell: &Cell| {
-            let own = self.region(*cell);
-            own != 0 && (region == 0 || own == region)
-        };
-        if fits(&wanted) {
-            return Some(wanted);
-        }
-        (0..self.height)
-            .flat_map(|y| (0..self.width).map(move |x| Cell::new(x, y)))
-            .filter(fits)
-            .min_by_key(|cell| {
-                let (dx, dy) = (i64::from(cell.x - wanted.x), i64::from(cell.y - wanted.y));
-                dx * dx + dy * dy
-            })
-    }
-
-    /// `wanted` itself if it can be walked to from `from`, or else the middle of the
-    /// nearest cell that can.
-    pub fn nearest_open_point(&self, wanted: Vec2, from: Vec2) -> Vec2 {
-        let cell = Cell::containing(wanted);
-        match self.nearest_reachable(cell, Cell::containing(from)) {
-            Some(open) if open != cell => open.center(),
-            _ => wanted,
-        }
-    }
-
-    fn region(&self, cell: Cell) -> u32 {
-        if self.contains(cell) {
-            self.regions[(cell.y * self.width + cell.x) as usize]
-        } else {
-            0
-        }
+    /// The nearest place that anyone can walk on.
+    pub fn nearest_open_point(&self, wanted: Vec2) -> Vec2 {
+        self.for_fighters().nearest_open_point(wanted, wanted)
     }
 
     /// Height of a cell corner. Corners off the map take the nearest edge's height.
@@ -496,13 +607,19 @@ mod tests {
     fn finds_the_nearest_reachable_cell() {
         let map = Map::from_drawing(&["..~..", "..~.."]);
         let (west, east) = (Cell::new(0, 0), Cell::new(4, 0));
-        assert_eq!(map.nearest_reachable(east, west), Some(Cell::new(1, 0)));
-        assert_eq!(map.nearest_reachable(east, east), Some(east));
+        assert_eq!(
+            map.for_fighters().nearest_reachable(east, west),
+            Some(Cell::new(1, 0))
+        );
+        assert_eq!(map.for_fighters().nearest_reachable(east, east), Some(east));
         // From the river itself, any bank will do.
         let river = Cell::new(2, 1);
-        assert_eq!(map.nearest_reachable(river, river), Some(Cell::new(1, 1)));
+        assert_eq!(
+            map.for_fighters().nearest_reachable(river, river),
+            Some(Cell::new(1, 1))
+        );
         let sea = Map::from_drawing(&["~"]);
-        assert_eq!(sea.nearest_reachable(west, west), None);
+        assert_eq!(sea.for_fighters().nearest_reachable(west, west), None);
     }
 
     #[test]

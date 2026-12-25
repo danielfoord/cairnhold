@@ -12,6 +12,7 @@ mod data;
 mod economy;
 mod fight;
 mod fixed;
+mod gate;
 mod hash;
 mod map;
 mod morale;
@@ -39,7 +40,7 @@ pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
 pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
-pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
+pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WATER_LEVEL};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
@@ -143,7 +144,7 @@ impl Sim {
     ) -> BattalionId {
         let id = BattalionId(self.next_battalion);
         self.next_battalion += 1;
-        let position = self.map.nearest_open_point(position, position);
+        let position = self.map.nearest_open_point(position);
         let mut battalion = Battalion::new(
             id,
             owner,
@@ -154,7 +155,8 @@ impl Sim {
         );
         self.next_soldier += stats.soldiers;
         for slot in 0..battalion.soldiers.len() {
-            battalion.soldiers[slot].position = steering::place(&self.map, &battalion, slot);
+            battalion.soldiers[slot].position =
+                steering::place(self.map.for_player(owner), &battalion, slot);
         }
         self.battalions.push(battalion);
         self.look();
@@ -180,6 +182,7 @@ impl Sim {
             }
         }
         self.raise();
+        self.mind_gates();
         self.earn();
         self.train_all();
         self.improve();
@@ -188,7 +191,7 @@ impl Sim {
         self.chase();
         self.besiege();
         for battalion in &mut self.battalions {
-            battalion.step(&self.map);
+            battalion.step(self.map.for_player(battalion.owner));
         }
         let foes = fight::find_foes(&self.map, &self.battalions);
         let walls = self.find_walls();
@@ -285,6 +288,7 @@ impl Sim {
             Command::BuildWall { kind, from, to } => {
                 self.buy_wall(player, &kind, from, to);
             }
+            Command::ToggleGate { building } => self.toggle_gate(player, building),
             Command::Build { kind, site } => {
                 self.buy_building(player, &kind, site);
             }

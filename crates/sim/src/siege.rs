@@ -131,7 +131,7 @@ impl Sim {
             let (from, owner) = (battalion.position, battalion.owner);
             let building = self.building(id).filter(|b| b.owner != owner);
             let wall = building.map(|building| building.nearest_point(from));
-            let map = &self.map;
+            let map = self.map.for_player(owner);
             let battalion = &mut self.battalions[index];
             let Some(wall) = wall else {
                 battalion.siege = None;

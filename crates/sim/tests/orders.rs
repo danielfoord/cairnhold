@@ -38,7 +38,7 @@ fn crosses_the_river_by_a_ford() {
         let size = sim.map().size();
         let point = |x| Vec2::new(size.x * Fx::ratio(x, 10), size.y * Fx::HALF);
         let id = spawn(&mut sim, point(1));
-        let goal = sim.map().nearest_open_point(point(9), point(9));
+        let goal = sim.map().nearest_open_point(point(9));
         march(&mut sim, &[id], goal);
         let end = sim.battalion(id).unwrap().position();
         assert!(

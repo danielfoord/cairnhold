@@ -258,6 +258,9 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     if stats.wall {
         uses.push("Nobody gets through it. Drag to place it. This is the price of 2 m".into());
     }
+    if stats.gate {
+        uses.push("Opens for your soldiers only. Place it in a wall".into());
+    }
     if stats.haven {
         uses.push("Battalions get new soldiers near it".into());
     }

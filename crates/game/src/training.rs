@@ -29,6 +29,8 @@ pub enum Action {
     Train(BuildingId, String),
     Cancel(BuildingId, usize),
     Repair(BuildingId),
+    /// Locks a gate, or unlocks it.
+    Gate(BuildingId),
     Research(BuildingId, String),
     StopResearch(BuildingId),
     /// For all selected battalions that can have it.
@@ -71,6 +73,7 @@ struct BuildingState {
     finished: bool,
     damaged: bool,
     repairing: bool,
+    locked: bool,
     /// What can still be researched here.
     unknown: Vec<String>,
 }
@@ -146,6 +149,7 @@ fn show_panel(
             finished: building.is_finished(),
             damaged: building.is_damaged(),
             repairing: building.is_repairing(),
+            locked: building.is_locked(),
             unknown: unknown(sim, building),
         })
     });
@@ -201,6 +205,18 @@ fn show_panel(
                 let about = about_upgrade(sim.data(), &upgrade);
                 offer_button(panel, action, &text, stats.research_cost, about);
             }
+        }
+        if building.is_finished() && building.stats().gate {
+            let text = if building.is_locked() {
+                "Unlock the gate"
+            } else {
+                "Lock the gate"
+            };
+            panel.spawn((
+                Action::Gate(building.id()),
+                button_look(percent(100), JustifyContent::Center),
+                children![label(text, 14.0, TEXT)],
+            ));
         }
         if building.is_damaged() {
             let text = if building.is_repairing() {
@@ -456,6 +472,7 @@ fn act(
         Ok(Action::Train(building, kind)) => Command::Train { building, kind },
         Ok(Action::Cancel(building, place)) => Command::CancelTraining { building, place },
         Ok(Action::Repair(building)) => Command::Repair { building },
+        Ok(Action::Gate(building)) => Command::ToggleGate { building },
         Ok(Action::Research(building, upgrade)) => Command::Research { building, upgrade },
         Ok(Action::StopResearch(building)) => Command::CancelResearch { building },
         Ok(Action::Upgrade(upgrade)) => Command::Upgrade {

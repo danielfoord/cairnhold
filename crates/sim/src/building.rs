@@ -63,6 +63,10 @@ pub struct BuildingStats {
     /// off. They claim no land.
     #[serde(default)]
     pub wall: bool,
+    /// Whether its owner's soldiers can go through it, from front to back. It takes
+    /// the place of its owner's walls.
+    #[serde(default)]
+    pub gate: bool,
 }
 
 fn short_sight() -> Fx {
@@ -95,6 +99,7 @@ pub enum Refusal {
     BlocksTheWay,
     TooExpensive,
     OutOfSight,
+    NoWayThrough,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -119,6 +124,10 @@ pub struct Building {
     pub(crate) repairing: bool,
     /// The part of a coin that repairs still cost.
     pub(crate) owed: Fx,
+    /// For gates: whether the owner wants it shut.
+    pub(crate) locked: bool,
+    /// For gates: whether its owner's soldiers can pass.
+    pub(crate) open: bool,
 }
 
 impl fmt::Display for Refusal {
@@ -134,11 +143,17 @@ impl fmt::Display for Refusal {
             Self::BlocksTheWay => "Would block the only way through",
             Self::TooExpensive => "Not enough money",
             Self::OutOfSight => "Out of sight",
+            Self::NoWayThrough => "Needs a straight wall, with both sides free",
         })
     }
 }
 
 impl BuildingStats {
+    /// Walls and gates, which may close ground off.
+    pub fn is_barrier(&self) -> bool {
+        self.wall || self.gate
+    }
+
     pub(crate) fn check(&self) -> Result<(), (&'static str, &'static str)> {
         let sides = 1..=12;
         let rules = [
@@ -393,14 +408,19 @@ impl Sim {
         }
         let size = stats.size;
         ground_allows(&self.map, size, site)?;
-        if site.cells(size).any(|cell| self.map.is_built_on(cell)) {
+        let replaced = self.replaced(player, stats, site);
+        let is_free = |cell| !self.map.is_built_on(cell) || replaced.contains(&cell);
+        if !site.cells(size).all(is_free) {
             return Err(Refusal::Occupied);
+        }
+        if stats.gate && !self.has_room(size, site) {
+            return Err(Refusal::NoWayThrough);
         }
         let middle = site.middle(size);
         let near_enemy = self.buildings.iter().any(|building| {
             building.owner != player
                 // Or walls could be used to keep others from building anywhere.
-                && !building.stats.wall
+                && !building.stats.is_barrier()
                 && building.site.distance(building.stats.size, middle) < Fx::from_int(TERRITORY)
         });
         if near_enemy {
@@ -413,7 +433,7 @@ impl Sim {
             return Err(Refusal::SoldiersInTheWay);
         }
         let cells: Vec<Cell> = site.cells(size).collect();
-        if !stats.wall && self.map.would_split(&cells) {
+        if !stats.is_barrier() && self.map.would_split(&cells) {
             return Err(Refusal::BlocksTheWay);
         }
         Ok(())
@@ -479,6 +499,7 @@ impl Sim {
         let stats = self.data.buildings.get(kind)?.clone();
         let id = BuildingId(self.next_building);
         self.next_building += 1;
+        self.replace_walls(player, &stats, site);
         let cells: Vec<Cell> = site.cells(stats.size).collect();
         self.map.build_on(&cells);
         let health = stats.health;
@@ -499,6 +520,8 @@ impl Sim {
             experience: 0,
             repairing: false,
             owed: Fx::ZERO,
+            locked: false,
+            open: false,
         });
         Some(id)
     }
@@ -513,6 +536,7 @@ impl Sim {
         self.can_stand(player, kind, site)?;
         let id = self.build(player, kind, site).ok_or(Refusal::NotYours)?;
         self.complete(id);
+        self.mind_gates();
         self.look();
         Ok(id)
     }
@@ -555,6 +579,7 @@ impl Sim {
         let map = &self.map;
         for battalion in &mut self.battalions {
             let from = battalion.position;
+            let map = map.for_player(battalion.owner);
             let route = |at: Vec2| Some(Arc::new(FlowField::new(map, Cell::containing(at))));
             battalion.post = map.nearest_open_point(battalion.post, from);
             if let Some(to) = &mut battalion.destination {

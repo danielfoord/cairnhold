@@ -64,6 +64,7 @@ pub struct Choice(pub String);
 #[derive(Resource)]
 pub struct Looks {
     shapes: BTreeMap<String, Handle<Mesh>>,
+    grille: Handle<Mesh>,
     solid: Handle<StandardMaterial>,
     /// For those that have lost half their health.
     battered: Handle<StandardMaterial>,
@@ -88,7 +89,7 @@ impl Plugin for BuildingsPlugin {
             .add_systems(
                 Update,
                 (
-                    (draw_buildings, draw_walls).run_if(resource_exists::<Looks>),
+                    (draw_buildings, draw_walls, move_grilles).run_if(resource_exists::<Looks>),
                     sink,
                     show_list,
                     color_prices,
@@ -153,6 +154,7 @@ fn make_looks(
             cull_mode: None,
             ..default()
         }),
+        grille: meshes.add(models::grille()),
         solid: materials.add(StandardMaterial {
             perceptual_roughness: 0.9,
             // Banners show from both sides.
@@ -177,6 +179,43 @@ pub fn height_of(map: &Map, stats: &BuildingStats, site: Site) -> f32 {
 
 /// Where a building stands: on the highest ground under it, with its footings in
 /// the rest.
+/// What closes a gate.
+#[derive(Component)]
+struct Grille(BuildingId);
+
+/// Draws up the grilles of gates that somebody is near, and lets the others down.
+fn move_grilles(
+    time: Res<Time>,
+    current: Res<Match>,
+    mut grilles: Query<(&Grille, &mut Transform)>,
+) {
+    /// Metres from the gate.
+    const NEAR: f32 = 9.0;
+    const DRAWN_UP: f32 = 2.6;
+    let view = current.view();
+    for (grille, mut transform) in &mut grilles {
+        let Some(gate) = view.building(grille.0) else {
+            continue;
+        };
+        let middle = gate.site().middle(gate.stats().size);
+        let wanted = gate.is_open()
+            && view
+                .battalions()
+                .filter(|battalion| battalion.owner() == gate.owner())
+                .flat_map(|battalion| battalion.soldiers())
+                .any(|soldier| (soldier.position - middle).length().to_f32() < NEAR);
+        let to = if wanted { DRAWN_UP } else { 0.0 };
+        let step = 3.5 * time.delta_secs();
+        let now = transform.translation.y;
+        if now != to {
+            let up = now + (to - now).clamp(-step, step);
+            transform.translation.y = up;
+            // What is above the gateway is hidden, or it would stick out at the top.
+            transform.scale.y = 1.0 - up / models::GRILLE;
+        }
+    }
+}
+
 fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
     let height = height_of(map, stats, site);
     let middle = site.middle(stats.size);
@@ -224,12 +263,20 @@ fn draw_buildings(
         };
         let mut transform = stand(current.0.map(), building.stats(), building.site());
         transform.scale.y = building.progress().to_f32().max(0.04);
-        commands.spawn((
+        let mut drawn = commands.spawn((
             DrawnBuilding(building.id()),
             Mesh3d(shape.clone()),
             MeshMaterial3d(looks.solid.clone()),
             transform,
         ));
+        if building.stats().gate {
+            drawn.with_child((
+                Grille(building.id()),
+                Mesh3d(looks.grille.clone()),
+                MeshMaterial3d(looks.solid.clone()),
+                Transform::default(),
+            ));
+        }
     }
 }
 
@@ -430,7 +477,9 @@ fn place(
         }
         return;
     }
-    let site = Site::around(point(at.x, at.y), stats.size, plan.turns);
+    let at = point(at.x, at.y);
+    let in_wall = current.0.gate_site(PLAYER, &plan.kind, at);
+    let site = in_wall.unwrap_or(Site::around(at, stats.size, plan.turns));
     let answer = current.0.can_build(PLAYER, &plan.kind, site);
     let earns = stats.income.zip(current.0.would_claim(&plan.kind, site));
     (text.0, color.0) = match (answer, earns) {

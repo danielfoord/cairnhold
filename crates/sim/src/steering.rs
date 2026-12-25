@@ -4,7 +4,7 @@
 use crate::charge::{CHARGING, momentum};
 use crate::fight::Foe;
 use crate::path::line_is_clear;
-use crate::{Battalion, BuildingId, CELL_SIZE, Cell, Fx, Map, Vec2};
+use crate::{Battalion, BuildingId, CELL_SIZE, Cell, Fx, Map, Passage, Vec2};
 
 /// Metres that soldiers try to keep between them.
 const ELBOW_ROOM: Fx = Fx::ratio(7, 10);
@@ -30,6 +30,7 @@ pub(crate) fn step(
     // in which they are handled makes no difference.
     let mut index = 0;
     for battalion in battalions {
+        let passage = map.for_player(battalion.owner);
         // A little faster than the formation, so that stragglers catch up.
         let hurry = battalion.stride() * Fx::ratio(5, 4);
         for slot in 0..battalion.soldiers.len() {
@@ -44,7 +45,7 @@ pub(crate) fn step(
             let mut way = match (foe, walls[index]) {
                 (Some(foe), _) => approach(foe.position - from, battalion.stats.reach),
                 (None, Some((_, wall))) => approach(wall - from, battalion.stats.reach),
-                (None, None) => target(map, battalion, slot, from) - from,
+                (None, None) => target(passage, battalion, slot, from) - from,
             };
             let mut push = crowd.push(index).clamped(battalion.stride());
             if charging {
@@ -58,7 +59,7 @@ pub(crate) fn step(
                 // Near the slot, having room matters more than standing exactly on it.
                 way = way * Fx::ratio(1, 10);
             }
-            let to = slide(map, from, way.clamped(hurry) + push);
+            let to = slide(passage, from, way.clamped(hurry) + push);
             let stride = battalion.stride();
             let rides = battalion.stats.trample.is_some();
             let soldier = &mut battalion.soldiers[slot];
@@ -73,7 +74,7 @@ pub(crate) fn step(
 
 /// Where a soldier's slot is on this ground. If there's no room, the formation
 /// narrows towards its middle.
-pub(crate) fn place(map: &Map, battalion: &Battalion, slot: usize) -> Vec2 {
+pub(crate) fn place(map: Passage, battalion: &Battalion, slot: usize) -> Vec2 {
     let middle = battalion.position;
     let offset = battalion.slot(slot) - middle;
     let right = battalion.facing.right();
@@ -96,7 +97,7 @@ fn approach(way: Vec2, reach: Fx) -> Vec2 {
 }
 
 /// The next point for a soldier to walk to.
-fn target(map: &Map, battalion: &Battalion, slot: usize, from: Vec2) -> Vec2 {
+fn target(map: Passage, battalion: &Battalion, slot: usize, from: Vec2) -> Vec2 {
     let place = place(map, battalion, slot);
     if line_is_clear(map, from, place) {
         return place;
@@ -110,7 +111,7 @@ fn target(map: &Map, battalion: &Battalion, slot: usize, from: Vec2) -> Vec2 {
 }
 
 /// Takes a step, or as much of it as doesn't leave open ground.
-fn slide(map: &Map, from: Vec2, step: Vec2) -> Vec2 {
+fn slide(map: Passage, from: Vec2, step: Vec2) -> Vec2 {
     [
         step,
         Vec2::new(step.x, Fx::ZERO),

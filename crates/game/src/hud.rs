@@ -464,6 +464,10 @@ impl Measure {
             Self::Health(id) => health(sim.battalion(id)?),
             Self::Morale(id) => {
                 let battalion = sim.battalion(id)?;
+                // Heroes don't run. Theirs shows what they have learned.
+                if let Some(learned) = battalion.learned() {
+                    return Some(learned.to_f32());
+                }
                 battalion.morale().to_f32() / battalion.full_morale().to_f32()
             }
             Self::Building(id) => {
@@ -479,6 +483,9 @@ impl Measure {
         match self {
             Self::Soldiers(id) => {
                 let battalion = sim.battalion(id)?;
+                if let Some(level) = battalion.level() {
+                    return Some(format!("level {level}"));
+                }
                 let (left, full) = (battalion.soldiers().len(), battalion.stats().soldiers);
                 Some(format!("{left}/{full}"))
             }
@@ -497,7 +504,11 @@ fn description(sim: &Sim, battalion: &Battalion) -> String {
         format!("{:?}", battalion.stance())
     };
     let mut parts = vec![mood];
-    if battalion.rank() > 0 {
+    if battalion.led().is_some() {
+        parts.push("led".into());
+    }
+    parts.extend(battalion.abilities().map(|ability| ability.name.clone()));
+    if battalion.rank() > 0 && !battalion.is_hero() {
         parts.push(format!("rank {}", battalion.rank()));
     }
     let name = |upgrade: &str| {

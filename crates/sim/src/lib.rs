@@ -14,6 +14,7 @@ mod fight;
 mod fixed;
 mod gate;
 mod hash;
+mod hero;
 mod map;
 mod morale;
 mod orders;
@@ -42,6 +43,7 @@ pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
 pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
+pub use hero::{Ability, Effect, HeroStats, Led, Level};
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
 pub use river::{Cycle, Forecast, River};
 pub use rng::Rng;
@@ -64,6 +66,8 @@ pub struct Player {
     pub money: u32,
     /// The upgrades they can buy for battalions, by their names in the data.
     pub researched: BTreeSet<String>,
+    /// Heroes who have fallen and aren't back, with their experience.
+    pub(crate) fallen: BTreeMap<String, Fx>,
     pub(crate) sight: Sight,
 }
 
@@ -131,6 +135,7 @@ impl Sim {
                 faction,
                 money,
                 researched: BTreeSet::new(),
+                fallen: BTreeMap::new(),
                 sight: Sight::nothing(&self.map),
             },
         );
@@ -202,6 +207,7 @@ impl Sim {
         let foes = fight::find_foes(&self.map, &self.battalions);
         let walls = self.find_walls();
         steering::step(&self.map, &mut self.battalions, &foes, &walls);
+        self.lead();
         self.trample();
         self.strike(&foes, &walls);
         self.ram();
@@ -211,6 +217,7 @@ impl Sim {
         self.remove_fallen();
         self.promote();
         self.feel();
+        self.mend();
         self.reinforce();
         self.keep_looking();
     }
@@ -233,7 +240,11 @@ impl Sim {
     ) {
         let find = |id| self.battalions.binary_search_by_key(&id, |b| b.id).ok();
         let by = by.and_then(find);
-        let power = by.map_or(Fx::ONE, |by| self.battalions[by].bonus(|rank| rank.damage));
+        let power = by.map_or(Fx::ONE, |by| {
+            let by = &self.battalions[by];
+            let led = by.led.map_or(100, |led| led.damage);
+            by.bonus(|rank| rank.damage) * Fx::ratio(led as i32, 100)
+        });
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
         };
@@ -244,7 +255,8 @@ impl Sim {
             * side
             * power
             * battalion.bonus(|rank| rank.taken)
-            * cover;
+            * cover
+            * Fx::ratio(battalion.led.map_or(100, |led| led.taken) as i32, 100);
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
             // Only what they had left counts.
             let taken = dealt.min(soldier.health.max(Fx::ZERO));
@@ -263,6 +275,7 @@ impl Sim {
             battalion.remove_dead();
             battalion.mourn(before - battalion.soldiers.len());
         }
+        self.remember_heroes();
         self.battalions.retain(|b| !b.soldiers.is_empty());
     }
 

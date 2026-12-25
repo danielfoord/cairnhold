@@ -1,0 +1,131 @@
+//! Charges: riders at speed run down those on foot, unless they meet set pikes.
+
+use crate::steering::Crowd;
+use crate::{Attack, Battalion, Fx, Sim, Vec2, fight};
+
+/// Metres at which a charging rider runs someone down.
+const TRAMPLE: Fx = Fx::ratio(12, 10);
+/// The least momentum, from 0 to 1, for a charge.
+pub(crate) const CHARGING: Fx = Fx::HALF;
+/// Momentum that each one run down costs.
+const COST: Fx = Fx::ratio(15, 100);
+/// Ticks before someone who was run down can strike.
+const DOWN: u32 = 20;
+/// How many times its usual damage a set pike does to a charging rider.
+const SET_PIKE: Fx = Fx::from_int(4);
+
+impl Battalion {
+    /// Whether most of its riders have the speed for a charge.
+    pub(crate) fn is_charging(&self) -> bool {
+        self.stats.trample.is_some() && {
+            let fast = self.soldiers.iter().filter(|s| s.momentum >= CHARGING);
+            fast.count() * 2 > self.soldiers.len()
+        }
+    }
+
+    /// Whether it stands with its pikes set.
+    fn is_braced(&self) -> bool {
+        self.stats.braces && self.destination.is_none()
+    }
+}
+
+impl Sim {
+    /// Runs down everyone in the way of a charge, or stops it on set pikes.
+    pub(crate) fn trample(&mut self) {
+        if !self.battalions.iter().any(Battalion::is_charging) {
+            return;
+        }
+        let mut places = Vec::new();
+        let mut positions = Vec::new();
+        for (index, battalion) in self.battalions.iter().enumerate() {
+            for (slot, soldier) in battalion.soldiers.iter().enumerate() {
+                places.push((index, slot));
+                positions.push(soldier.position);
+            }
+        }
+        // Everything is decided from how things stood before anyone was hit.
+        let mut hits: Vec<((usize, usize), Attack)> = Vec::new();
+        let mut spent: Vec<((usize, usize), Fx)> = Vec::new();
+        let crowd = Crowd::new(&self.map, &positions);
+        for (rider, &(index, slot)) in places.iter().enumerate() {
+            let riders = &self.battalions[index];
+            let Some(trample) = riders.stats.trample else {
+                continue;
+            };
+            let momentum = riders.soldiers[slot].momentum;
+            if momentum < CHARGING {
+                continue;
+            }
+            let from = positions[rider];
+            let mut left = momentum;
+            for other in crowd.near(from, Fx::from_int(3)) {
+                let (theirs, victim) = places[other];
+                let foot = &self.battalions[theirs];
+                if foot.owner == riders.owner || foot.stats.trample.is_some() {
+                    continue;
+                }
+                let way = from - positions[other];
+                let distance = way.length();
+                let set = foot.is_braced() && fight::side(foot.facing, way) == Fx::ONE;
+                if set && distance <= foot.stats.reach {
+                    let Attack { damage, kind } = foot.stats.attack;
+                    let damage = damage * SET_PIKE * momentum;
+                    hits.push(((index, slot), Attack { damage, kind }));
+                    left = Fx::ZERO;
+                    break;
+                }
+                let fresh = foot.soldiers[victim].down == 0;
+                if !set && fresh && distance <= TRAMPLE && left >= CHARGING {
+                    let damage = trample.damage * left;
+                    hits.push(((theirs, victim), Attack { damage, ..trample }));
+                    left -= COST;
+                }
+            }
+            if left != momentum {
+                spent.push(((index, slot), left));
+            }
+        }
+        for ((index, slot), left) in spent {
+            self.battalions[index].soldiers[slot].momentum = left;
+        }
+        for ((index, slot), attack) in hits {
+            let battalion = &mut self.battalions[index];
+            let id = battalion.id;
+            if battalion.stats.trample.is_none() {
+                battalion.soldiers[slot].down = DOWN;
+            }
+            self.hurt(id, slot, attack);
+        }
+    }
+}
+
+/// Momentum after a tick in which a rider moved this far.
+pub(crate) fn momentum(before: Fx, moved: Vec2, stride: Fx) -> Fx {
+    // A second and a half to build up, and much less to lose.
+    if moved.length() >= stride * Fx::ratio(7, 10) {
+        (before + Fx::ratio(1, 30)).min(Fx::ONE)
+    } else {
+        (before - Fx::ratio(1, 8)).max(Fx::ZERO)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn momentum_takes_a_run_up() {
+        let stride = Fx::from_int(1);
+        let mut now = Fx::ZERO;
+        let mut ticks = 0;
+        while now < CHARGING {
+            now = momentum(now, Vec2::from_ints(1, 0), stride);
+            ticks += 1;
+        }
+        assert!((14..=18).contains(&ticks), "{ticks} ticks");
+        for _ in 0..8 {
+            now = momentum(now, Vec2::ZERO, stride);
+        }
+        assert_eq!(now, Fx::ZERO);
+    }
+}

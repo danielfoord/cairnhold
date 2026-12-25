@@ -82,6 +82,7 @@ struct Seen {
     id: BattalionId,
     owner: PlayerId,
     at: Vec2,
+    rides: bool,
 }
 
 /// A way around obstacles, if there are any.
@@ -166,6 +167,7 @@ impl Sim {
                 id: b.id,
                 owner: b.owner,
                 at: b.position,
+                rides: b.stats.trample.is_some(),
             })
             .collect();
         let (map, tick) = (&self.map, self.tick);
@@ -191,16 +193,21 @@ impl Sim {
                 target = battalion.notices(&seen);
                 battalion.told = false;
             }
-            let Some(&Seen { id, at, .. }) = target else {
+            let Some(&Seen { id, at, rides, .. }) = target else {
                 continue;
             };
             battalion.target = Some(id);
-            if battalion.fighting * 3 >= battalion.soldiers.len() {
+            if battalion.fighting * 3 >= battalion.soldiers.len() && !battalion.is_charging() {
                 // Enough are fighting: hold the line.
                 battalion.destination = None;
                 continue;
             }
             let way = at - battalion.position;
+            if battalion.stats.braces && rides && !battalion.told {
+                // Better to let riders come than to be caught on the move.
+                battalion.hold(way);
+                continue;
+            }
             if battalion.stats.ranged.is_some() && way.length() <= battalion.shooting_distance() {
                 battalion.hold(way);
                 continue;
@@ -229,7 +236,12 @@ impl Sim {
                 soldier.ready_in = soldier.ready_in.saturating_sub(1);
                 soldier.foe = None;
                 soldier.struck = false;
-                let Some(foe) = foes.next().copied().flatten() else {
+                let foe = foes.next().copied().flatten();
+                if soldier.down > 0 {
+                    soldier.down -= 1;
+                    continue;
+                }
+                let Some(foe) = foe else {
                     continue;
                 };
                 battalion.fighting += 1;

@@ -5,6 +5,7 @@ mod builder;
 mod camera;
 mod loading;
 mod menu;
+mod mounts;
 mod noise;
 mod options;
 mod projectiles;
@@ -161,6 +162,10 @@ fn first_match() -> Sim {
         let at = Vec2::from_ints(east, north) - facing * Fx::from_int(12);
         let archers = ["weirbow", "burrcaster"][usize::from(player.0)];
         sim.spawn(player, &data.battalions[archers], at, facing);
+        // Riders on the open flank.
+        let at = Vec2::from_ints(east + 23, north) - facing * Fx::from_int(4);
+        let riders = ["fordlance", "rootstag"][usize::from(player.0)];
+        sim.spawn(player, &data.battalions[riders], at, facing);
     }
     // Gives out the orders, so the camera can start where the army is going.
     sim.step();

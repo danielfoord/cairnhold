@@ -4,6 +4,7 @@
 //! the same state. It therefore doesn't depend on Bevy.
 
 mod battalion;
+mod charge;
 mod command;
 mod damage;
 mod data;
@@ -126,6 +127,7 @@ impl Sim {
         }
         let foes = fight::find_foes(&self.map, &self.battalions);
         steering::step(&self.map, &mut self.battalions, &foes);
+        self.trample();
         self.strike(&foes);
         self.shoot();
         self.land();

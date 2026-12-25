@@ -33,6 +33,12 @@ pub struct BattalionStats {
     pub reach: Fx,
     /// Seconds between blows.
     pub attack_every: Fx,
+    /// For riders: what they do to those on foot whom they run down at full speed.
+    #[serde(default)]
+    pub trample: Option<Attack>,
+    /// Whether they set their pikes against a charge when they stand still.
+    #[serde(default)]
+    pub braces: bool,
     /// For archers and the like, who fight hand to hand only when they have to.
     #[serde(default)]
     pub ranged: Option<Ranged>,
@@ -133,6 +139,13 @@ impl BattalionStats {
                 "must be at least 0.2",
             ),
         ];
+        let trample = self.trample.map(|trample| {
+            [(
+                trample.damage > Fx::ZERO,
+                "trample.damage",
+                "must be above 0",
+            )]
+        });
         let ranged = self.ranged.map(|ranged| {
             [
                 (
@@ -167,7 +180,10 @@ impl BattalionStats {
                 ),
             ]
         });
-        let rules = rules.into_iter().chain(ranged.into_iter().flatten());
+        let rules = rules
+            .into_iter()
+            .chain(ranged.into_iter().flatten())
+            .chain(trample.into_iter().flatten());
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),
             None => Ok(()),

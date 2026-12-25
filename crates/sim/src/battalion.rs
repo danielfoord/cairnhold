@@ -374,6 +374,7 @@ mod tests {
             name: "Test".into(),
             faction: Faction::Valemark,
             cost: 100,
+            train_time: Fx::from_int(20),
             command_points: 60,
             soldiers,
             files,

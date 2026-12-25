@@ -67,6 +67,8 @@ disk. Later builds take seconds.
 - Stances: Z to hold, X to defend, C to pursue
 - Build: pick from the list at the top right, then click. R turns the building,
   Shift places another, and Escape or a right click cancels.
+- Train: click a building, then pick from the list at the bottom right. Right click
+  the ground or a battalion to say where new ones go.
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout

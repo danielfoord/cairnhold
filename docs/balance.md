@@ -76,6 +76,21 @@ each farm, and never more than 1,000. That is their limit for two players. A
 battalion takes 60, and Thornhedge takes 48. The patch changed several of these, and
 the numbers here are the ones it calls original.
 
+## Training
+
+| Unit | Seconds | Trained at |
+| --- | ---: | --- |
+| Bridgeward, Reedguard | 20 | Muster Hall |
+| Weirbow | 20 | Weir Range |
+| Fordlance | 25 | Ford Stables |
+| Mossbound | 33 | Moss Warren |
+| Burrcaster | 30 | Moss Warren |
+| Thornhedge | 30 | Thorn Hollow |
+| Rootstag | 30 | Stag Ring |
+
+Up to nine can wait in a building, and cancelling gives the whole price back. Both
+of those are ours: the files don't say what theirs are.
+
 Ours alone, for buildings:
 
 - Sizes are near theirs, rounded to cells of 2 m. The source has no size for the

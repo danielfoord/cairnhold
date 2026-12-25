@@ -17,12 +17,13 @@ mod selection;
 mod settings;
 mod soldiers;
 mod terrain;
+mod training;
 
 use std::time::Duration;
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 use cairnhold_sim::{
-    Command, Destination, Faction, Fx, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
+    Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
 };
 
 use bench::BenchPlugin;
@@ -38,6 +39,7 @@ use selection::SelectionPlugin;
 use settings::{Preset, Settings, SettingsPlugin, drawn_size};
 use soldiers::SoldiersPlugin;
 use terrain::TerrainPlugin;
+use training::TrainingPlugin;
 
 /// Colour of the far distance.
 const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
@@ -98,9 +100,16 @@ fn main() -> AppExit {
         .insert_resource(Match(if options.bench {
             bench::marching_armies()
         } else {
-            let mut sim = first_match();
+            let mut sim = if options.fight {
+                full_armies()
+            } else {
+                first_match()
+            };
             if options.fight {
                 start_fight(&mut sim);
+            }
+            if options.town {
+                found_town(&mut sim);
             }
             sim
         }))
@@ -130,7 +139,9 @@ fn main() -> AppExit {
             },
             SelectionPlugin {
                 all: options.select_all,
+                building: options.select,
             },
+            TrainingPlugin,
         ))
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match.run_if(loaded));
@@ -147,8 +158,18 @@ fn main() -> AppExit {
     app.run()
 }
 
-/// Two small armies that walk onto the field, until matches can be set up.
+/// How a match begins, until matches can be set up: a fortress and two battalions
+/// each, which leaves room to train more.
 fn first_match() -> Sim {
+    set_up(false)
+}
+
+/// The same with an army of every kind of unit.
+fn full_armies() -> Sim {
+    set_up(true)
+}
+
+fn set_up(full: bool) -> Sim {
     let data = GameData::builtin().unwrap_or_else(|error| panic!("{error}"));
     let mut sim = Sim::new(0);
     for (player, [infantry, pikes], east, north, facing) in [
@@ -157,7 +178,7 @@ fn first_match() -> Sim {
     ] {
         let (player, facing) = (PlayerId(player), Vec2::from_ints(0, facing));
         found_fortress(&mut sim, player);
-        let battalions = (0..3)
+        let battalions = if full { 0..3 } else { 0..1 }
             .map(|i| {
                 let kind = if i == 1 { pikes } else { infantry };
                 let at = Vec2::from_ints(east - 11 + 11 * i, north) - facing * Fx::from_int(14);
@@ -173,6 +194,9 @@ fn first_match() -> Sim {
         let at = Vec2::from_ints(east, north) - facing * Fx::from_int(12);
         let archers = ["weirbow", "burrcaster"][usize::from(player.0)];
         sim.spawn(player, &data.battalions[archers], at, facing);
+        if !full {
+            continue;
+        }
         // Riders on the open flank.
         let at = Vec2::from_ints(east + 23, north) - facing * Fx::from_int(4);
         let riders = ["fordlance", "rootstag"][usize::from(player.0)];
@@ -194,6 +218,37 @@ fn found_fortress(sim: &mut Sim, player: PlayerId) {
     if let Some(site) = sim.nearest_site(player, kind, Vec2::from_ints(east, north), turns) {
         sim.found(player, kind, site)
             .unwrap_or_else(|refusal| panic!("{refusal}"));
+    }
+}
+
+/// Gives the player one of each building, with some battalions on their way.
+fn found_town(sim: &mut Sim) {
+    let player = PlayerId(0);
+    let Some(faction) = sim.player(player).map(|player| player.faction) else {
+        return;
+    };
+    let buildings = &sim.data().buildings;
+    let kinds: Vec<String> = buildings
+        .iter()
+        .filter(|(_, stats)| stats.faction == faction && !stats.haven)
+        .map(|(kind, _)| kind.clone())
+        .collect();
+    let place = Vec2::from_ints(122, 66);
+    for kind in kinds {
+        if let Some(site) = sim.nearest_site(player, &kind, place, 0) {
+            let _ = sim.found(player, &kind, site);
+        }
+    }
+    let training: Vec<_> = sim
+        .buildings()
+        .iter()
+        .filter(|building| building.owner() == player)
+        .filter_map(|b| Some((b.id(), b.stats().trains.first()?.clone())))
+        .collect();
+    for (building, kind) in training {
+        sim.order(player, Command::Train { building, kind });
+        let rally = Rally::To(Vec2::from_ints(128, 78));
+        sim.order(player, Command::SetRally { building, rally });
     }
 }
 

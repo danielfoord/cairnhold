@@ -21,8 +21,8 @@ use crate::{
     terrain::{drawn_height, point},
 };
 
-const GOLD: Color = Color::srgb(1.0, 0.80, 0.36);
-const WARNING: Color = Color::srgb(1.0, 0.62, 0.52);
+pub const GOLD: Color = Color::srgb(1.0, 0.80, 0.36);
+pub const WARNING: Color = Color::srgb(1.0, 0.62, 0.52);
 
 pub struct BuildingsPlugin {
     /// Start with this kind of building ready to place.
@@ -135,18 +135,23 @@ fn make_looks(
     });
 }
 
-/// Where a building stands: on the highest ground under it, with its footings in
-/// the rest.
-fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
+/// Height of the highest ground under a building.
+pub fn height_of(map: &Map, stats: &BuildingStats, site: Site) -> f32 {
     let corners = site.extent(stats.size);
-    let height = (0..=corners.1)
+    (0..=corners.1)
         .flat_map(|y| (0..=corners.0).map(move |x| (x, y)))
         .map(|(x, y)| {
             let corner =
                 [site.corner.x + x, site.corner.y + y].map(|n| n * cairnhold_sim::CELL_SIZE);
             drawn_height(map, corner[0] as f32, corner[1] as f32)
         })
-        .fold(f32::MIN, f32::max);
+        .fold(f32::MIN, f32::max)
+}
+
+/// Where a building stands: on the highest ground under it, with its footings in
+/// the rest.
+fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
+    let height = height_of(map, stats, site);
     let middle = site.middle(stats.size);
     Transform::from_xyz(middle.x.to_f32(), height, -middle.y.to_f32())
         .with_rotation(Quat::from_rotation_y(f32::from(site.turns) * FRAC_PI_2))

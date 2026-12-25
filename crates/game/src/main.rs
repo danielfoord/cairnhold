@@ -6,6 +6,7 @@ mod noise;
 mod options;
 mod scenery;
 mod screenshot;
+mod selection;
 mod soldiers;
 mod terrain;
 
@@ -19,6 +20,7 @@ use camera::CameraPlugin;
 use options::Options;
 use scenery::SceneryPlugin;
 use screenshot::ScreenshotPlugin;
+use selection::SelectionPlugin;
 use soldiers::SoldiersPlugin;
 use terrain::TerrainPlugin;
 
@@ -66,6 +68,9 @@ fn main() -> AppExit {
             SoldiersPlugin,
             CameraPlugin {
                 start: options.view,
+            },
+            SelectionPlugin {
+                all: options.select_all,
             },
         ))
         .add_systems(Startup, spawn_light)

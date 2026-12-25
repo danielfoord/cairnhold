@@ -44,6 +44,9 @@ disk. Later builds take seconds.
 - Pan: WASD, arrow keys, or the pointer at the window's edge
 - Zoom: scroll
 - Rotate: Q and E, or drag with the middle mouse button
+- Select: click, or drag a box. Shift adds or takes out. Escape clears.
+- Move: right click. Drag to choose which way to face.
+- Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout
 

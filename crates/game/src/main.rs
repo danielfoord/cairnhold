@@ -22,6 +22,7 @@ mod screenshot;
 mod selection;
 mod settings;
 mod soldiers;
+mod stag;
 mod terrain;
 mod training;
 mod walls;
@@ -49,6 +50,7 @@ use screenshot::ScreenshotPlugin;
 use selection::{PLAYER, SelectionPlugin};
 use settings::{Preset, Settings, SettingsPlugin, drawn_size};
 use soldiers::SoldiersPlugin;
+use stag::StagPlugin;
 use terrain::TerrainPlugin;
 use training::TrainingPlugin;
 
@@ -158,7 +160,7 @@ fn main() -> AppExit {
             SettingsPlugin { settings },
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,
-            SoldiersPlugin,
+            (SoldiersPlugin, StagPlugin),
             (ProjectilesPlugin, EnginesPlugin),
             BuildingsPlugin {
                 placing: options.build,

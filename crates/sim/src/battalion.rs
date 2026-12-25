@@ -123,6 +123,11 @@ impl Soldier {
     pub fn just_struck(&self) -> bool {
         self.struck
     }
+
+    /// Ticks until they can strike again. With an enemy in reach, they do so then.
+    pub fn ready_in(&self) -> u32 {
+        self.ready_in
+    }
 }
 
 impl Battalion {

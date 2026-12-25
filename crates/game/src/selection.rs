@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
+use bevy::{
+    camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*, window::PrimaryWindow,
+};
 use cairnhold_sim::{BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Stance};
 
 use crate::{
@@ -26,6 +28,8 @@ const DRAG: f32 = 6.0;
 const REACH: f32 = 34.0;
 /// Seconds that the mark on the ground stays after an order.
 const MARK_TIME: f32 = 0.7;
+/// How many times as large as a soldier's ring it is at first.
+const MARK_SIZE: f32 = 3.4;
 
 pub struct SelectionPlugin {
     /// Start with all of the player's battalions selected.
@@ -56,7 +60,11 @@ struct Ring;
 struct SelectionBox;
 
 #[derive(Component)]
-struct OrderMark(Timer);
+struct OrderMark {
+    /// Metres east and north.
+    at: Vec2,
+    left: Timer,
+}
 
 #[derive(Resource)]
 pub struct MarkLook {
@@ -311,6 +319,7 @@ fn use_groups(keys: Res<ButtonInput<KeyCode>>, mut selection: ResMut<Selection>)
 fn order(
     interface: Interface,
     mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -400,21 +409,24 @@ fn order(
         at: point(at.x, at.y),
         facing: facing.map(|facing| point(facing.x, facing.y)),
     };
-    let height = drawn_height(current.0.map(), at.x, at.y).max(0.0);
     let fighting = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     if let Some(command) = selection.go(to, fighting) {
         current.0.order(PLAYER, command);
     }
     commands.spawn((
-        Mesh3d(look.ring.clone()),
+        Mesh3d(meshes.add(order_ring(current.0.map(), at, MARK_SIZE))),
         MeshMaterial3d(if fighting {
             look.attack.clone()
         } else {
             look.ordered.clone()
         }),
-        Transform::from_xyz(at.x, height + 0.15, -at.y),
         NotShadowCaster,
-        OrderMark(Timer::from_seconds(MARK_TIME, TimerMode::Once)),
+        // Its shape changes, and Bevy would go by the first one.
+        NoFrustumCulling,
+        OrderMark {
+            at,
+            left: Timer::from_seconds(MARK_TIME, TimerMode::Once),
+        },
     ));
 }
 
@@ -439,15 +451,25 @@ fn set_stance(
     }
 }
 
-/// A flat ring on the ground, about half a metre across.
-fn ring() -> Mesh {
+/// The mark of an order. It follows the ground, or a slope would cover part of it.
+fn order_ring(map: &Map, middle: Vec2, size: f32) -> Mesh {
+    ring(|out| {
+        let at = middle + Vec2::new(out.x, -out.z) * size;
+        // On the river it lies on the surface.
+        let height = drawn_height(map, at.x, at.y).max(0.0);
+        Vec3::new(at.x, height + 0.15, -at.y)
+    })
+}
+
+/// A ring about a metre across, with each point of it put somewhere by `place`.
+fn ring(place: impl Fn(Vec3) -> Vec3) -> Mesh {
     const SIDES: u32 = 28;
     let mut ring = Builder::default();
     for i in 0..=SIDES {
         let angle = i as f32 / SIDES as f32 * std::f32::consts::TAU;
         let out = Vec3::new(angle.cos(), 0.0, angle.sin());
         for radius in [0.40, 0.49] {
-            ring.vertex(out * radius, Vec3::Y, [0.0, 0.0], Vec3::ONE);
+            ring.vertex(place(out * radius), Vec3::Y, [0.0, 0.0], Vec3::ONE);
         }
     }
     for i in 0..SIDES {
@@ -477,7 +499,7 @@ fn setup(
         selected: glow(Color::srgba(0.45, 1.0, 0.90, 0.85)),
         ordered: glow(Color::srgba(1.0, 0.88, 0.45, 0.95)),
         attack: glow(Color::srgba(1.0, 0.35, 0.25, 0.95)),
-        ring: meshes.add(ring()),
+        ring: meshes.add(ring(|at| at)),
     });
     commands.spawn((
         SelectionBox,
@@ -554,19 +576,24 @@ fn show_rings(
 fn fade_marks(
     mut commands: Commands,
     time: Res<Time>,
-    mut marks: Query<(Entity, &mut OrderMark, &mut Transform)>,
+    current: Res<Match>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut marks: Query<(Entity, &mut OrderMark, &Mesh3d)>,
 ) {
-    for (entity, mut mark, mut transform) in &mut marks {
-        if mark.0.tick(time.delta()).is_finished() {
+    for (entity, mut mark, mesh) in &mut marks {
+        if mark.left.tick(time.delta()).is_finished() {
             commands.entity(entity).despawn();
-        } else {
-            transform.scale = Vec3::splat(0.4 + 3.0 * mark.0.fraction_remaining());
+        } else if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+            let size = 0.4 + (MARK_SIZE - 0.4) * mark.left.fraction_remaining();
+            *mesh = order_ring(current.0.map(), mark.at, size);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use cairnhold_sim::Cell;
+
     use super::*;
 
     const A: BattalionId = BattalionId(1);
@@ -640,6 +667,32 @@ mod tests {
         assert_eq!(selection.chosen, [B].into());
         selection.recall_group(3);
         assert_eq!(selection.chosen, [A].into());
+    }
+
+    #[test]
+    fn the_mark_of_an_order_is_never_under_the_ground() {
+        let map = Map::river_valley(0);
+        let mut steepest = 0.0_f32;
+        for (x, y) in (2..95).flat_map(|x| (2..95).map(move |y| (x * 2, y * 2))) {
+            let middle = Vec2::new(x as f32, y as f32);
+            if !map.passable(Cell::containing(point(middle.x, middle.y))) {
+                continue;
+            }
+            let mesh = order_ring(&map, middle, MARK_SIZE);
+            let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+            let points = points.as_float3().unwrap();
+            // Also halfway along the edges between the points.
+            for i in 0..points.len() - 2 {
+                let (a, b) = (Vec3::from(points[i]), Vec3::from(points[i + 2]));
+                for at in [a, a.midpoint(b)] {
+                    let ground = drawn_height(&map, at.x, -at.z).max(0.0);
+                    assert!(at.y > ground + 0.02, "{at} under {ground}");
+                }
+                let from = drawn_height(&map, middle.x, middle.y).max(0.0);
+                steepest = steepest.max(a.y - 0.15 - from);
+            }
+        }
+        assert!(steepest > 0.3, "a flat ring would be covered: {steepest}");
     }
 
     #[test]

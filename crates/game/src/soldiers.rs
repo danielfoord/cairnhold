@@ -4,12 +4,13 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{BattalionId, Faction};
+use cairnhold_sim::{BattalionId, BattalionStats, Faction};
 
 use crate::{
     Match,
     builder::Builder,
     loading::{MakeWorld, world_made},
+    mounts::{self, fordlance, rootstag},
     settings::Settings,
     step_match,
     terrain::drawn_height,
@@ -53,19 +54,41 @@ struct Figures {
     weirbow: [Figure; 2],
     mossbound: [Figure; 2],
     burrcaster: [Figure; 2],
+    fordlance: [Figure; 2],
+    rootstag: [Figure; 2],
     material: Handle<StandardMaterial>,
 }
 
-/// A faction, and whether they shoot.
-type Look = (Faction, bool);
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Foot,
+    Shooter,
+    Rider,
+}
+
+/// Which figure someone is drawn as.
+type Look = (Faction, Role);
+
+fn look(stats: &BattalionStats) -> Look {
+    let role = if stats.trample.is_some() {
+        Role::Rider
+    } else if stats.ranged.is_some() {
+        Role::Shooter
+    } else {
+        Role::Foot
+    };
+    (stats.faction, role)
+}
 
 impl Figures {
     fn of(&self, look: Look, far: bool) -> &Figure {
         let figures = match look {
-            (Faction::Valemark, false) => &self.reedguard,
-            (Faction::Valemark, true) => &self.weirbow,
-            (Faction::HollowCourt, false) => &self.mossbound,
-            (Faction::HollowCourt, true) => &self.burrcaster,
+            (Faction::Valemark, Role::Foot) => &self.reedguard,
+            (Faction::Valemark, Role::Rider) => &self.fordlance,
+            (Faction::Valemark, Role::Shooter) => &self.weirbow,
+            (Faction::HollowCourt, Role::Foot) => &self.mossbound,
+            (Faction::HollowCourt, Role::Shooter) => &self.burrcaster,
+            (Faction::HollowCourt, Role::Rider) => &self.rootstag,
         };
         &figures[usize::from(far)]
     }
@@ -104,13 +127,24 @@ fn make_figures(
                 .collect(),
         })
     };
-    let [reedguard, weirbow, mossbound, burrcaster] =
-        [reedguard, weirbow, mossbound, burrcaster].map(figure);
+    let [
+        reedguard,
+        weirbow,
+        mossbound,
+        burrcaster,
+        fordlance,
+        rootstag,
+    ] = [
+        reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag,
+    ]
+    .map(figure);
     commands.insert_resource(Figures {
         reedguard,
         weirbow,
         mossbound,
         burrcaster,
+        fordlance,
+        rootstag,
         material: materials.add(StandardMaterial {
             perceptual_roughness: 0.75,
             reflectance: 0.3,
@@ -138,10 +172,7 @@ fn follow_match(
                 at,
                 rest,
                 battalion.id(),
-                (
-                    battalion.stats().faction,
-                    battalion.stats().ranged.is_some(),
-                ),
+                look(battalion.stats()),
                 soldier.just_struck(),
             );
             soldiers.insert(soldier.id, about);
@@ -225,7 +256,11 @@ fn animate(
         let far = camera.translation.distance(transform.translation) > detailed;
         let figure = figures.of(drawn.look, far);
         let picture = if walking {
-            &figure.walking[frame(drawn.walked)]
+            let cycle = match drawn.look.1 {
+                Role::Rider => mounts::STRIDE,
+                _ => CYCLE,
+            };
+            &figure.walking[frame(drawn.walked, cycle)]
         } else {
             &figure.standing
         };
@@ -261,8 +296,8 @@ fn fall(
     }
 }
 
-fn frame(walked: f32) -> usize {
-    ((walked / CYCLE).fract() * FRAMES as f32) as usize % FRAMES
+fn frame(walked: f32, cycle: f32) -> usize {
+    ((walked / cycle).fract() * FRAMES as f32) as usize % FRAMES
 }
 
 /// Part of the way from one direction to another, the short way round.
@@ -696,7 +731,7 @@ mod tests {
     #[test]
     fn walking_shows_every_picture_in_order() {
         let shown: Vec<usize> = (0..FRAMES * 2)
-            .map(|i| frame((i as f32 + 0.5) * CYCLE / FRAMES as f32))
+            .map(|i| frame((i as f32 + 0.5) * CYCLE / FRAMES as f32, CYCLE))
             .collect();
         let expected: Vec<usize> = (0..FRAMES).chain(0..FRAMES).collect();
         assert_eq!(shown, expected);
@@ -704,7 +739,9 @@ mod tests {
 
     #[test]
     fn figures_stand_on_the_ground() {
-        for make in [reedguard, weirbow, mossbound, burrcaster] {
+        let on_foot = [reedguard, weirbow, mossbound, burrcaster].map(|make| (make, false));
+        let mounted = [fordlance, rootstag].map(|make| (make, true));
+        for (make, rides) in on_foot.into_iter().chain(mounted) {
             for phase in [None, Some(0.0), Some(1.0), Some(2.5), Some(4.0)] {
                 for coarse in [false, true] {
                     let mesh = make(phase, coarse);
@@ -713,7 +750,12 @@ mod tests {
                         .and_then(|positions| positions.as_float3())
                         .unwrap();
                     let lowest = positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
-                    assert!((-0.05..0.08).contains(&lowest), "lowest point at {lowest}");
+                    // All four hooves leave the ground for a moment in a gallop.
+                    let highest = if rides && phase.is_some() { 0.25 } else { 0.08 };
+                    assert!(
+                        (-0.05..highest).contains(&lowest),
+                        "lowest point at {lowest}"
+                    );
                 }
             }
         }
@@ -721,7 +763,9 @@ mod tests {
 
     #[test]
     fn far_figures_have_under_half_the_triangles() {
-        for make in [reedguard, weirbow, mossbound, burrcaster] {
+        for make in [
+            reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag,
+        ] {
             let [near, far] = [false, true].map(|far| {
                 let mesh = make(None, far);
                 mesh.indices().unwrap().len() / 3

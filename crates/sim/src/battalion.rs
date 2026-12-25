@@ -19,6 +19,10 @@ pub struct Soldier {
     /// Ticks until they can strike again.
     pub(crate) ready_in: u32,
     pub(crate) struck: bool,
+    /// Of a rider, from 0 to 1.
+    pub(crate) momentum: Fx,
+    /// Ticks until they are up again after being run down.
+    pub(crate) down: u32,
 }
 
 /// How a battalion reacts to enemies when it has no orders.
@@ -119,6 +123,8 @@ impl Battalion {
                 foe: None,
                 ready_in: 0,
                 struck: false,
+                momentum: Fx::ZERO,
+                down: 0,
             })
             .collect();
         battalion
@@ -266,7 +272,9 @@ impl Battalion {
                 .unwrap_or(self.position)
         };
         let way = next - self.position;
-        let stride = if self.target.is_some() && self.fighting > 0 {
+        let stride = if self.is_charging() {
+            self.stride()
+        } else if self.target.is_some() && self.fighting > 0 {
             // Press on, but let the first ranks fight.
             self.stride() * Fx::ratio(3, 10)
         } else if self.is_strung_out() {
@@ -346,6 +354,8 @@ mod tests {
             reach: Fx::ratio(3, 2),
             attack_every: Fx::ONE,
             ranged: None,
+            trample: None,
+            braces: false,
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)

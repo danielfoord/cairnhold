@@ -1,6 +1,7 @@
 //! How each soldier walks: towards their slot, around obstacles, without
 //! standing on anyone.
 
+use crate::charge::{CHARGING, momentum};
 use crate::fight::Foe;
 use crate::path::line_is_clear;
 use crate::{Battalion, CELL_SIZE, Cell, Fx, Map, Vec2};
@@ -28,17 +29,33 @@ pub(crate) fn step(map: &Map, battalions: &mut [Battalion], foes: &[Option<Foe>]
         let hurry = battalion.stride() * Fx::ratio(5, 4);
         for slot in 0..battalion.soldiers.len() {
             let from = positions[index];
-            let foe = foes[index].filter(|_| battalion.may_fight());
+            // Those who are down stay there, and a charge doesn't stop for one enemy.
+            if battalion.soldiers[slot].down > 0 {
+                index += 1;
+                continue;
+            }
+            let charging = battalion.soldiers[slot].momentum >= CHARGING;
+            let foe = foes[index].filter(|_| battalion.may_fight() && !charging);
             let mut way = match foe {
                 Some(foe) => approach(foe.position - from, battalion.stats.reach),
                 None => target(map, battalion, slot, from) - from,
             };
-            let push = crowd.push(index).clamped(battalion.stride());
+            let mut push = crowd.push(index).clamped(battalion.stride());
+            if charging {
+                push = push * Fx::ratio(1, 4);
+            }
             if foe.is_none() && push != Vec2::ZERO && way.length() < CLOSE_ENOUGH {
                 // Near the slot, having room matters more than standing exactly on it.
                 way = way * Fx::ratio(1, 10);
             }
-            battalion.soldiers[slot].position = slide(map, from, way.clamped(hurry) + push);
+            let to = slide(map, from, way.clamped(hurry) + push);
+            let stride = battalion.stride();
+            let rides = battalion.stats.trample.is_some();
+            let soldier = &mut battalion.soldiers[slot];
+            soldier.position = to;
+            if rides {
+                soldier.momentum = momentum(soldier.momentum, to - from, stride);
+            }
             index += 1;
         }
     }

@@ -36,6 +36,7 @@ disk. Later builds take seconds.
   `--view 96,96,30,45` starts the camera at a place, in metres and degrees.
 - `task headless`: run a match in the terminal.
   `task headless -- --seed 3 --ticks 100` sets the seed and length.
+- `task bench`: measure frame and tick times with 1,000 marching soldiers.
 - `task fmt`: format the code.
 - `task ci`: run every check that GitHub Actions runs.
 

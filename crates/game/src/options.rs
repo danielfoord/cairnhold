@@ -3,11 +3,12 @@
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
-  --select-all  start with all of your battalions selected";
+  --select-all  start with all of your battalions selected
+  --bench       measure 1,000 marching soldiers without a window, then quit";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +24,7 @@ pub struct Options {
     pub screenshot: Option<PathBuf>,
     pub view: Option<View>,
     pub select_all: bool,
+    pub bench: bool,
 }
 
 impl Options {
@@ -35,6 +37,7 @@ impl Options {
                 "--screenshot" => options.screenshot = Some(value()?.into()),
                 "--view" => options.view = Some(parse_view(&value()?)?),
                 "--select-all" => options.select_all = true,
+                "--bench" => options.bench = true,
                 _ => return Err(format!("unknown argument: {flag}")),
             }
         }

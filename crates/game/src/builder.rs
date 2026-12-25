@@ -15,6 +15,8 @@ pub struct Builder {
     pub uvs: Vec<[f32; 2]>,
     pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
+    /// Make rounded parts from fewer triangles, for things seen from afar.
+    pub coarse: bool,
 }
 
 impl Builder {
@@ -38,18 +40,18 @@ impl Builder {
 
     /// A tapering branch or trunk.
     pub fn limb(&mut self, from: Vec3, to: Vec3, thickness: [f32; 2], color: Vec3) {
-        const SIDES: u32 = 7;
+        let sides = if self.coarse { 4 } else { 7 };
         let along = (to - from).normalize_or(Vec3::Y);
         let (right, forward) = along.any_orthonormal_pair();
         let first = self.positions.len() as u32;
-        for i in 0..=SIDES {
-            let angle = i as f32 / SIDES as f32 * TAU;
+        for i in 0..=sides {
+            let angle = i as f32 / sides as f32 * TAU;
             let out = right * angle.cos() + forward * angle.sin();
             for (end, radius) in [(from, thickness[0]), (to, thickness[1])] {
                 self.vertex(end + out * radius, out, [0.0, 0.0], color);
             }
         }
-        for i in 0..SIDES {
+        for i in 0..sides {
             let a = first + i * 2;
             self.indices.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3]);
         }
@@ -57,13 +59,12 @@ impl Builder {
 
     /// A stretched ball, turned by `turn`.
     pub fn blob(&mut self, center: Vec3, size: Vec3, turn: Quat, color: Vec3) {
-        const AROUND: u32 = 10;
-        const RINGS: u32 = 6;
+        let (around, rings) = if self.coarse { (6, 4) } else { (10, 6) };
         let first = self.positions.len() as u32;
-        for ring in 0..=RINGS {
-            let down = ring as f32 / RINGS as f32 * PI;
-            for i in 0..=AROUND {
-                let angle = i as f32 / AROUND as f32 * TAU;
+        for ring in 0..=rings {
+            let down = ring as f32 / rings as f32 * PI;
+            for i in 0..=around {
+                let angle = i as f32 / around as f32 * TAU;
                 let out = Vec3::new(
                     down.sin() * angle.cos(),
                     down.cos(),
@@ -77,11 +78,17 @@ impl Builder {
                 );
             }
         }
-        for ring in 0..RINGS {
-            for i in 0..AROUND {
-                let a = first + ring * (AROUND + 1) + i;
-                let b = a + AROUND + 1;
-                self.indices.extend([a, a + 1, b, b, a + 1, b + 1]);
+        for ring in 0..rings {
+            for i in 0..around {
+                let a = first + ring * (around + 1) + i;
+                let b = a + around + 1;
+                // At each pole, one of the two triangles would have no area.
+                if ring > 0 {
+                    self.indices.extend([a, a + 1, b]);
+                }
+                if ring < rings - 1 {
+                    self.indices.extend([b, a + 1, b + 1]);
+                }
             }
         }
     }
@@ -106,15 +113,18 @@ mod tests {
     /// Triangles must face the same way as their normals, or they aren't drawn.
     #[test]
     fn parts_face_outwards() {
-        let mut builder = Builder::default();
-        let size = Vec3::new(1.0, 2.0, 0.5);
-        builder.blob(Vec3::X, size, Quat::from_rotation_z(0.5), Vec3::ONE);
-        builder.limb(Vec3::ZERO, Vec3::new(1.0, 3.0, 0.0), [0.3, 0.1], Vec3::ONE);
-        for triangle in builder.indices.chunks(3) {
-            let [a, b, c] = [0, 1, 2].map(|i| builder.positions[triangle[i] as usize]);
-            let across = (b - a).cross(c - a);
-            // Triangles at the poles of a ball have no area.
-            if across.length() > 1e-5 {
+        for coarse in [false, true] {
+            let mut builder = Builder {
+                coarse,
+                ..default()
+            };
+            let size = Vec3::new(1.0, 2.0, 0.5);
+            builder.blob(Vec3::X, size, Quat::from_rotation_z(0.5), Vec3::ONE);
+            builder.limb(Vec3::ZERO, Vec3::new(1.0, 3.0, 0.0), [0.3, 0.1], Vec3::ONE);
+            for triangle in builder.indices.chunks(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| builder.positions[triangle[i] as usize]);
+                let across = (b - a).cross(c - a);
+                assert!(across.length() > 1e-5, "no area: {a} {b} {c}");
                 let normal = builder.normals[triangle[1] as usize];
                 assert!(across.dot(normal) > 0.0, "faces inwards: {a} {b} {c}");
             }

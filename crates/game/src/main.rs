@@ -1,5 +1,6 @@
 //! The Cairnhold window: rendering, input and interface.
 
+mod bench;
 mod builder;
 mod camera;
 mod noise;
@@ -10,15 +11,19 @@ mod selection;
 mod soldiers;
 mod terrain;
 
+use std::time::Duration;
+
 use bevy::{
+    camera::visibility::RenderLayers,
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
     prelude::*,
 };
 use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
+use bench::BenchPlugin;
 use camera::CameraPlugin;
 use options::Options;
-use scenery::SceneryPlugin;
+use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::SelectionPlugin;
 use soldiers::SoldiersPlugin;
@@ -41,8 +46,18 @@ fn main() -> AppExit {
     };
 
     let mut app = App::new();
-    if let Some(path) = options.screenshot {
-        app.add_plugins((screenshot::windowless_plugins(), ScreenshotPlugin { path }));
+    if options.bench || options.screenshot.is_some() {
+        let frame = if options.bench {
+            Duration::ZERO
+        } else {
+            Duration::from_secs_f64(1.0 / 60.0)
+        };
+        app.add_plugins((
+            screenshot::windowless_plugins(frame),
+            ScreenshotPlugin {
+                path: options.screenshot,
+            },
+        ));
     } else {
         app.add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
@@ -55,7 +70,11 @@ fn main() -> AppExit {
     }
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-        .insert_resource(Match(first_match()))
+        .insert_resource(Match(if options.bench {
+            bench::marching_armies()
+        } else {
+            first_match()
+        }))
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.62, 0.76, 1.0),
@@ -75,6 +94,9 @@ fn main() -> AppExit {
         ))
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match);
+    if options.bench {
+        app.add_plugins(BenchPlugin);
+    }
     app.run()
 }
 
@@ -115,12 +137,13 @@ fn spawn_light(mut commands: Commands) {
             ..default()
         },
         CascadeShadowConfigBuilder {
-            num_cascades: 4,
+            num_cascades: 3,
             first_cascade_far_bound: 45.0,
-            maximum_distance: 260.0,
+            maximum_distance: 200.0,
             ..default()
         }
         .build(),
+        RenderLayers::from_layers(&[0, SHADOWS_ONLY]),
         Transform::from_xyz(-8.0, 6.5, -3.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }

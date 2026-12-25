@@ -3,7 +3,10 @@
 
 use std::f32::consts::TAU;
 
-use bevy::{image::ImageAddressMode, prelude::*, render::render_resource::TextureFormat};
+use bevy::{
+    camera::visibility::RenderLayers, image::ImageAddressMode, light::NotShadowCaster, prelude::*,
+    render::render_resource::TextureFormat,
+};
 use cairnhold_sim::{CELL_SIZE, Cell, Ground, Map, Rng};
 
 use crate::{
@@ -13,7 +16,19 @@ use crate::{
     terrain::{GroundMaterialHandle, SURROUNDINGS, drawn_height},
 };
 
+/// The layer for things that the sun sees, but the camera doesn't.
+pub const SHADOWS_ONLY: usize = 1;
+
 pub struct SceneryPlugin;
+
+/// The meshes of one tree.
+struct Tree {
+    wood: Mesh,
+    crown: Mesh,
+    /// A solid shape that casts the crown's shadow. Leaves have so many
+    /// see-through pixels that casting their own takes most of a frame.
+    shade: Mesh,
+}
 
 impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
@@ -82,10 +97,14 @@ fn leaf_texture() -> Image {
     )
 }
 
-/// A broad tree. Returns its wood and its leaves.
-fn broadleaf(seed: u64) -> (Mesh, Mesh) {
+/// A broad tree.
+fn broadleaf(seed: u64) -> Tree {
     let mut dice = Dice::new(seed);
     let (mut wood, mut crown) = (Builder::default(), Builder::default());
+    let mut shade = Builder {
+        coarse: true,
+        ..default()
+    };
     let bark = Vec3::new(0.085, 0.062, 0.045);
     let height = dice.between(3.0, 3.8);
     let top = Vec3::new(dice.between(-0.4, 0.4), height, dice.between(-0.4, 0.4));
@@ -101,6 +120,8 @@ fn broadleaf(seed: u64) -> (Mesh, Mesh) {
                 angle.sin() * out,
             );
         let radius = dice.between(1.0, 1.5);
+        // Smaller than the crown, so that its outer leaves are in the sun.
+        shade.blob(lump, Vec3::splat(radius * 0.85), Quat::IDENTITY, Vec3::ONE);
         wood.limb(
             top - Vec3::Y * dice.between(0.0, 0.9),
             lump,
@@ -126,13 +147,21 @@ fn broadleaf(seed: u64) -> (Mesh, Mesh) {
             crown.leaves(at, right * size, up * size, normal, tint * light);
         }
     }
-    (wood.build(), crown.build())
+    Tree {
+        wood: wood.build(),
+        crown: crown.build(),
+        shade: shade.build(),
+    }
 }
 
-/// A tall, narrow tree with drooping tiers. Returns its wood and its needles.
-fn conifer(seed: u64) -> (Mesh, Mesh) {
+/// A tall, narrow tree with drooping tiers.
+fn conifer(seed: u64) -> Tree {
     let mut dice = Dice::new(seed);
     let (mut wood, mut crown) = (Builder::default(), Builder::default());
+    let mut shade = Builder {
+        coarse: true,
+        ..default()
+    };
     let height = dice.between(8.5, 10.5);
     wood.limb(
         Vec3::NEG_Y * 0.6,
@@ -140,6 +169,18 @@ fn conifer(seed: u64) -> (Mesh, Mesh) {
         [0.26, 0.03],
         Vec3::new(0.075, 0.050, 0.035),
     );
+    // Separate skirts, for a ragged outline.
+    for tier in 0..7 {
+        let up = tier as f32 / 7.0;
+        let low = Vec3::Y * (0.8 + up * (height - 1.6));
+        let reach = dice.between(2.0, 2.6) * (1.0 - up).powf(0.8) + 0.2;
+        shade.limb(
+            low,
+            low + Vec3::Y * height * 0.17,
+            [reach, reach * 0.3],
+            Vec3::ONE,
+        );
+    }
     let tiers = 15;
     for tier in 0..tiers {
         let up = tier as f32 / (tiers - 1) as f32;
@@ -169,7 +210,11 @@ fn conifer(seed: u64) -> (Mesh, Mesh) {
             );
         }
     }
-    (wood.build(), crown.build())
+    Tree {
+        wood: wood.build(),
+        crown: crown.build(),
+        shade: shade.build(),
+    }
 }
 
 /// Where trees stand: east, north and size.
@@ -223,11 +268,11 @@ fn spawn_trees(
         diffuse_transmission: 0.25,
         ..default()
     });
-    let mut kinds = |make: fn(u64) -> (Mesh, Mesh)| -> Vec<_> {
+    let mut kinds = |make: fn(u64) -> Tree| -> Vec<_> {
         (0..4)
             .map(|seed| {
-                let (trunk, crown) = make(seed);
-                (meshes.add(trunk), meshes.add(crown))
+                let tree = make(seed);
+                [tree.wood, tree.crown, tree.shade].map(|mesh| meshes.add(mesh))
             })
             .collect()
     };
@@ -238,7 +283,7 @@ fn spawn_trees(
         // Each wood is mostly of one kind.
         let mix = noise::fractal(at / 60.0, 2, 63) + dice.between(-0.12, 0.12);
         let kinds = if mix > 0.52 { &tall } else { &broad };
-        let (trunk, crown) = &kinds[dice.0.below(4) as usize];
+        let [trunk, crown, shade] = &kinds[dice.0.below(4) as usize];
         commands
             .spawn((
                 Mesh3d(trunk.clone()),
@@ -247,7 +292,18 @@ fn spawn_trees(
                     .with_rotation(Quat::from_rotation_y(dice.between(0.0, TAU)))
                     .with_scale(Vec3::splat(size)),
             ))
-            .with_child((Mesh3d(crown.clone()), MeshMaterial3d(leaves.clone())));
+            .with_children(|tree| {
+                tree.spawn((
+                    Mesh3d(crown.clone()),
+                    MeshMaterial3d(leaves.clone()),
+                    NotShadowCaster,
+                ));
+                tree.spawn((
+                    Mesh3d(shade.clone()),
+                    MeshMaterial3d(wood.clone()),
+                    RenderLayers::layer(SHADOWS_ONLY),
+                ));
+            });
     }
 }
 
@@ -311,7 +367,7 @@ fn spawn_grass(
             commands.spawn((
                 Mesh3d(meshes.add(patch.build())),
                 MeshMaterial3d(material.clone()),
-                bevy::light::NotShadowCaster,
+                NotShadowCaster,
             ));
         }
     }

@@ -12,6 +12,8 @@ use crate::{Match, builder::Builder, step_match, terrain::drawn_height};
 const FRAMES: usize = 10;
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
+/// Metres from the camera beyond which soldiers are drawn with fewer triangles.
+const FAR: f32 = 40.0;
 
 pub struct SoldiersPlugin;
 
@@ -31,17 +33,19 @@ struct Figure {
 
 #[derive(Resource)]
 struct Figures {
-    valemark: Figure,
-    hollow_court: Figure,
+    /// Close by, then far away.
+    valemark: [Figure; 2],
+    hollow_court: [Figure; 2],
     material: Handle<StandardMaterial>,
 }
 
 impl Figures {
-    fn of(&self, faction: Faction) -> &Figure {
-        match faction {
+    fn of(&self, faction: Faction, far: bool) -> &Figure {
+        let figures = match faction {
             Faction::Valemark => &self.valemark,
             Faction::HollowCourt => &self.hollow_court,
-        }
+        };
+        &figures[usize::from(far)]
     }
 }
 
@@ -68,11 +72,13 @@ fn make_figures(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let mut figure = |make: fn(Option<f32>) -> Mesh| Figure {
-        standing: meshes.add(make(None)),
-        walking: (0..FRAMES)
-            .map(|frame| meshes.add(make(Some(frame as f32 / FRAMES as f32 * TAU))))
-            .collect(),
+    let mut figure = |make: fn(Option<f32>, bool) -> Mesh| {
+        [false, true].map(|far| Figure {
+            standing: meshes.add(make(None, far)),
+            walking: (0..FRAMES)
+                .map(|frame| meshes.add(make(Some(frame as f32 / FRAMES as f32 * TAU), far)))
+                .collect(),
+        })
     };
     let (valemark, hollow_court) = (figure(reedguard), figure(mossbound));
     commands.insert_resource(Figures {
@@ -117,7 +123,7 @@ fn follow_match(
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         commands.spawn((
-            Mesh3d(figures.of(faction).standing.clone()),
+            Mesh3d(figures.of(faction, true).standing.clone()),
             MeshMaterial3d(figures.material.clone()),
             Transform::from_xyz(at.x, 0.0, -at.y),
             Drawn {
@@ -140,6 +146,7 @@ fn animate(
     figures: Res<Figures>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    camera: Single<&Transform, (With<Camera3d>, Without<Drawn>)>,
     mut drawn: Query<(&mut Drawn, &mut Transform, &mut Mesh3d)>,
 ) {
     let (map, share) = (current.0.map(), fixed.overstep_fraction());
@@ -162,7 +169,8 @@ fn animate(
         transform.rotation = Quat::from_rotation_y(-drawn.turn);
         transform.scale = Vec3::splat(drawn.size);
 
-        let figure = figures.of(drawn.faction);
+        let far = camera.translation.distance(transform.translation) > FAR;
+        let figure = figures.of(drawn.faction, far);
         let picture = if walking {
             &figure.walking[frame(drawn.walked)]
         } else {
@@ -224,7 +232,7 @@ fn bob(phase: Option<f32>) -> Vec3 {
 }
 
 /// A Valemark pikeman: teal tabard, wide-brimmed helmet, reed-leaf shield.
-fn reedguard(phase: Option<f32>) -> Mesh {
+fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
     let teal = Vec3::new(0.012, 0.130, 0.140);
     let ivory = Vec3::new(0.620, 0.560, 0.430);
     let steel = Vec3::new(0.330, 0.350, 0.370);
@@ -233,7 +241,10 @@ fn reedguard(phase: Option<f32>) -> Mesh {
     let brass = Vec3::new(0.480, 0.290, 0.070);
     let wood = Vec3::new(0.210, 0.125, 0.060);
 
-    let mut f = Builder::default();
+    let mut f = Builder {
+        coarse,
+        ..default()
+    };
     let up = bob(phase);
     let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z) + up;
     let none = Quat::IDENTITY;
@@ -343,14 +354,17 @@ fn reedguard(phase: Option<f32>) -> Mesh {
 }
 
 /// A Hollow Court footman: bone and root under moss, with antlers and a club.
-fn mossbound(phase: Option<f32>) -> Mesh {
+fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
     let bone = Vec3::new(0.520, 0.460, 0.330);
     let root = Vec3::new(0.105, 0.066, 0.040);
     let moss = Vec3::new(0.075, 0.115, 0.022);
     let bright_moss = Vec3::new(0.150, 0.190, 0.035);
     let amber = Vec3::new(1.000, 0.420, 0.040);
 
-    let mut f = Builder::default();
+    let mut f = Builder {
+        coarse,
+        ..default()
+    };
     let up = bob(phase);
     let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z) + up;
     let none = Quat::IDENTITY;
@@ -492,14 +506,27 @@ mod tests {
     fn figures_stand_on_the_ground() {
         for make in [reedguard, mossbound] {
             for phase in [None, Some(0.0), Some(1.0), Some(2.5), Some(4.0)] {
-                let mesh = make(phase);
-                let positions = mesh
-                    .attribute(Mesh::ATTRIBUTE_POSITION)
-                    .and_then(|positions| positions.as_float3())
-                    .unwrap();
-                let lowest = positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
-                assert!((-0.05..0.08).contains(&lowest), "lowest point at {lowest}");
+                for coarse in [false, true] {
+                    let mesh = make(phase, coarse);
+                    let positions = mesh
+                        .attribute(Mesh::ATTRIBUTE_POSITION)
+                        .and_then(|positions| positions.as_float3())
+                        .unwrap();
+                    let lowest = positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+                    assert!((-0.05..0.08).contains(&lowest), "lowest point at {lowest}");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn far_figures_have_under_half_the_triangles() {
+        for make in [reedguard, mossbound] {
+            let [near, far] = [false, true].map(|far| {
+                let mesh = make(None, far);
+                mesh.indices().unwrap().len() / 3
+            });
+            assert!(far * 2 < near, "{far} of {near}");
         }
     }
 }

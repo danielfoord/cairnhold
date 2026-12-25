@@ -14,6 +14,11 @@ pub struct Soldier {
     pub id: u32,
     pub position: Vec2,
     pub health: Fx,
+    /// The way to the enemy they are fighting.
+    pub foe: Option<Vec2>,
+    /// Ticks until they can strike again.
+    pub(crate) ready_in: u32,
+    pub(crate) struck: bool,
 }
 
 /// Where a battalion has been told to go.
@@ -36,10 +41,21 @@ pub struct Battalion {
     /// The direction it is turning to face. Length one.
     heading: Vec2,
     pub(crate) destination: Option<Destination>,
+    /// The enemy it is after.
+    pub(crate) target: Option<BattalionId>,
+    /// How many of its soldiers had an enemy near them in the last tick.
+    pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
     pub(crate) route: Option<Arc<FlowField>>,
     /// A soldier's place in this list is their slot in the formation.
     pub(crate) soldiers: Vec<Soldier>,
+}
+
+impl Soldier {
+    /// Whether they struck a blow in the last tick.
+    pub fn just_struck(&self) -> bool {
+        self.struck
+    }
 }
 
 impl Battalion {
@@ -58,6 +74,8 @@ impl Battalion {
             facing: direction_or_north(facing),
             heading: direction_or_north(facing),
             destination: None,
+            target: None,
+            fighting: 0,
             route: None,
             soldiers: Vec::new(),
             stats,
@@ -68,6 +86,9 @@ impl Battalion {
                 id: first_soldier + slot,
                 position: battalion.slot_of(slot, count),
                 health: battalion.stats.health,
+                foe: None,
+                ready_in: 0,
+                struck: false,
             })
             .collect();
         battalion
@@ -138,6 +159,28 @@ impl Battalion {
     pub(crate) fn order(&mut self, destination: Destination, route: Arc<FlowField>) {
         self.destination = Some(destination);
         self.route = Some(route);
+        self.target = None;
+    }
+
+    pub(crate) fn attack(&mut self, target: BattalionId) {
+        self.stop();
+        self.target = Some(target);
+    }
+
+    /// Drops an attack.
+    pub(crate) fn stop(&mut self) {
+        self.destination = None;
+        self.target = None;
+        self.route = None;
+    }
+
+    pub fn target(&self) -> Option<BattalionId> {
+        self.target
+    }
+
+    /// Whether its soldiers may leave their slots to fight.
+    pub(crate) fn may_fight(&self) -> bool {
+        self.target.is_some() || self.destination.is_none()
     }
 
     /// Metres walked in a tick.
@@ -162,7 +205,10 @@ impl Battalion {
                 .unwrap_or(self.position)
         };
         let way = next - self.position;
-        let stride = if self.is_strung_out() {
+        let stride = if self.target.is_some() && self.fighting > 0 {
+            // Press on, but let the first ranks fight.
+            self.stride() * Fx::ratio(3, 10)
+        } else if self.is_strung_out() {
             self.stride() * Fx::ratio(2, 5)
         } else {
             self.stride()
@@ -217,7 +263,8 @@ mod tests {
     fn play(map: &Map, battalion: &mut Battalion, ticks: u32) {
         for _ in 0..ticks {
             battalion.step(map);
-            steering::step(map, std::slice::from_mut(battalion));
+            let foes = vec![None; battalion.soldiers.len()];
+            steering::step(map, std::slice::from_mut(battalion), &foes);
         }
     }
 
@@ -235,6 +282,8 @@ mod tests {
                 damage: Fx::from_int(5),
                 kind: DamageType::Blade,
             },
+            reach: Fx::ratio(3, 2),
+            attack_every: Fx::ONE,
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)

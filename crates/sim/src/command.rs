@@ -17,6 +17,11 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         to: Destination,
     },
+    /// Send battalions after an enemy one, until it is gone.
+    Attack {
+        battalions: Vec<BattalionId>,
+        target: BattalionId,
+    },
 }
 
 /// Commands waiting for their tick.

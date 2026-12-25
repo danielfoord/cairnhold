@@ -90,7 +90,11 @@ fn main() -> AppExit {
         .insert_resource(Match(if options.bench {
             bench::marching_armies()
         } else {
-            first_match()
+            let mut sim = first_match();
+            if options.fight {
+                start_fight(&mut sim);
+            }
+            sim
         }))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.62, 0.76, 1.0),
@@ -154,6 +158,21 @@ fn first_match() -> Sim {
     // Gives out the orders, so the camera can start where the army is going.
     sim.step();
     sim
+}
+
+/// Sends each battalion after the one opposite.
+fn start_fight(sim: &mut Sim) {
+    let ids = |player| {
+        let own = sim.battalions().iter().filter(|b| b.owner() == player);
+        own.map(|b| b.id()).collect::<Vec<_>>()
+    };
+    let (ours, theirs) = (ids(PlayerId(0)), ids(PlayerId(1)));
+    for (a, b) in ours.into_iter().zip(theirs) {
+        for (player, from, target) in [(0, a, b), (1, b, a)] {
+            let battalions = vec![from];
+            sim.order(PlayerId(player), Command::Attack { battalions, target });
+        }
+    }
 }
 
 fn step_match(mut current: ResMut<Match>) {

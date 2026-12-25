@@ -11,6 +11,8 @@
         health: 100.0,
         armour: Mail,
         attack: (damage: 18.0, kind: Pike),
+        reach: 2.4,
+        attack_every: 1.6,
     ),
     "mossbound": (
         name: "Mossbound",
@@ -22,5 +24,7 @@
         health: 80.0,
         armour: Cloth,
         attack: (damage: 16.0, kind: Crush),
+        reach: 1.5,
+        attack_every: 1.3,
     ),
 }

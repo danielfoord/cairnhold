@@ -60,6 +60,7 @@ disk. Later builds take seconds.
 - Zoom: scroll
 - Rotate: Q and E, or drag with the middle mouse button
 - Select: click, or drag a box. Shift adds or takes out. Escape clears.
+- Attack: right click an enemy
 - Move: right click. Drag to choose which way to face.
 - Graphics settings: F10, or the button in the corner
 - Groups: Ctrl or Cmd with a number saves one, the number selects it

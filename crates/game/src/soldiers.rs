@@ -17,6 +17,12 @@ use crate::{
 
 /// Pictures in one walking cycle of two steps.
 const FRAMES: usize = 10;
+/// Seconds that a blow takes to show.
+const LUNGE: f32 = 0.45;
+/// Seconds that the fallen take to fall, and then to go.
+const FALL: f32 = 0.5;
+const GONE: f32 = 12.0;
+
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
 
@@ -30,7 +36,7 @@ impl Plugin for SoldiersPlugin {
                 // While shaders load too, as soldiers need theirs.
                 follow_match.after(step_match).run_if(world_made),
             )
-            .add_systems(Update, animate.run_if(world_made));
+            .add_systems(Update, (animate, fall).run_if(world_made));
     }
 }
 
@@ -73,6 +79,8 @@ pub struct Drawn {
     turn: f32,
     /// Metres walked, to choose the picture.
     walked: f32,
+    /// Seconds since their last blow.
+    struck: f32,
     size: f32,
 }
 
@@ -106,29 +114,45 @@ fn follow_match(
     mut commands: Commands,
     current: Res<Match>,
     figures: Res<Figures>,
-    mut drawn: Query<(Entity, &mut Drawn)>,
+    mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
     let mut soldiers = HashMap::new();
     for battalion in current.0.battalions() {
         let facing = battalion.facing();
-        let rest = facing.x.to_f32().atan2(facing.y.to_f32());
         for soldier in battalion.soldiers() {
+            // Someone who is fighting faces their enemy.
+            let facing = soldier.foe.unwrap_or(facing);
+            let rest = facing.x.to_f32().atan2(facing.y.to_f32());
             let at = Vec2::new(soldier.position.x.to_f32(), soldier.position.y.to_f32());
-            let about = (at, rest, battalion.id(), battalion.stats().faction);
+            let about = (
+                at,
+                rest,
+                battalion.id(),
+                battalion.stats().faction,
+                soldier.just_struck(),
+            );
             soldiers.insert(soldier.id, about);
         }
     }
-    for (entity, mut drawn) in &mut drawn {
+    for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, ..)) => {
+            Some((at, rest, _, _, struck)) => {
+                if struck {
+                    drawn.struck = 0.0;
+                }
                 drawn.from = drawn.to;
                 drawn.to = at;
                 drawn.rest = rest;
             }
-            None => commands.entity(entity).despawn(),
+            None => {
+                commands.entity(entity).remove::<Drawn>().insert(Fallen {
+                    seconds: 0.0,
+                    upright: *transform,
+                });
+            }
         }
     }
-    for (id, (at, rest, battalion, faction)) in soldiers {
+    for (id, (at, rest, battalion, faction, _)) in soldiers {
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         commands.spawn((
@@ -144,6 +168,7 @@ fn follow_match(
                 rest,
                 turn: rest,
                 walked: vary * CYCLE,
+                struck: LUNGE,
                 size: 0.95 + 0.1 * vary,
             },
         ));
@@ -177,7 +202,11 @@ fn animate(
         drawn.walked += step.length() * ticks;
 
         transform.translation = Vec3::new(at.x, drawn_height(map, at.x, at.y), -at.y);
-        transform.rotation = Quat::from_rotation_y(-drawn.turn);
+        drawn.struck += seconds;
+        // Lean into a blow and back.
+        let lunge = ((drawn.struck / LUNGE).min(1.0) * TAU / 2.0).sin();
+        transform.rotation =
+            Quat::from_rotation_y(-drawn.turn) * Quat::from_rotation_x(-0.42 * lunge);
         transform.scale = Vec3::splat(drawn.size);
 
         let far = camera.translation.distance(transform.translation) > detailed;
@@ -190,6 +219,32 @@ fn animate(
         if mesh.0 != *picture {
             mesh.0 = picture.clone();
         }
+    }
+}
+
+/// Someone who has died. They fall, lie there, and sink into the ground.
+#[derive(Component)]
+struct Fallen {
+    seconds: f32,
+    upright: Transform,
+}
+
+fn fall(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut fallen: Query<(Entity, &mut Fallen, &mut Transform)>,
+) {
+    for (entity, mut fallen, mut transform) in &mut fallen {
+        fallen.seconds += time.delta_secs();
+        if fallen.seconds > GONE {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let down = (fallen.seconds / FALL).min(1.0).powi(2);
+        let sunk = (fallen.seconds - GONE + 2.0).max(0.0) * 0.25;
+        *transform = fallen.upright;
+        transform.rotate_local_x(down * TAU * 0.24);
+        transform.translation.y += 0.12 * down - sunk;
     }
 }
 

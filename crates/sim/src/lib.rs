@@ -7,6 +7,7 @@ mod command;
 mod data;
 mod fixed;
 mod hash;
+mod map;
 mod rng;
 
 use std::collections::BTreeSet;
@@ -15,6 +16,7 @@ pub use command::{Command, CommandQueue, PlayerId};
 pub use data::{BattalionStats, DataError, Faction, GameData};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
+pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
 pub use rng::Rng;
 
 /// Simulation steps per second of game time.
@@ -26,6 +28,7 @@ pub struct Sim {
     seed: u64,
     tick: u64,
     rng: Rng,
+    map: Map,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
 }
@@ -36,6 +39,7 @@ impl Sim {
             seed,
             tick: 0,
             rng: Rng::new(seed),
+            map: Map::river_valley(seed),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
         }
@@ -71,6 +75,10 @@ impl Sim {
 
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    pub fn map(&self) -> &Map {
+        &self.map
     }
 
     /// Ticks played so far.

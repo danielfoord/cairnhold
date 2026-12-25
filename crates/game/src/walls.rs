@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{Building, BuildingId, Cell, Map, PlayerId, WALL_TOP};
+use cairnhold_sim::{Building, BuildingId, Cell, Map, PlayerId, Visibility, WALL_TOP};
 
 use crate::{
     Match,
@@ -292,6 +292,81 @@ pub fn draw_walls(
             MeshMaterial3d(looks.of(building).clone()),
             Transform::from_translation(place(map, building.site().corner))
                 .with_scale(Vec3::new(1.0, risen, 1.0)),
+        ));
+    }
+}
+
+/// Stones where a wall was.
+#[derive(Component)]
+pub struct DrawnRubble(Cell);
+
+pub struct RubbleLook {
+    heaps: [Handle<Mesh>; 3],
+    material: Handle<StandardMaterial>,
+}
+
+/// Broken blocks across a cell, low enough to walk over.
+fn heap(seed: u32) -> Mesh {
+    let mut f = Builder::default();
+    // Any well mixed numbers will do.
+    let mut state = seed.wrapping_mul(0x9E37_79B9) | 1;
+    let mut dice = |low: f32, high: f32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        low + (high - low) * (state >> 8) as f32 / (1 << 24) as f32
+    };
+    for i in 0..22 {
+        let at = Vec3::new(dice(-1.2, 1.2), dice(-0.08, 0.10), dice(-1.2, 1.2));
+        let size = if i < 5 { 0.34 } else { 0.18 };
+        let half = Vec3::new(dice(0.6, 1.0), dice(0.4, 0.7), dice(0.6, 1.0)) * size;
+        let turn = Quat::from_euler(
+            EulerRot::YXZ,
+            dice(0.0, TAU),
+            dice(-0.5, 0.5),
+            dice(-0.5, 0.5),
+        );
+        let color = if i % 3 == 0 { PALE_STONE } else { STONE };
+        f.block(at, half, turn, color * dice(0.65, 1.0));
+    }
+    f.build()
+}
+
+/// Shows rubble that the player has seen, until they see it gone.
+pub fn draw_rubble(
+    mut commands: Commands,
+    current: Res<Match>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut look: Local<Option<RubbleLook>>,
+    drawn: Query<(Entity, &DrawnRubble)>,
+) {
+    let (map, view) = (current.0.map(), current.view());
+    let is_seen = |cell| view.visibility(cell) == Visibility::Visible;
+    for (entity, heap) in &drawn {
+        if !map.is_rubble(heap.0) && is_seen(heap.0) {
+            commands.entity(entity).despawn();
+        }
+    }
+    let look = look.get_or_insert_with(|| RubbleLook {
+        heaps: [1, 2, 3].map(|seed| meshes.add(heap(seed))),
+        material: materials.add(StandardMaterial {
+            perceptual_roughness: 0.95,
+            reflectance: 0.2,
+            ..default()
+        }),
+    });
+    for cell in map.rubble().filter(|&cell| is_seen(cell)) {
+        if drawn.iter().any(|(_, heap)| heap.0 == cell) {
+            continue;
+        }
+        let kind = (cell.x + cell.y * 2).rem_euclid(3) as usize;
+        let turn = Quat::from_rotation_y((cell.x * 3 + cell.y) as f32 * TAU / 4.0);
+        commands.spawn((
+            DrawnRubble(cell),
+            Mesh3d(look.heaps[kind].clone()),
+            MeshMaterial3d(look.material.clone()),
+            Transform::from_translation(place(map, cell)).with_rotation(turn),
         ));
     }
 }

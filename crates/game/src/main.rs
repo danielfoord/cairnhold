@@ -9,16 +9,13 @@ mod options;
 mod scenery;
 mod screenshot;
 mod selection;
+mod settings;
 mod soldiers;
 mod terrain;
 
 use std::time::Duration;
 
-use bevy::{
-    camera::visibility::RenderLayers,
-    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
-    prelude::*,
-};
+use bevy::{camera::visibility::RenderLayers, prelude::*};
 use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
 use bench::BenchPlugin;
@@ -28,6 +25,7 @@ use options::{Options, View};
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::SelectionPlugin;
+use settings::{Preset, Settings, SettingsPlugin, drawn_size};
 use soldiers::SoldiersPlugin;
 use terrain::TerrainPlugin;
 
@@ -47,8 +45,22 @@ fn main() -> AppExit {
         }
     };
 
+    let windowless = options.bench || options.screenshot.is_some();
+    let mut settings = if windowless {
+        // The same picture on every computer.
+        Settings {
+            quality: Preset::High.quality(),
+            ..default()
+        }
+    } else {
+        Settings::load()
+    };
+    if let Some(preset) = options.quality {
+        settings.quality = preset.quality();
+    }
+
     let mut app = App::new();
-    if options.bench || options.screenshot.is_some() {
+    if windowless {
         let frame = if options.bench {
             Duration::ZERO
         } else {
@@ -58,6 +70,7 @@ fn main() -> AppExit {
             screenshot::windowless_plugins(frame),
             ScreenshotPlugin {
                 path: options.screenshot,
+                size: drawn_size(UVec2::new(1920, 1080), settings.quality.resolution),
             },
         ));
     } else {
@@ -77,7 +90,6 @@ fn main() -> AppExit {
         } else {
             first_match()
         }))
-        .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.62, 0.76, 1.0),
             brightness: 620.0,
@@ -85,6 +97,7 @@ fn main() -> AppExit {
         })
         .add_plugins((
             LoadingPlugin,
+            SettingsPlugin { settings },
             TerrainPlugin,
             SceneryPlugin,
             SoldiersPlugin,
@@ -139,21 +152,14 @@ fn step_match(mut current: ResMut<Match>) {
 }
 
 fn spawn_light(mut commands: Commands) {
-    // Low in the west, for long shadows and warm light.
+    // Low in the west, for long shadows and warm light. The settings say which
+    // shadows it casts.
     commands.spawn((
         DirectionalLight {
             color: Color::srgb(1.0, 0.86, 0.68),
             illuminance: 12_500.0,
-            shadow_maps_enabled: true,
             ..default()
         },
-        CascadeShadowConfigBuilder {
-            num_cascades: 3,
-            first_cascade_far_bound: 45.0,
-            maximum_distance: 200.0,
-            ..default()
-        }
-        .build(),
         RenderLayers::from_layers(&[0, SHADOWS_ONLY]),
         Transform::from_xyz(-8.0, 6.5, -3.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));

@@ -22,6 +22,12 @@ tasks:
     cmds:
       - 'cargo run --config profile.dev.opt-level=3 -p cairnhold-game -- --bench {{.CLI_ARGS}}'
 
+  bench:all:
+    desc: Run the benchmark with each graphics preset
+    cmds:
+      - for: [low, medium, high]
+        cmd: 'echo "== {{.ITEM}}" && task bench -- --quality {{.ITEM}}'
+
   fmt:
     desc: Format the code
     cmds: [cargo fmt --all]

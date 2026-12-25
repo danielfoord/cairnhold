@@ -10,6 +10,7 @@ use crate::{
     Match,
     builder::Builder,
     loading::{MakeWorld, world_made},
+    settings::Settings,
     step_match,
     terrain::drawn_height,
 };
@@ -18,8 +19,6 @@ use crate::{
 const FRAMES: usize = 10;
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
-/// Metres from the camera beyond which soldiers are drawn with fewer triangles.
-const FAR: f32 = 40.0;
 
 pub struct SoldiersPlugin;
 
@@ -156,10 +155,12 @@ fn animate(
     figures: Res<Figures>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    settings: Res<Settings>,
     camera: Single<&Transform, (With<Camera3d>, Without<Drawn>)>,
     mut drawn: Query<(&mut Drawn, &mut Transform, &mut Mesh3d)>,
 ) {
     let (map, share) = (current.0.map(), fixed.overstep_fraction());
+    let detailed = settings.quality.soldier_detail as f32;
     let seconds = time.delta_secs();
     let ticks = seconds / fixed.timestep().as_secs_f32();
     for (mut drawn, mut transform, mut mesh) in &mut drawn {
@@ -179,7 +180,7 @@ fn animate(
         transform.rotation = Quat::from_rotation_y(-drawn.turn);
         transform.scale = Vec3::splat(drawn.size);
 
-        let far = camera.translation.distance(transform.translation) > FAR;
+        let far = camera.translation.distance(transform.translation) > detailed;
         let figure = figures.of(drawn.faction, far);
         let picture = if walking {
             &figure.walking[frame(drawn.walked)]

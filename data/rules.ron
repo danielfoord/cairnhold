@@ -6,4 +6,7 @@
     // farms add to it: see buildings.ron.
     command_points: 100,
     most_command_points: 1000,
+    // Seconds. The river is calm, floods, is calm again, freezes, and so on. Players are
+    // warned this long before each change.
+    river: (calm: 180, flood: 45, ice: 60, warning: 30),
 )

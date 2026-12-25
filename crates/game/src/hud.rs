@@ -8,7 +8,10 @@ use bevy::{
     ui_widgets::{Activate, Button},
     window::PrimaryWindow,
 };
-use cairnhold_sim::{Battalion, BattalionId, BuildingId, BuildingStats, GameData, Sim};
+use cairnhold_sim::{
+    Battalion, BattalionId, BuildingId, BuildingStats, Forecast, Fx, GameData, River, Sim,
+    TICKS_PER_SECOND,
+};
 
 use crate::{
     Match,
@@ -33,6 +36,7 @@ const LARGE_CARDS: usize = 3;
 
 const HEALTH: Color = Color::srgb(0.36, 0.74, 0.42);
 const MORALE: Color = Color::srgb(0.42, 0.62, 0.86);
+const WARNING: Color = Color::srgb(1.0, 0.62, 0.30);
 const EMPTY: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
 
 /// A panel. Clicks on it aren't meant for the match behind it.
@@ -80,6 +84,10 @@ struct Money;
 #[derive(Component)]
 struct Army;
 
+/// What the river does next.
+#[derive(Component)]
+struct RiverLine;
+
 /// The panel with what is selected.
 #[derive(Component)]
 struct Middle;
@@ -119,6 +127,7 @@ impl Plugin for HudPlugin {
                 (
                     fit_window,
                     write_money,
+                    write_river,
                     show_tips,
                     (show_middle, write_measures).chain(),
                 ),
@@ -172,6 +181,7 @@ fn setup(mut commands: Commands) {
                     .with_children(|line| {
                         line.spawn((Money, label("", 18.0, GOLD)));
                         line.spawn((Army, label("", 18.0, TEXT)));
+                        line.spawn((RiverLine, label("", 18.0, TEXT)));
                     });
             });
         });
@@ -219,6 +229,25 @@ fn write_money(
         &mut army,
         format!("Army {}/{}", points.used, points.allowed),
     );
+}
+
+fn about_river(forecast: Forecast) -> String {
+    let seconds = forecast.left.div_ceil(TICKS_PER_SECOND);
+    let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+    match (forecast.now, forecast.next) {
+        (River::Flood, _) => format!("Fords flooded for {time}"),
+        (River::Ice, _) => format!("Ice breaks in {time}"),
+        (_, River::Ice) => format!("River freezes in {time}"),
+        _ => format!("Fords flood in {time}"),
+    }
+}
+
+fn write_river(current: Res<Match>, line: Single<(&mut Text, &mut TextColor), With<RiverLine>>) {
+    let (mut text, mut color) = line.into_inner();
+    let forecast = current.0.river();
+    write(&mut text, about_river(forecast));
+    let is_near = forecast.nearness > Fx::ZERO;
+    color.set_if_neq(TextColor(if is_near { WARNING } else { TEXT }));
 }
 
 fn show_tips(buttons: Query<(&Hovered, &About)>, mut tips: Query<(&Tip, &mut Text)>) {
@@ -575,5 +604,25 @@ mod tests {
         app.update();
         let world = app.world_mut();
         assert_eq!(cards.iter(world).count(), 1);
+    }
+
+    #[test]
+    fn the_river_is_told_in_minutes_and_seconds() {
+        let forecast = |now, next, left| {
+            about_river(Forecast {
+                now,
+                next,
+                left,
+                nearness: Fx::ZERO,
+            })
+        };
+        let text = forecast(River::Calm, River::Flood, 3_600);
+        assert_eq!(text, "Fords flood in 3:00");
+        let text = forecast(River::Flood, River::Calm, 101);
+        assert_eq!(text, "Fords flooded for 0:06");
+        let text = forecast(River::Calm, River::Ice, 1_220);
+        assert_eq!(text, "River freezes in 1:01");
+        let text = forecast(River::Ice, River::Calm, 1);
+        assert_eq!(text, "Ice breaks in 0:01");
     }
 }

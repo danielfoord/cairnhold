@@ -7,7 +7,7 @@ use bevy::{
     ui::RelativeCursorPosition,
     window::PrimaryWindow,
 };
-use cairnhold_sim::{CELL_SIZE, Cell, Destination, Ground, Map, View};
+use cairnhold_sim::{CELL_SIZE, Cell, Destination, Ground, Map, River, View};
 
 use crate::{
     Match,
@@ -66,6 +66,8 @@ fn picture(size: UVec2, data: Vec<u8>) -> Image {
     )
 }
 
+const ICE: Vec3 = Vec3::new(0.78, 0.88, 0.93);
+
 fn color(ground: Ground) -> Vec3 {
     match ground {
         Ground::Grass => Vec3::new(0.42, 0.47, 0.23),
@@ -113,8 +115,20 @@ fn fog_picture(map: &Map, view: View) -> Vec<u8> {
     for cell in cells(map) {
         let row = map.height() - 1 - cell.y;
         let at = ((row * map.width() + cell.x) * 4) as usize;
-        let dark = darkness(view, cell) * 255.0;
-        data[at..at + 4].copy_from_slice(&[4, 6, 8, dark as u8]);
+        let dark = darkness(view, cell);
+        // Where the river isn't as in the picture of the ground.
+        let other = match (map.river(), map.ground(cell)) {
+            (River::Ice, Ground::Water | Ground::Ford) => Some(ICE),
+            (River::Flood, Ground::Ford) => Some(color(Ground::Water)),
+            _ => None,
+        };
+        let shade = Vec3::new(4.0, 6.0, 8.0) / 255.0;
+        let (color, alpha) = match other {
+            Some(other) => (other.lerp(shade, dark), 0.9 + 0.1 * dark),
+            None => (shade, dark),
+        };
+        let pixel = color.extend(alpha).to_array();
+        data[at..at + 4].copy_from_slice(&pixel.map(|part| (part * 255.0) as u8));
     }
     data
 }

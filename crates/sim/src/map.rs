@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
-use crate::{Battalion, Fx, PlayerId, Rng, Vec2};
+use crate::{Battalion, Fx, PlayerId, River, Rng, Vec2};
 
 /// Metres along one side of a cell.
 pub const CELL_SIZE: i32 = 2;
@@ -25,8 +25,14 @@ pub enum Ground {
 }
 
 impl Ground {
-    pub fn passable(self) -> bool {
-        matches!(self, Self::Grass | Self::Ford)
+    /// Whether one can walk on it, with the river as it is.
+    fn passable(self, river: River) -> bool {
+        match self {
+            Self::Grass => true,
+            Self::Rock | Self::Forest => false,
+            Self::Ford => river != River::Flood,
+            Self::Water => river == River::Ice,
+        }
     }
 }
 
@@ -60,6 +66,7 @@ pub struct Map {
     /// One per cell corner, so one more each way than there are cells.
     heights: Vec<Fx>,
     ground: Vec<Ground>,
+    river: River,
     /// Cells under buildings.
     built_on: Vec<bool>,
     /// A number for each cell, shared by all cells that can be walked between.
@@ -82,11 +89,12 @@ pub struct Map {
 
 /// The map is large and its ground doesn't change, so its hash is worked out only
 /// once. The cells under buildings follow from the match's list of buildings. Rubble
-/// is all that is left to add.
+/// and the river are all that is left to add.
 impl Hash for Map {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.checksum.hash(state);
         self.rubble.hash(state);
+        self.river.hash(state);
     }
 }
 
@@ -252,7 +260,12 @@ impl Map {
             width,
             height,
             heights,
-            regions: regions(width, height, |i| ground[i].passable(), |_, _| true),
+            regions: regions(
+                width,
+                height,
+                |i| ground[i].passable(River::Calm),
+                |_, _| true,
+            ),
             built_on: vec![false; ground.len()],
             climb: vec![0; ground.len()],
             cut_off: BTreeSet::new(),
@@ -261,6 +274,7 @@ impl Map {
             changed: BTreeSet::new(),
             own_regions: BTreeMap::new(),
             ground,
+            river: River::Calm,
             checksum,
         }
     }
@@ -385,7 +399,7 @@ impl Map {
 
     /// Whether anyone can walk there. See `for_player` for gates.
     pub fn passable(&self, cell: Cell) -> bool {
-        self.ground(cell).passable() && (!self.is_built_on(cell) || self.climb(cell) > 0)
+        self.ground(cell).passable(self.river) && (!self.is_built_on(cell) || self.climb(cell) > 0)
     }
 
     /// How high up one stands in a cell: 0 on the ground, `WALL_TOP` on a wall, and
@@ -435,12 +449,12 @@ impl Map {
     }
 
     pub(crate) fn find_regions(&mut self) {
-        self.regions = self.regions_without(&[]);
+        self.regions = self.regions_without(&[], self.river);
         let owners: BTreeSet<PlayerId> = self.gates.values().map(|gate| gate.owner).collect();
         self.own_regions = owners
             .into_iter()
             .map(|owner| {
-                let mut open = self.open_cells();
+                let mut open = self.open_cells(self.river);
                 for (&cell, _) in self.gates.iter().filter(|(_, gate)| gate.owner == owner) {
                     open[self.index(cell)] = true;
                 }
@@ -469,6 +483,24 @@ impl Map {
         self.find_regions();
     }
 
+    pub fn river(&self) -> River {
+        self.river
+    }
+
+    /// Opens and shuts the cells of the river.
+    pub(crate) fn set_river(&mut self, river: River) {
+        let before = std::mem::replace(&mut self.river, river);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let ground = self.ground[self.index(Cell::new(x, y))];
+                if ground.passable(before) != ground.passable(river) {
+                    self.changed.insert(Cell::new(x, y));
+                }
+            }
+        }
+        self.find_regions();
+    }
+
     /// What is left of a wall. One can walk over it.
     pub(crate) fn leave_rubble(&mut self, cells: &[Cell]) {
         self.rubble.extend(cells);
@@ -488,20 +520,26 @@ impl Map {
         std::mem::take(&mut self.changed).into_iter().collect()
     }
 
-    /// Whether closing these cells would cut some open ground off from the rest.
+    /// Whether closing these cells would cut some open ground off from the rest while
+    /// the river is calm.
     pub(crate) fn would_split(&self, cells: &[Cell]) -> bool {
         let count = |regions: &[u32]| regions.iter().max().copied().unwrap_or_default();
-        count(&self.regions_without(cells)) > count(&self.regions)
+        let before = if self.river == River::Calm {
+            count(&self.regions)
+        } else {
+            count(&self.regions_without(&[], River::Calm))
+        };
+        count(&self.regions_without(cells, River::Calm)) > before
     }
 
-    fn open_cells(&self) -> Vec<bool> {
+    fn open_cells(&self, river: River) -> Vec<bool> {
         (0..self.ground.len())
-            .map(|i| self.ground[i].passable() && (!self.built_on[i] || self.climb[i] > 0))
+            .map(|i| self.ground[i].passable(river) && (!self.built_on[i] || self.climb[i] > 0))
             .collect()
     }
 
-    fn regions_without(&self, closed: &[Cell]) -> Vec<u32> {
-        let mut open = self.open_cells();
+    fn regions_without(&self, closed: &[Cell], river: River) -> Vec<u32> {
+        let mut open = self.open_cells(river);
         for &cell in closed {
             open[self.index(cell)] = false;
         }

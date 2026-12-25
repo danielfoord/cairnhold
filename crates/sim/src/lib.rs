@@ -18,6 +18,7 @@ mod map;
 mod morale;
 mod orders;
 mod path;
+mod river;
 mod rng;
 mod rules;
 mod shoot;
@@ -42,6 +43,7 @@ pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
+pub use river::{Cycle, Forecast, River};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
 pub use shoot::Projectile;
@@ -182,6 +184,7 @@ impl Sim {
                 self.apply(player, command);
             }
         }
+        self.turn_river();
         self.raise();
         self.mind_gates();
         self.open_tops();

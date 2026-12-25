@@ -2,14 +2,22 @@
 
 use std::sync::Arc;
 
+use crate::battalion::March;
 use crate::path::{FlowField, line_is_clear};
 use crate::steering::Crowd;
-use crate::{Attack, Battalion, BattalionId, Cell, Fx, Map, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{
+    Attack, Battalion, BattalionId, Cell, Destination, Fx, Map, PlayerId, Sim, Stance,
+    TICKS_PER_SECOND, Vec2,
+};
 
 /// Metres within which a soldier goes for an enemy.
 const ENGAGE: Fx = Fx::from_int(4);
-/// Metres within which a battalion with nothing to do goes for an enemy battalion.
+/// Metres from its post within which a defending battalion goes for an enemy one.
 const NOTICE: Fx = Fx::from_int(18);
+/// The same, for one that pursues.
+const PURSUE: Fx = Fx::from_int(40);
+/// Metres farther than it noticed an enemy at which a defender lets it go.
+const GIVE_UP: Fx = Fx::from_int(8);
 /// Ticks between looks for a new way to a battalion that has moved.
 const NEW_ROUTE: u64 = 20;
 
@@ -69,36 +77,123 @@ pub(crate) fn side(facing: Vec2, towards_attacker: Vec2) -> Fx {
     }
 }
 
+/// What a battalion knows of another.
+struct Seen {
+    id: BattalionId,
+    owner: PlayerId,
+    at: Vec2,
+}
+
+/// A way around obstacles, if there are any.
+fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Arc<FlowField>> {
+    (!line_is_clear(map, from, to)).then(|| Arc::new(FlowField::new(map, Cell::containing(to))))
+}
+
+impl Battalion {
+    /// A little less than the range, so that the last rank reaches too. Zero for
+    /// those who don't shoot.
+    fn shooting_distance(&self) -> Fx {
+        self.stats
+            .ranged
+            .map_or(Fx::ZERO, |ranged| ranged.range * Fx::ratio(9, 10))
+    }
+
+    /// The nearest enemy that its stance lets it go after.
+    fn notices<'a>(&self, seen: &'a [Seen]) -> Option<&'a Seen> {
+        let shooting = self.shooting_distance();
+        let (center, notice) = match self.stance {
+            Stance::Hold => (self.position, shooting),
+            Stance::Defend => (self.post, NOTICE.max(shooting)),
+            Stance::Pursue => (self.position, PURSUE.max(shooting)),
+        };
+        seen.iter()
+            .filter(|enemy| enemy.owner != self.owner)
+            .filter(|enemy| (enemy.at - center).length() <= notice)
+            .min_by_key(|enemy| ((enemy.at - self.position).length(), enemy.id))
+    }
+
+    /// Whether an enemy that it chose itself is still worth going after.
+    fn minds(&self, enemy: Vec2) -> bool {
+        let shooting = self.shooting_distance();
+        match self.stance {
+            Stance::Hold => (enemy - self.position).length() <= shooting,
+            Stance::Defend => (enemy - self.post).length() <= NOTICE.max(shooting) + GIVE_UP,
+            Stance::Pursue => true,
+        }
+    }
+
+    /// After a fight: on with an attack-move, or back to its post.
+    fn stand_down(&mut self, map: &Map) {
+        self.stop();
+        if let Some(march) = self.march.take() {
+            self.resume(March {
+                route: route(map, self.position, march.to.at).or(march.route),
+                ..march
+            });
+        } else if self.stance == Stance::Defend && !self.told {
+            self.resume(March {
+                to: Destination {
+                    at: self.post,
+                    facing: Some(self.facing),
+                },
+                route: route(map, self.position, self.post),
+            });
+        }
+    }
+
+    /// Its post is wherever it is, except on the way back to it.
+    fn keep_post(&mut self) {
+        if self.destination.is_none() {
+            self.march = None;
+        }
+        if self
+            .march
+            .as_ref()
+            .is_none_or(|march| march.to.at != self.post)
+        {
+            self.post = self.position;
+        }
+    }
+}
+
 impl Sim {
-    /// Turns battalions that are after an enemy towards it.
+    /// Finds enemies for battalions that may go after one, and sends them there.
     pub(crate) fn chase(&mut self) {
-        let seen: Vec<(BattalionId, _, Vec2)> = self
+        let seen: Vec<Seen> = self
             .battalions
             .iter()
-            .map(|b| (b.id, b.owner, b.position))
+            .map(|b| Seen {
+                id: b.id,
+                owner: b.owner,
+                at: b.position,
+            })
             .collect();
+        let (map, tick) = (&self.map, self.tick);
         for battalion in &mut self.battalions {
-            // Told to go somewhere: no stopping for a fight.
-            if battalion.target.is_none() && battalion.destination.is_some() {
+            // Told to go somewhere without stopping for a fight.
+            if battalion.target.is_none()
+                && battalion.destination.is_some()
+                && battalion.march.is_none()
+            {
+                battalion.post = battalion.position;
                 continue;
             }
-            let find = |id| seen.iter().find(|(other, ..)| *other == id);
-            let mut target = battalion.target.and_then(find);
+            let had_target = battalion.target.is_some();
+            let mut target = battalion
+                .target
+                .and_then(|id| seen.iter().find(|enemy| enemy.id == id))
+                .filter(|enemy| battalion.told || battalion.minds(enemy.at));
             if target.is_none() {
-                battalion.stop();
-                let notice = battalion
-                    .stats
-                    .ranged
-                    .map_or(NOTICE, |r| r.range.max(NOTICE));
-                target = seen
-                    .iter()
-                    .filter(|(_, owner, _)| *owner != battalion.owner)
-                    .map(|enemy| ((enemy.2 - battalion.position).length(), enemy))
-                    .filter(|&(distance, _)| distance <= notice)
-                    .min_by_key(|&(distance, enemy)| (distance, enemy.0))
-                    .map(|(_, enemy)| enemy);
+                if had_target {
+                    battalion.stand_down(map);
+                }
+                battalion.keep_post();
+                target = battalion.notices(&seen);
+                battalion.told = false;
             }
-            let Some(&(id, _, at)) = target else { continue };
+            let Some(&Seen { id, at, .. }) = target else {
+                continue;
+            };
             battalion.target = Some(id);
             if battalion.fighting * 3 >= battalion.soldiers.len() {
                 // Enough are fighting: hold the line.
@@ -106,17 +201,13 @@ impl Sim {
                 continue;
             }
             let way = at - battalion.position;
-            // A little nearer than the range, so the last rank reaches too.
-            let near_enough = |r: crate::Ranged| way.length() <= r.range * Fx::ratio(9, 10);
-            if battalion.stats.ranged.is_some_and(near_enough) {
+            if battalion.stats.ranged.is_some() && way.length() <= battalion.shooting_distance() {
                 battalion.hold(way);
                 continue;
             }
-            battalion.destination = Some(crate::Destination { at, facing: None });
-            let due = battalion.route.is_none() || self.tick.is_multiple_of(NEW_ROUTE);
-            if due && !line_is_clear(&self.map, battalion.position, at) {
-                let goal = Cell::containing(at);
-                battalion.route = Some(Arc::new(FlowField::new(&self.map, goal)));
+            battalion.destination = Some(Destination { at, facing: None });
+            if battalion.route.is_none() || tick.is_multiple_of(NEW_ROUTE) {
+                battalion.route = route(map, battalion.position, at);
             }
         }
     }

@@ -21,12 +21,31 @@ pub struct Soldier {
     pub(crate) struck: bool,
 }
 
+/// How a battalion reacts to enemies when it has no orders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Stance {
+    /// Stays where it is, and fights only what comes to it.
+    Hold,
+    /// Meets enemies that come near, then goes back to its post.
+    #[default]
+    Defend,
+    /// Goes after enemies from farther away, and doesn't give up.
+    Pursue,
+}
+
 /// Where a battalion has been told to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Destination {
     pub at: Vec2,
     /// Direction to face on arrival. Without one, it keeps facing the way it walked.
     pub facing: Option<Vec2>,
+}
+
+/// A way to somewhere that fights may interrupt.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct March {
+    pub to: Destination,
+    pub route: Option<Arc<FlowField>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -43,6 +62,13 @@ pub struct Battalion {
     pub(crate) destination: Option<Destination>,
     /// The enemy it is after.
     pub(crate) target: Option<BattalionId>,
+    /// Whether it was told to go after that enemy, and so doesn't give up.
+    pub(crate) told: bool,
+    pub(crate) stance: Stance,
+    /// Where it returns to after defending itself.
+    pub(crate) post: Vec2,
+    /// Where to go on to after a fight, for an attack-move.
+    pub(crate) march: Option<March>,
     /// How many of its soldiers had an enemy near them in the last tick.
     pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
@@ -75,6 +101,10 @@ impl Battalion {
             heading: direction_or_north(facing),
             destination: None,
             target: None,
+            told: false,
+            stance: Stance::default(),
+            post: position,
+            march: None,
             fighting: 0,
             route: None,
             soldiers: Vec::new(),
@@ -160,11 +190,34 @@ impl Battalion {
         self.destination = Some(destination);
         self.route = Some(route);
         self.target = None;
+        self.march = None;
+    }
+
+    /// Makes the move it was just told to do one that stops for enemies.
+    pub(crate) fn engage_on_the_way(&mut self) {
+        self.march = self.destination.map(|to| March {
+            to,
+            route: self.route.clone(),
+        });
+    }
+
+    /// Goes on, or back to, where it was heading before a fight.
+    pub(crate) fn resume(&mut self, march: March) {
+        self.target = None;
+        self.destination = Some(march.to);
+        self.route = march.route.clone();
+        self.march = Some(march);
+    }
+
+    pub fn stance(&self) -> Stance {
+        self.stance
     }
 
     pub(crate) fn attack(&mut self, target: BattalionId) {
         self.stop();
         self.target = Some(target);
+        self.told = true;
+        self.march = None;
     }
 
     /// Drops an attack.

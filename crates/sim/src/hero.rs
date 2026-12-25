@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::veterans::Rank;
-use crate::{Battalion, BattalionId, Cell, Fx, Ground, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{
+    Attack, Battalion, BattalionId, Cell, DamageType, Fx, Ground, PlayerId, Sim, TICKS_PER_SECOND,
+    Vec2,
+};
 
 /// Ticks without harm after which a hero's wounds begin to heal.
 const REST: u32 = 15 * TICKS_PER_SECOND;
@@ -45,6 +48,9 @@ pub struct Ability {
     /// Seconds between uses, for one that the player uses.
     #[serde(default)]
     pub reload: Fx,
+    /// The building or battalion that it brings, by its name in the data.
+    #[serde(default)]
+    pub raises: String,
     pub does: Effect,
 }
 
@@ -72,12 +78,28 @@ pub enum Effect {
     },
     /// Gives experience to the player's battalions nearby.
     Drill { range: Fx, experience: Fx },
+    /// Raises a building as near as it can stand, at most this far away.
+    Raise { reach: Fx },
+    /// Adds to the hero's damage for each soldier who has fallen nearby, on any side.
+    /// In percent, and at most so much.
+    Feed { range: Fx, each: u32, most: u32 },
+    /// Hurts each soldier of the nearest enemy battalion, and holds them for some
+    /// seconds. Heroes, engines and giants are hurt but not held.
+    Grasp { range: Fx, damage: Fx, seconds: Fx },
+    /// Calls battalions for some seconds: one for each so many soldiers who have
+    /// fallen nearby. They can't be called again.
+    Call {
+        range: Fx,
+        each: u32,
+        most: u32,
+        seconds: Fx,
+    },
 }
 
 impl Effect {
     /// Whether the player uses it, or it always works.
     pub fn is_used(&self) -> bool {
-        !matches!(self, Self::Lead { .. })
+        !matches!(self, Self::Lead { .. } | Self::Feed { .. })
     }
 }
 
@@ -184,6 +206,17 @@ impl Battalion {
     /// The help that it gets from a leader nearby.
     pub fn led(&self) -> Option<Led> {
         self.led
+    }
+
+    /// What the fallen nearby add to a hero's damage, in percent.
+    pub fn fed(&self) -> u32 {
+        self.fed
+    }
+
+    /// Seconds until it is gone, if it was called for a while.
+    pub fn fades_in(&self) -> Option<Fx> {
+        let left = self.fades? as i32;
+        Some(Fx::ratio(left, TICKS_PER_SECOND as i32))
     }
 
     /// Seconds until a hero can use an ability again.
@@ -296,10 +329,10 @@ impl Sim {
         let Some(ability) = ability.filter(|ability| ability.does.is_used()).cloned() else {
             return;
         };
-        hero.reloads.insert(ability.name, ticks(ability.reload));
         let at = hero.position;
+        let id = hero.id;
         match ability.does {
-            Effect::Lead { .. } => {}
+            Effect::Lead { .. } | Effect::Feed { .. } => return,
             Effect::Horn {
                 range,
                 seconds,
@@ -325,7 +358,111 @@ impl Sim {
                     }
                 }
             }
+            Effect::Raise { reach } => {
+                let site = self.nearest_site(player, &ability.raises, at, 0);
+                let size = self.data.buildings.get(&ability.raises).map(|b| b.size);
+                let near = site.zip(size).filter(|(site, size)| {
+                    // From its nearest edge.
+                    site.distance(*size, at) <= reach
+                });
+                let raised = near.map(|(site, _)| self.found(player, &ability.raises, site));
+                if !matches!(raised, Some(Ok(_))) {
+                    return;
+                }
+            }
+            Effect::Grasp {
+                range,
+                damage,
+                seconds,
+            } => {
+                let enemies = self.battalions.iter().filter(|b| b.owner != player);
+                let near = enemies
+                    .map(|enemy| ((enemy.position - at).length(), enemy.id))
+                    .filter(|(distance, _)| *distance <= range);
+                let Some((_, enemy)) = near.min() else {
+                    return;
+                };
+                let kind = DamageType::Blade;
+                let count = self.battalion(enemy).map_or(0, |b| b.soldiers.len());
+                for slot in 0..count {
+                    self.hurt_from(enemy, slot, Attack { damage, kind }, Fx::ONE, Some(id));
+                }
+                let enemy = self.battalions.iter_mut().find(|b| b.id == enemy);
+                if let Some(enemy) = enemy.filter(|b| !b.is_hero() && !b.stats.grounded) {
+                    for soldier in &mut enemy.soldiers {
+                        soldier.down = soldier.down.max(ticks(seconds));
+                    }
+                }
+            }
+            Effect::Call {
+                range,
+                each,
+                most,
+                seconds,
+            } => {
+                let count = (self.fallen_near(at, range) / each.max(1)).min(most);
+                let stats = self.data.battalions.get(&ability.raises).cloned();
+                let Some(mut stats) = stats.filter(|_| count > 0) else {
+                    return;
+                };
+                self.take_graves(at, range, count * each);
+                // They are nobody's to feed.
+                stats.command_points = 0;
+                for place in 0..count as i32 {
+                    let beside = at + Vec2::from_ints(8 * (place - 1), 6);
+                    self.spawn(player, &stats, beside, Vec2::from_ints(0, 1));
+                    if let Some(called) = self.battalions.last_mut() {
+                        called.fades = Some(ticks(seconds));
+                    }
+                }
+            }
         }
+        if let Some(hero) = self.battalions.iter_mut().find(|b| b.id == id) {
+            hero.reloads.insert(ability.name, ticks(ability.reload));
+        }
+    }
+
+    /// How many soldiers have fallen near a point, on any side.
+    pub fn fallen_near(&self, point: Vec2, range: Fx) -> u32 {
+        let near = |cell: &Cell| (cell.center() - point).length() <= range;
+        let all = self.graves.iter().filter(|(cell, _)| near(cell));
+        all.map(|(_, count)| count).sum()
+    }
+
+    fn take_graves(&mut self, point: Vec2, range: Fx, mut count: u32) {
+        for (cell, fallen) in &mut self.graves {
+            if (cell.center() - point).length() <= range {
+                let taken = count.min(*fallen);
+                *fallen -= taken;
+                count -= taken;
+            }
+        }
+        self.graves.retain(|_, fallen| *fallen > 0);
+    }
+
+    /// Finds out, once a second, what the fallen give to each hero who feeds on them.
+    pub(crate) fn feed(&mut self) {
+        if !self.tick.is_multiple_of(u64::from(TICKS_PER_SECOND)) {
+            return;
+        }
+        for index in 0..self.battalions.len() {
+            let hero = &self.battalions[index];
+            let fed = hero.abilities().find_map(|ability| match ability.does {
+                Effect::Feed { range, each, most } => {
+                    Some((self.fallen_near(hero.position, range) * each).min(most))
+                }
+                _ => None,
+            });
+            self.battalions[index].fed = fed.unwrap_or_default();
+        }
+    }
+
+    /// Takes away battalions that were called for a while.
+    pub(crate) fn fade(&mut self) {
+        for battalion in &mut self.battalions {
+            battalion.fades = battalion.fades.map(|left| left.saturating_sub(1));
+        }
+        self.battalions.retain(|b| b.fades != Some(0));
     }
 
     pub(crate) fn reload_abilities(&mut self) {
@@ -360,6 +497,19 @@ impl Sim {
                 };
                 let own = leaders.entry(hero.owner).or_default();
                 own.push((hero.position, range, gives));
+            }
+        }
+        for building in self.buildings.iter().filter(|b| b.is_finished()) {
+            if let Some(leads) = building.stats.leads {
+                let middle = building.site.middle(building.stats.size);
+                let gives = Led {
+                    damage: leads.damage,
+                    taken: leads.taken,
+                    learning: leads.learning,
+                    steady: false,
+                };
+                let own = leaders.entry(building.owner).or_default();
+                own.push((middle, leads.range, gives));
             }
         }
         for battalion in &mut self.battalions {

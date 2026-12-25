@@ -996,6 +996,49 @@ fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mes
         }
         return f.build();
     }
+    if role == Role::Hero {
+        // A mantle of roots down to the ground, bones across the chest, and a second,
+        // wider pair of antlers over the first.
+        for i in 0..11 {
+            let angle = 0.15 + i as f32 / 10.0 * (TAU / 2.0 - 0.3);
+            let (x, z) = (angle.cos(), angle.sin());
+            let sway = phase.map_or(0.0, |phase| (phase + i as f32).sin() * 0.03);
+            let color = if i % 3 == 0 { bright_moss } else { root * 1.6 };
+            let low = at(x * 0.48, 0.16, z * 0.52 + sway);
+            f.limb(at(x * 0.30, 1.42, z * 0.24), low, [0.085, 0.030], color);
+        }
+        for i in 0..3 {
+            let y = 1.30 - i as f32 * 0.10;
+            f.limb(
+                at(-0.17, y, -0.20),
+                at(0.17, y, -0.20),
+                [0.024, 0.024],
+                bone,
+            );
+        }
+        f.blob(at(0.0, 1.10, -0.24), Vec3::splat(0.060), none, amber);
+        for side in [-1.0, 1.0] {
+            let points = [
+                (0.06, 0.08, 0.06),
+                (0.34, 0.22, 0.16),
+                (0.58, 0.50, 0.14),
+                (0.60, 0.86, 0.00),
+            ]
+            .map(|(x, y, z)| head + Vec3::new(x * side, y, z));
+            for (i, pair) in points.windows(2).enumerate() {
+                let thick = 0.042 - 0.010 * i as f32;
+                f.limb(pair[0], pair[1], [thick, thick - 0.010], bone * 1.1);
+            }
+            for (from, x, y, z) in [
+                (1, 0.06, 0.34, -0.10),
+                (2, 0.22, 0.20, 0.06),
+                (2, -0.10, 0.30, -0.10),
+            ] {
+                let tip = points[from] + Vec3::new(x * side, y, z);
+                f.limb(points[from], tip, [0.026, 0.004], bone * 1.2);
+            }
+        }
+    }
     // Long arms. The right one drags a knotted club.
     let swing = phase.map_or(0.0, |phase| phase.sin() * 0.22);
     for side in [-1.0, 1.0] {

@@ -164,6 +164,20 @@ Ours alone: the horn lasts 10 s for enemies in the river, and battalions that th
 lose no morale while they are told to hold. Drill is centred on the marshal, where the source
 picks a place up to 20 m away.
 
+The Antler Regent's abilities, after the Goblin King's:
+
+| Level | Ability | What it does | Ready again after |
+| ---: | --- | --- | ---: |
+| 2 | Raise Barrow | A barrow with 200 health that helps like a leader, within 20 m | 120 s |
+| 3 | Grave Strength | 1% more damage for each soldier who fell within 20 m, up to 50% | |
+| 4 | Rootbound | A leader's help, as above | |
+| 6 | Grasping Roots | 20 damage to each soldier of the nearest battalion within 10 m | 60 s |
+| 10 | Call the Buried | Battalions of Mossbound rise for 60 s | 180 s |
+
+Ours alone: Grave Strength takes the place of a mount. Grasping Roots hits a whole
+battalion and holds it for 3 s, where the source poisons one enemy. The dead who are
+called replace a summoned beast: one battalion for each 20 who fell within 20 m, up to 3.
+
 Ours alone: coming back costs 50% of the price at level 1 and rises evenly to 125% at
 level 10. Boromir costs 50% there and the Goblin King 125%, whatever their level.
 

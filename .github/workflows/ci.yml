@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  # Every base branch, so that stacked pull requests are checked too.
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Let runs on main finish: they fill the cache that pull requests start from.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  ci:
+    name: task ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Bevy's Linux libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends g++ pkg-config \
+            libx11-dev libudev-dev libxkbcommon-x11-0 libwayland-dev libxkbcommon-dev
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: go-task/setup-task@v2
+        with:
+          version: 3.49.1
+      # The checks live in Taskfile.yml, so they are the same here and locally.
+      - run: task ci

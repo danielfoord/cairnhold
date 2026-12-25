@@ -1,22 +1,25 @@
 //! The Cairnhold window: rendering, input and interface.
 
+mod builder;
 mod camera;
 mod noise;
 mod options;
 mod scenery;
 mod screenshot;
+mod soldiers;
 mod terrain;
 
 use bevy::{
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
     prelude::*,
 };
-use cairnhold_sim::{Sim, TICKS_PER_SECOND};
+use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
 use camera::CameraPlugin;
 use options::Options;
 use scenery::SceneryPlugin;
 use screenshot::ScreenshotPlugin;
+use soldiers::SoldiersPlugin;
 use terrain::TerrainPlugin;
 
 /// Colour of the far distance.
@@ -50,7 +53,7 @@ fn main() -> AppExit {
     }
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-        .insert_resource(Match(Sim::new(0)))
+        .insert_resource(Match(first_match()))
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.62, 0.76, 1.0),
@@ -60,6 +63,7 @@ fn main() -> AppExit {
         .add_plugins((
             TerrainPlugin,
             SceneryPlugin,
+            SoldiersPlugin,
             CameraPlugin {
                 start: options.view,
             },
@@ -67,6 +71,29 @@ fn main() -> AppExit {
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match);
     app.run()
+}
+
+/// Two small armies that walk onto the field, until matches can be set up.
+fn first_match() -> Sim {
+    let data = GameData::builtin().unwrap_or_else(|error| panic!("{error}"));
+    let mut sim = Sim::new(0);
+    for (player, kind, east, north, facing) in
+        [(0, "reedguard", 133, 62, 1), (1, "mossbound", 122, 100, -1)]
+    {
+        let (player, facing) = (PlayerId(player), Vec2::from_ints(0, facing));
+        let battalions = (0..3)
+            .map(|i| {
+                let at = Vec2::from_ints(east - 11 + 11 * i, north) - facing * Fx::from_int(14);
+                sim.spawn(player, &data.battalions[kind], at, facing)
+            })
+            .collect();
+        let to = Destination {
+            at: Vec2::from_ints(east, north),
+            facing: Some(facing),
+        };
+        sim.order(player, Command::Move { battalions, to });
+    }
+    sim
 }
 
 fn step_match(mut current: ResMut<Match>) {

@@ -10,6 +10,8 @@ pub struct BattalionId(pub u32);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Soldier {
+    /// Unique in the match. Their slot can change, but this doesn't.
+    pub id: u32,
     pub position: Vec2,
 }
 
@@ -46,6 +48,7 @@ impl Battalion {
         stats: BattalionStats,
         position: Vec2,
         facing: Vec2,
+        first_soldier: u32,
     ) -> Self {
         let mut battalion = Self {
             id,
@@ -61,6 +64,7 @@ impl Battalion {
         let count = battalion.stats.soldiers;
         battalion.soldiers = (0..count)
             .map(|slot| Soldier {
+                id: first_soldier + slot,
                 position: battalion.slot_of(slot, count),
             })
             .collect();
@@ -220,7 +224,7 @@ mod tests {
             speed: Fx::from_int(4),
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
-        Battalion::new(BattalionId(0), PlayerId(0), stats, at, north)
+        Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)
     }
 
     fn slots(battalion: &Battalion) -> Vec<Vec2> {

@@ -39,6 +39,7 @@ pub struct Sim {
     /// In order of their IDs.
     battalions: Vec<Battalion>,
     next_battalion: u32,
+    next_soldier: u32,
 }
 
 impl Sim {
@@ -56,6 +57,7 @@ impl Sim {
             surrendered: BTreeSet::new(),
             battalions: Vec::new(),
             next_battalion: 0,
+            next_soldier: 0,
         }
     }
 
@@ -71,7 +73,15 @@ impl Sim {
         let id = BattalionId(self.next_battalion);
         self.next_battalion += 1;
         let position = self.map.nearest_open_point(position, position);
-        let mut battalion = Battalion::new(id, owner, stats.clone(), position, facing);
+        let mut battalion = Battalion::new(
+            id,
+            owner,
+            stats.clone(),
+            position,
+            facing,
+            self.next_soldier,
+        );
+        self.next_soldier += stats.soldiers;
         for slot in 0..battalion.soldiers.len() {
             battalion.soldiers[slot].position = steering::place(&self.map, &battalion, slot);
         }

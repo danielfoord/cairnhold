@@ -3,17 +3,13 @@
 
 use std::f32::consts::TAU;
 
-use bevy::{
-    asset::RenderAssetUsages,
-    image::ImageAddressMode,
-    mesh::{Indices, PrimitiveTopology},
-    prelude::*,
-    render::render_resource::TextureFormat,
-};
+use bevy::{image::ImageAddressMode, prelude::*, render::render_resource::TextureFormat};
 use cairnhold_sim::{CELL_SIZE, Cell, Ground, Map, Rng};
 
 use crate::{
-    Match, noise,
+    Match,
+    builder::Builder,
+    noise,
     terrain::{GroundMaterialHandle, SURROUNDINGS, drawn_height},
 };
 
@@ -41,66 +37,6 @@ impl Dice {
         let (angle, y) = (self.between(0.0, TAU), self.between(-1.0, 1.0));
         let flat = (1.0 - y * y).sqrt();
         Vec3::new(angle.cos() * flat, y, angle.sin() * flat)
-    }
-}
-
-#[derive(Default)]
-struct Builder {
-    positions: Vec<Vec3>,
-    normals: Vec<Vec3>,
-    uvs: Vec<[f32; 2]>,
-    colors: Vec<[f32; 4]>,
-    indices: Vec<u32>,
-}
-
-impl Builder {
-    fn vertex(&mut self, position: Vec3, normal: Vec3, uv: [f32; 2], color: Vec3) -> u32 {
-        self.positions.push(position);
-        self.normals.push(normal.normalize_or(Vec3::Y));
-        self.uvs.push(uv);
-        self.colors.push([color.x, color.y, color.z, 1.0]);
-        self.positions.len() as u32 - 1
-    }
-
-    /// A flat square of leaves. `normal` is for lighting, not the way it faces.
-    fn leaves(&mut self, center: Vec3, right: Vec3, up: Vec3, normal: Vec3, color: Vec3) {
-        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| {
-            let uv = [x * 0.5 + 0.5, 0.5 - y * 0.5];
-            self.vertex(center + right * x + up * y, normal, uv, color)
-        });
-        let [a, b, c, d] = corners;
-        self.indices.extend([a, b, c, a, c, d]);
-    }
-
-    /// A tapering branch or trunk.
-    fn limb(&mut self, from: Vec3, to: Vec3, thickness: [f32; 2], color: Vec3) {
-        const SIDES: u32 = 7;
-        let along = (to - from).normalize_or(Vec3::Y);
-        let (right, forward) = along.any_orthonormal_pair();
-        let first = self.positions.len() as u32;
-        for i in 0..=SIDES {
-            let angle = i as f32 / SIDES as f32 * TAU;
-            let out = right * angle.cos() + forward * angle.sin();
-            for (end, radius) in [(from, thickness[0]), (to, thickness[1])] {
-                self.vertex(end + out * radius, out, [0.0, 0.0], color);
-            }
-        }
-        for i in 0..SIDES {
-            let a = first + i * 2;
-            self.indices.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3]);
-        }
-    }
-
-    fn build(self) -> Mesh {
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-        .with_inserted_indices(Indices::U32(self.indices))
     }
 }
 

@@ -313,9 +313,27 @@
             ],
             abilities: [
                 (
+                    name: "River Horn",
+                    level: 2,
+                    reload: 90.0,
+                    does: Horn(range: 10.0, seconds: 5.0, in_river: 10.0),
+                ),
+                (
                     name: "Hold the Line",
                     level: 5,
-                    does: Lead(range: 20.0, damage: 150, taken: 50, learning: 200),
+                    does: Lead(
+                        range: 20.0,
+                        damage: 150,
+                        taken: 50,
+                        learning: 200,
+                        steady: true,
+                    ),
+                ),
+                (
+                    name: "Drill",
+                    level: 7,
+                    reload: 180.0,
+                    does: Drill(range: 15.0, experience: 100.0),
                 ),
             ],
         )),

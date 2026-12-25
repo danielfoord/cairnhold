@@ -208,13 +208,20 @@ fn everything_fits_in_small_and_large_windows() {
         Vec2::new(1920.0, 1080.0),
         Vec2::new(3440.0, 1440.0),
     ] {
-        let (sim, own) = busy_match();
+        let (mut sim, own) = busy_match();
+        // Has every ability from the start.
+        let mut hero = sim.data().battalions["ysolde_fenn"].clone();
+        let all = hero.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
+        all.for_each(|ability| ability.level = 1);
+        let at = sim.battalions()[0].position();
+        let hero = sim.spawn(PLAYER, &hero, at, cairnhold_sim::Vec2::from_ints(1, 0));
         let kinds = ["muster_hall", "hammer_mill", "bridgehold", "millstead"];
         let buildings = kinds.map(|kind| Some(own_building(&sim, kind)));
         let mut game = Game::new(sim, size);
         let window = Rect::from_corners(Vec2::ZERO, size).inflate(0.5);
         let inside = |outer: Rect, inner: Rect| outer.union(inner) == outer;
         let mut selections = vec![(vec![], None), (own[..2].to_vec(), None), (own, None)];
+        selections.push((vec![hero], None));
         selections.extend(buildings.map(|building| (vec![], building)));
         for (battalions, building) in selections {
             game.select(&battalions, building);

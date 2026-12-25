@@ -30,6 +30,8 @@ pub struct Battalion {
     pub(crate) position: Vec2,
     /// Length one.
     pub(crate) facing: Vec2,
+    /// The direction it is turning to face. Length one.
+    heading: Vec2,
     pub(crate) destination: Option<Destination>,
     /// The way to the last order's goal, shared by all battalions in that order.
     pub(crate) route: Option<Arc<FlowField>>,
@@ -50,6 +52,7 @@ impl Battalion {
             owner,
             position,
             facing: direction_or_north(facing),
+            heading: direction_or_north(facing),
             destination: None,
             route: None,
             soldiers: Vec::new(),
@@ -126,37 +129,62 @@ impl Battalion {
         self.route = Some(route);
     }
 
-    /// Moves the formation, then each soldier towards their slot.
+    /// Metres walked in a tick.
+    pub(crate) fn stride(&self) -> Fx {
+        self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32)
+    }
+
+    /// Moves the formation. The soldiers follow it separately.
     pub(crate) fn step(&mut self, map: &Map) {
-        let stride = self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32);
-        if let Some(destination) = self.destination {
-            // Straight there once it's in view, and along the route until then.
-            let next = if line_is_clear(map, self.position, destination.at) {
-                destination.at
-            } else {
-                self.route
-                    .as_ref()
-                    .and_then(|route| route.waypoint(map, self.position))
-                    // The end of the route is as close as it can get.
-                    .unwrap_or(self.position)
-            };
-            let way = next - self.position;
-            if next == destination.at && way.length() <= stride || way == Vec2::ZERO {
-                self.position = next;
-                if let Some(facing) = destination.facing {
-                    self.facing = direction_or_north(facing);
-                }
-                self.destination = None;
-            } else {
-                self.facing = way.normalized();
-                self.position += way.clamped(stride);
-            }
+        self.turn();
+        let Some(destination) = self.destination else {
+            return;
+        };
+        // Straight there once it's in view, and along the route until then.
+        let next = if line_is_clear(map, self.position, destination.at) {
+            destination.at
+        } else {
+            self.route
+                .as_ref()
+                .and_then(|route| route.waypoint(map, self.position))
+                // The end of the route is as close as it can get.
+                .unwrap_or(self.position)
+        };
+        let way = next - self.position;
+        let stride = if self.is_strung_out() {
+            self.stride() * Fx::ratio(2, 5)
+        } else {
+            self.stride()
+        };
+        if next == destination.at && way.length() <= stride || way == Vec2::ZERO {
+            self.position = next;
+            self.heading = destination.facing.map_or(self.heading, direction_or_north);
+            self.destination = None;
+        } else {
+            self.heading = way.normalized();
+            self.position += way.clamped(stride);
         }
-        // A little faster than the formation, so that stragglers catch up.
-        let hurry = stride * Fx::ratio(5, 4);
-        for slot in 0..self.soldiers.len() {
-            let way = self.slot(slot) - self.soldiers[slot].position;
-            self.soldiers[slot].position += way.clamped(hurry);
+    }
+
+    /// Whether the soldiers are, on average, far from their slots.
+    fn is_strung_out(&self) -> bool {
+        let limit = Fx::from_int(3 * self.soldiers.len() as i32);
+        let total = (0..self.soldiers.len()).fold(Fx::ZERO, |total, slot| {
+            total + (self.slot(slot) - self.soldiers[slot].position).length()
+        });
+        total > limit
+    }
+
+    fn turn(&mut self) {
+        let ahead = self.facing.dot(self.heading);
+        if ahead < Fx::ratio(-7, 10) {
+            // Everyone turns on the spot, which makes the last rank the first.
+            self.facing = Vec2::ZERO - self.facing;
+            self.soldiers.reverse();
+        } else if ahead > Fx::ratio(995, 1000) {
+            self.facing = self.heading;
+        } else {
+            self.facing = (self.facing + self.heading * Fx::ratio(1, 5)).normalized();
         }
     }
 }
@@ -173,7 +201,14 @@ fn direction_or_north(direction: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cell, Faction};
+    use crate::{Cell, Faction, steering};
+
+    fn play(map: &Map, battalion: &mut Battalion, ticks: u32) {
+        for _ in 0..ticks {
+            battalion.step(map);
+            steering::step(map, std::slice::from_mut(battalion));
+        }
+    }
 
     fn battalion(soldiers: u32, files: u32) -> Battalion {
         let stats = BattalionStats {
@@ -223,12 +258,24 @@ mod tests {
         battalion.remove_soldier(0);
         assert_eq!(battalion.soldiers.len(), 5);
         assert_eq!(battalion.soldiers[0], last);
-        for _ in 0..200 {
-            battalion.step(&map);
-        }
+        play(&map, &mut battalion, 200);
         for (slot, soldier) in slots(&battalion).iter().zip(&battalion.soldiers) {
             assert_eq!(*slot, soldier.position);
         }
+    }
+
+    #[test]
+    fn turning_back_makes_the_last_rank_the_first() {
+        let map = Map::from_drawing(&vec![".".repeat(60); 60]);
+        let mut battalion = battalion(6, 3);
+        let before = battalion.soldiers.clone();
+        battalion.heading = Vec2::from_ints(0, -1);
+        play(&map, &mut battalion, 1);
+        assert_eq!(battalion.facing, battalion.heading);
+        // Nobody has to walk anywhere.
+        let mut after = battalion.soldiers.clone();
+        after.reverse();
+        assert_eq!(after, before);
     }
 
     #[test]
@@ -242,9 +289,7 @@ mod tests {
         };
         let goal = Cell::containing(destination.at);
         battalion.order(destination, Arc::new(FlowField::new(&map, goal)));
-        for _ in 0..400 {
-            battalion.step(&map);
-        }
+        play(&map, &mut battalion, 400);
         assert_eq!(battalion.destination, None);
         assert_eq!(battalion.position, Vec2::from_ints(70, 60));
         assert_eq!(battalion.facing, west);

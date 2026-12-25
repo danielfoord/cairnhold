@@ -12,6 +12,7 @@ mod map;
 mod orders;
 mod path;
 mod rng;
+mod steering;
 
 use std::collections::BTreeSet;
 
@@ -70,8 +71,11 @@ impl Sim {
         let id = BattalionId(self.next_battalion);
         self.next_battalion += 1;
         let position = self.map.nearest_open_point(position, position);
-        self.battalions
-            .push(Battalion::new(id, owner, stats.clone(), position, facing));
+        let mut battalion = Battalion::new(id, owner, stats.clone(), position, facing);
+        for slot in 0..battalion.soldiers.len() {
+            battalion.soldiers[slot].position = steering::place(&self.map, &battalion, slot);
+        }
+        self.battalions.push(battalion);
         id
     }
 
@@ -96,6 +100,7 @@ impl Sim {
         for battalion in &mut self.battalions {
             battalion.step(&self.map);
         }
+        steering::step(&self.map, &mut self.battalions);
     }
 
     fn apply(&mut self, player: PlayerId, command: Command) {

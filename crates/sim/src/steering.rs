@@ -1,0 +1,144 @@
+//! How each soldier walks: towards their slot, around obstacles, without
+//! standing on anyone.
+
+use crate::path::line_is_clear;
+use crate::{Battalion, Cell, Fx, Map, Vec2};
+
+/// Metres that soldiers try to keep between them.
+const ELBOW_ROOM: Fx = Fx::ratio(7, 10);
+
+/// Metres from the slot at which a crowded soldier stops insisting on it.
+const CLOSE_ENOUGH: Fx = Fx::ratio(3, 2);
+
+/// Moves every soldier by one tick.
+pub(crate) fn step(map: &Map, battalions: &mut [Battalion]) {
+    let positions: Vec<Vec2> = battalions
+        .iter()
+        .flat_map(|battalion| battalion.soldiers.iter().map(|soldier| soldier.position))
+        .collect();
+    let crowd = Crowd::new(map, &positions);
+    // Everyone reacts to where the others stood before this tick, so the order
+    // in which they are handled makes no difference.
+    let mut index = 0;
+    for battalion in battalions {
+        // A little faster than the formation, so that stragglers catch up.
+        let hurry = battalion.stride() * Fx::ratio(5, 4);
+        for slot in 0..battalion.soldiers.len() {
+            let from = positions[index];
+            let mut way = target(map, battalion, slot, from) - from;
+            let push = crowd.push(index).clamped(battalion.stride());
+            if push != Vec2::ZERO && way.length() < CLOSE_ENOUGH {
+                // Near the slot, having room matters more than standing exactly on it.
+                way = way * Fx::ratio(1, 10);
+            }
+            battalion.soldiers[slot].position = slide(map, from, way.clamped(hurry) + push);
+            index += 1;
+        }
+    }
+}
+
+/// Where a soldier's slot is on this ground. If there's no room, the formation
+/// narrows towards its middle.
+pub(crate) fn place(map: &Map, battalion: &Battalion, slot: usize) -> Vec2 {
+    let middle = battalion.position;
+    let offset = battalion.slot(slot) - middle;
+    let right = battalion.facing.right();
+    let sideways = right * offset.dot(right);
+    [Fx::ONE, Fx::HALF, Fx::ratio(1, 4), Fx::ZERO]
+        .into_iter()
+        .map(|share| middle + offset - sideways * (Fx::ONE - share))
+        .find(|&place| line_is_clear(map, middle, place))
+        .unwrap_or(middle)
+}
+
+/// The next point for a soldier to walk to.
+fn target(map: &Map, battalion: &Battalion, slot: usize, from: Vec2) -> Vec2 {
+    let place = place(map, battalion, slot);
+    if line_is_clear(map, from, place) {
+        return place;
+    }
+    // Out of sight of the slot, so go the way the battalion went.
+    battalion
+        .route
+        .as_ref()
+        .and_then(|route| route.waypoint(map, from))
+        .unwrap_or(place)
+}
+
+/// Takes a step, or as much of it as doesn't leave open ground.
+fn slide(map: &Map, from: Vec2, step: Vec2) -> Vec2 {
+    [
+        step,
+        Vec2::new(step.x, Fx::ZERO),
+        Vec2::new(Fx::ZERO, step.y),
+    ]
+    .into_iter()
+    .map(|step| from + step)
+    .find(|&to| map.passable(Cell::containing(to)))
+    .unwrap_or(from)
+}
+
+/// Finds who is near whom, by map cell.
+struct Crowd<'a> {
+    map: &'a Map,
+    positions: &'a [Vec2],
+    /// The first soldier in each cell, and the next in the same cell as each soldier.
+    first: Vec<Option<u32>>,
+    next: Vec<Option<u32>>,
+}
+
+impl<'a> Crowd<'a> {
+    fn new(map: &'a Map, positions: &'a [Vec2]) -> Self {
+        let mut first = vec![None; (map.width() * map.height()) as usize];
+        let mut next = vec![None; positions.len()];
+        for (i, &position) in positions.iter().enumerate() {
+            let cell = Cell::containing(position);
+            if map.contains(cell) {
+                let first = &mut first[(cell.y * map.width() + cell.x) as usize];
+                next[i] = first.replace(i as u32);
+            }
+        }
+        Self {
+            map,
+            positions,
+            first,
+            next,
+        }
+    }
+
+    /// How far, and which way, a soldier is pushed by those standing too close.
+    fn push(&self, index: usize) -> Vec2 {
+        let from = self.positions[index];
+        let middle = Cell::containing(from);
+        let mut push = Vec2::ZERO;
+        for y in middle.y - 1..=middle.y + 1 {
+            for x in middle.x - 1..=middle.x + 1 {
+                if !self.map.contains(Cell::new(x, y)) {
+                    continue;
+                }
+                let mut other = self.first[(y * self.map.width() + x) as usize];
+                while let Some(i) = other {
+                    let i = i as usize;
+                    other = self.next[i];
+                    if i == index {
+                        continue;
+                    }
+                    let apart = from - self.positions[i];
+                    let distance = apart.length();
+                    if distance >= ELBOW_ROOM {
+                        continue;
+                    }
+                    let away = if distance == Fx::ZERO {
+                        // On the same spot: one goes east, the other west.
+                        Vec2::from_ints(if index < i { -1 } else { 1 }, 0)
+                    } else {
+                        apart.normalized()
+                    };
+                    // Each of the two gives way by half.
+                    push += away * ((ELBOW_ROOM - distance) * Fx::HALF);
+                }
+            }
+        }
+        push
+    }
+}

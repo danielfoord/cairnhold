@@ -1,6 +1,9 @@
 //! Battalions: the units a player commands, made of soldiers in formation.
 
-use crate::{BattalionStats, Fx, PlayerId, TICKS_PER_SECOND, Vec2};
+use std::sync::Arc;
+
+use crate::path::{FlowField, line_is_clear};
+use crate::{BattalionStats, Fx, Map, PlayerId, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -28,6 +31,8 @@ pub struct Battalion {
     /// Length one.
     pub(crate) facing: Vec2,
     pub(crate) destination: Option<Destination>,
+    /// The way to the last order's goal, shared by all battalions in that order.
+    pub(crate) route: Option<Arc<FlowField>>,
     /// A soldier's place in this list is their slot in the formation.
     pub(crate) soldiers: Vec<Soldier>,
 }
@@ -46,6 +51,7 @@ impl Battalion {
             position,
             facing: direction_or_north(facing),
             destination: None,
+            route: None,
             soldiers: Vec::new(),
             stats,
         };
@@ -115,24 +121,35 @@ impl Battalion {
         }
     }
 
-    pub(crate) fn order(&mut self, destination: Destination) {
+    pub(crate) fn order(&mut self, destination: Destination, route: Arc<FlowField>) {
         self.destination = Some(destination);
+        self.route = Some(route);
     }
 
     /// Moves the formation, then each soldier towards their slot.
-    pub(crate) fn step(&mut self) {
+    pub(crate) fn step(&mut self, map: &Map) {
         let stride = self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32);
         if let Some(destination) = self.destination {
-            let way = destination.at - self.position;
-            if way.length() <= stride {
-                self.position = destination.at;
+            // Straight there once it's in view, and along the route until then.
+            let next = if line_is_clear(map, self.position, destination.at) {
+                destination.at
+            } else {
+                self.route
+                    .as_ref()
+                    .and_then(|route| route.waypoint(map, self.position))
+                    // The end of the route is as close as it can get.
+                    .unwrap_or(self.position)
+            };
+            let way = next - self.position;
+            if next == destination.at && way.length() <= stride || way == Vec2::ZERO {
+                self.position = next;
                 if let Some(facing) = destination.facing {
                     self.facing = direction_or_north(facing);
                 }
                 self.destination = None;
             } else {
                 self.facing = way.normalized();
-                self.position += self.facing * stride;
+                self.position += way.clamped(stride);
             }
         }
         // A little faster than the formation, so that stragglers catch up.
@@ -156,7 +173,7 @@ fn direction_or_north(direction: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Faction;
+    use crate::{Cell, Faction};
 
     fn battalion(soldiers: u32, files: u32) -> Battalion {
         let stats = BattalionStats {
@@ -200,13 +217,14 @@ mod tests {
 
     #[test]
     fn a_soldier_from_the_last_rank_fills_a_gap() {
+        let map = Map::from_drawing(&["."; 40].map(|row| row.repeat(40)));
         let mut battalion = battalion(6, 3);
         let last = battalion.soldiers[5].clone();
         battalion.remove_soldier(0);
         assert_eq!(battalion.soldiers.len(), 5);
         assert_eq!(battalion.soldiers[0], last);
         for _ in 0..200 {
-            battalion.step();
+            battalion.step(&map);
         }
         for (slot, soldier) in slots(&battalion).iter().zip(&battalion.soldiers) {
             assert_eq!(*slot, soldier.position);
@@ -215,14 +233,17 @@ mod tests {
 
     #[test]
     fn arrives_in_formation_facing_the_right_way() {
+        let map = Map::from_drawing(&["."; 40].map(|row| row.repeat(40)));
         let mut battalion = battalion(6, 3);
         let west = Vec2::from_ints(-1, 0);
-        battalion.order(Destination {
+        let destination = Destination {
             at: Vec2::from_ints(70, 60),
             facing: Some(west),
-        });
+        };
+        let goal = Cell::containing(destination.at);
+        battalion.order(destination, Arc::new(FlowField::new(&map, goal)));
         for _ in 0..400 {
-            battalion.step();
+            battalion.step(&map);
         }
         assert_eq!(battalion.destination, None);
         assert_eq!(battalion.position, Vec2::from_ints(70, 60));

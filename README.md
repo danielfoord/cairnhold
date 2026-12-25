@@ -96,7 +96,13 @@ because it is over GitHub's size limit: ask the repository owner for it. `build.
 in `art/rootstag` made its first version, with no outside assets, and `render.py`
 takes its pictures.
 
-After changing it, make the game's version again with Blender 5.3 on a Mac:
+`rig.py` has its skeleton and its animations, for any level of detail. The game plays
+walks and gallops by the metres covered, and starts a blow early enough to land when
+the simulation strikes. Those numbers are in `crates/game/src/stag.rs` too, and a test
+compares them.
+
+After changing the model or an animation, make the game's version again
+with Blender 5.3 on a Mac:
 
 ```sh
 blender -b rootstag.blend -P art/rootstag/derive.py -- \

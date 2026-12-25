@@ -9,16 +9,17 @@ use cairnhold_sim::{BattalionId, BattalionStats, Cell, Faction, Visibility};
 use crate::{
     Match,
     builder::Builder,
-    loading::{Awaited, MakeWorld, world_made},
+    loading::{MakeWorld, world_made},
     mounts::{self, fordlance},
     settings::Settings,
-    stag, step_match,
+    stag::{Stag, Stags},
+    step_match,
     terrain::point,
     walls::standing_height,
 };
 
 /// Pictures in one walking cycle of two steps.
-pub const FRAMES: usize = 10;
+const FRAMES: usize = 10;
 /// Seconds that a blow takes to show.
 const LUNGE: f32 = 0.45;
 /// Seconds that the fallen take to fall, and then to go.
@@ -37,6 +38,10 @@ const CYCLE: f32 = 2.3;
 
 pub struct SoldiersPlugin;
 
+/// Puts everyone where they are drawn in this frame.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MoveSoldiers;
+
 impl Plugin for SoldiersPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(MakeWorld, make_figures)
@@ -45,15 +50,20 @@ impl Plugin for SoldiersPlugin {
                 // While shaders load too, as soldiers need theirs.
                 follow_match.after(step_match).run_if(world_made),
             )
-            .add_systems(Update, (animate, fall).run_if(world_made));
+            .add_systems(
+                Update,
+                (animate, fall)
+                    .chain()
+                    .in_set(MoveSoldiers)
+                    .run_if(world_made),
+            );
     }
 }
 
 /// The meshes for one kind of soldier.
-pub struct Figure {
-    pub standing: Handle<Mesh>,
-    pub walking: Vec<Handle<Mesh>>,
-    pub material: Handle<StandardMaterial>,
+struct Figure {
+    standing: Handle<Mesh>,
+    walking: Vec<Handle<Mesh>>,
 }
 
 /// What a battalion has bought, as far as it shows.
@@ -101,7 +111,8 @@ fn look(stats: &BattalionStats) -> Look {
     (stats.faction, role)
 }
 
-const LOOKS: [Look; 10] = [
+/// All but Rootstags, which come from a model file: see `stag`.
+const LOOKS: [Look; 9] = [
     (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
@@ -109,40 +120,26 @@ const LOOKS: [Look; 10] = [
     (Faction::HollowCourt, Role::Foot),
     (Faction::HollowCourt, Role::Pike),
     (Faction::HollowCourt, Role::Shooter),
-    (Faction::HollowCourt, Role::Rider),
     (Faction::Valemark, Role::Crew),
     (Faction::HollowCourt, Role::Giant),
 ];
 
-/// These come from a model file. The others are made here.
 const ROOTSTAG: Look = (Faction::HollowCourt, Role::Rider);
 
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (Faction::Valemark, Role::Rider) => fordlance(phase, coarse, gear),
-        ROOTSTAG => unreachable!("Rootstags are a model file"),
+        ROOTSTAG => unreachable!("Rootstags come from a model file"),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
     }
 }
 
 impl Figures {
-    fn make(
-        &mut self,
-        meshes: &mut Assets<Mesh>,
-        materials: &mut Assets<StandardMaterial>,
-        assets: &AssetServer,
-        look: Look,
-        gear: Gear,
-    ) {
-        let material = &self.material;
+    fn make(&mut self, meshes: &mut Assets<Mesh>, look: Look, gear: Gear) {
         self.made.entry((look, gear)).or_insert_with(|| {
-            if look == ROOTSTAG {
-                return stag::figures(assets, materials, gear);
-            }
             [false, true].map(|far| Figure {
-                material: material.clone(),
                 standing: meshes.add(shape(look, None, far, gear)),
                 walking: (0..FRAMES)
                     .map(|frame| frame as f32 / FRAMES as f32 * TAU)
@@ -161,10 +158,10 @@ impl Figures {
 /// A drawn soldier. Positions are in metres east and north.
 #[derive(Component)]
 pub struct Drawn {
-    id: u32,
+    pub id: u32,
     pub battalion: BattalionId,
     look: Look,
-    gear: Gear,
+    pub gear: Gear,
     /// At the last tick but one, and at the last tick.
     from: Vec2,
     to: Vec2,
@@ -175,18 +172,41 @@ pub struct Drawn {
     /// Metres walked, to choose the picture.
     walked: f32,
     /// Seconds since their last blow.
-    struck: f32,
+    pub struck: f32,
+    /// Seconds until their next one, if an enemy is in reach.
+    pub next_blow: Option<f32>,
+    /// Metres per second.
+    pub speed: f32,
     size: f32,
+}
+
+#[cfg(test)]
+impl Drawn {
+    /// A Rootstag who stands still.
+    pub fn for_test(id: u32, battalion: BattalionId, struck: f32, next_blow: Option<f32>) -> Self {
+        Self {
+            id,
+            battalion,
+            look: ROOTSTAG,
+            gear: Gear::default(),
+            from: Vec2::ZERO,
+            to: Vec2::ZERO,
+            rest: 0.0,
+            turn: 0.0,
+            walked: 0.0,
+            struck,
+            next_blow,
+            speed: 0.0,
+            size: 1.0,
+        }
+    }
 }
 
 fn make_figures(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut awaited: ResMut<Awaited>,
-    assets: Res<AssetServer>,
 ) {
-    awaited.0.push(stag::file(&assets).untyped());
     let mut figures = Figures {
         made: HashMap::new(),
         material: materials.add(StandardMaterial {
@@ -196,7 +216,7 @@ fn make_figures(
         }),
     };
     for look in LOOKS {
-        figures.make(&mut meshes, &mut materials, &assets, look, Gear::default());
+        figures.make(&mut meshes, look, Gear::default());
     }
     commands.insert_resource(figures);
 }
@@ -207,10 +227,11 @@ fn follow_match(
     current: Res<Match>,
     mut figures: ResMut<Figures>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    assets: Res<AssetServer>,
+    stags: Res<Stags>,
+    fixed: Res<Time<Fixed>>,
     mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
+    let tick = fixed.timestep().as_secs_f32();
     let mut soldiers = HashMap::new();
     let view = current.view();
     for battalion in view.battalions() {
@@ -220,33 +241,36 @@ fn follow_match(
             weapon: battalion.has_better_weapons(),
             armour: battalion.has_better_armour(),
         };
-        if figures.of(look, gear, false).is_none() {
-            figures.make(&mut meshes, &mut materials, &assets, look, gear);
+        if look != ROOTSTAG && figures.of(look, gear, false).is_none() {
+            figures.make(&mut meshes, look, gear);
         }
         for soldier in battalion.soldiers() {
             // Someone who is fighting faces their enemy.
             let facing = soldier.foe.unwrap_or(facing);
             let rest = facing.x.to_f32().atan2(facing.y.to_f32());
             let at = Vec2::new(soldier.position.x.to_f32(), soldier.position.y.to_f32());
+            let next_blow = soldier.foe.map(|_| soldier.ready_in() as f32 * tick);
             let about = (
                 at,
                 rest,
                 battalion.id(),
                 (look, gear),
-                soldier.just_struck(),
+                (soldier.just_struck(), next_blow),
             );
             soldiers.insert(soldier.id, about);
         }
     }
     for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, _, (_, gear), struck)) => {
+            Some((at, rest, _, (_, gear), (struck, next_blow))) => {
                 drawn.gear = gear;
+                drawn.next_blow = next_blow;
                 if struck {
                     drawn.struck = 0.0;
                 }
                 drawn.from = drawn.to;
                 drawn.to = at;
+                drawn.speed = drawn.from.distance(at) / tick;
                 drawn.rest = rest;
             }
             None if view.visibility(Cell::containing(point(drawn.to.x, drawn.to.y)))
@@ -264,15 +288,11 @@ fn follow_match(
         }
     }
     for (id, (at, rest, battalion, (look, gear), _)) in soldiers {
-        let Some(figure) = figures.of(look, gear, true) else {
-            continue;
-        };
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
-        commands.spawn((
-            Mesh3d(figure.standing.clone()),
-            MeshMaterial3d(figure.material.clone()),
+        let mut soldier = commands.spawn((
             Transform::from_xyz(at.x, 0.0, -at.y),
+            bevy::prelude::Visibility::default(),
             Drawn {
                 id,
                 battalion,
@@ -284,6 +304,8 @@ fn follow_match(
                 turn: rest,
                 walked: vary * CYCLE,
                 struck: LUNGE,
+                next_blow: None,
+                speed: 0.0,
                 size: if look.1 == Role::Giant {
                     GIANT
                 } else {
@@ -291,6 +313,14 @@ fn follow_match(
                 },
             },
         ));
+        if look == ROOTSTAG {
+            soldier.insert(stags.body());
+        } else if let Some(figure) = figures.of(look, gear, true) {
+            soldier.insert((
+                Mesh3d(figure.standing.clone()),
+                MeshMaterial3d(figures.material.clone()),
+            ));
+        }
     }
 }
 
@@ -301,18 +331,13 @@ fn animate(
     time: Res<Time>,
     settings: Res<Settings>,
     camera: Single<&Transform, (With<Camera3d>, Without<Drawn>)>,
-    mut drawn: Query<(
-        &mut Drawn,
-        &mut Transform,
-        &mut Mesh3d,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
+    mut drawn: Query<(&mut Drawn, &mut Transform, Option<&mut Mesh3d>)>,
 ) {
     let (map, share) = (current.0.map(), fixed.overstep_fraction());
     let detailed = settings.quality.soldier_detail as f32;
     let seconds = time.delta_secs();
     let ticks = seconds / fixed.timestep().as_secs_f32();
-    for (mut drawn, mut transform, mut mesh, mut material) in &mut drawn {
+    for (mut drawn, mut transform, mesh) in &mut drawn {
         let at = drawn.from.lerp(drawn.to, share);
         let step = drawn.to - drawn.from;
         // Under a third of a metre per second is shuffling, not walking.
@@ -327,11 +352,13 @@ fn animate(
 
         transform.translation = Vec3::new(at.x, standing_height(map, at.x, at.y), -at.y);
         drawn.struck += seconds;
+        transform.rotation = Quat::from_rotation_y(-drawn.turn);
+        transform.scale = Vec3::splat(drawn.size);
+        // Those without have a skeleton, which moves by itself.
+        let Some(mut mesh) = mesh else { continue };
         // Lean into a blow and back.
         let lunge = ((drawn.struck / LUNGE).min(1.0) * TAU / 2.0).sin();
-        transform.rotation =
-            Quat::from_rotation_y(-drawn.turn) * Quat::from_rotation_x(-0.42 * lunge);
-        transform.scale = Vec3::splat(drawn.size);
+        transform.rotate_local_x(-0.42 * lunge);
 
         let far = camera.translation.distance(transform.translation) > detailed;
         let Some(figure) = figures.of(drawn.look, drawn.gear, far) else {
@@ -350,25 +377,23 @@ fn animate(
         if mesh.0 != *picture {
             mesh.0 = picture.clone();
         }
-        if material.0 != figure.material {
-            material.0 = figure.material.clone();
-        }
     }
 }
 
 /// Someone who has died. They fall, lie there, and sink into the ground.
 #[derive(Component)]
-struct Fallen {
-    seconds: f32,
+pub struct Fallen {
+    pub seconds: f32,
     upright: Transform,
 }
 
 fn fall(
     mut commands: Commands,
     time: Res<Time>,
-    mut fallen: Query<(Entity, &mut Fallen, &mut Transform)>,
+    current: Res<Match>,
+    mut fallen: Query<(Entity, &mut Fallen, &mut Transform, Has<Stag>)>,
 ) {
-    for (entity, mut fallen, mut transform) in &mut fallen {
+    for (entity, mut fallen, mut transform, acts) in &mut fallen {
         fallen.seconds += time.delta_secs();
         if fallen.seconds > GONE {
             commands.entity(entity).despawn();
@@ -377,9 +402,27 @@ fn fall(
         let down = (fallen.seconds / FALL).min(1.0).powi(2);
         let sunk = (fallen.seconds - GONE + 2.0).max(0.0) * 0.25;
         *transform = fallen.upright;
+        if acts {
+            // It falls by itself, and comes to lie along the slope.
+            let slope = slope(&current, transform.translation);
+            let flat = Quat::from_rotation_arc(Vec3::Y, slope);
+            transform.rotation = Quat::IDENTITY.slerp(flat, down) * transform.rotation;
+            transform.translation.y -= sunk;
+            continue;
+        }
         transform.rotate_local_x(down * TAU * 0.24);
         transform.translation.y += 0.12 * down - sunk;
     }
+}
+
+/// Which way is up from the ground at a place.
+fn slope(current: &Match, at: Vec3) -> Vec3 {
+    let height = |x: f32, z: f32| standing_height(current.0.map(), at.x + x, -(at.z + z));
+    let (east, south) = (
+        height(1.0, 0.0) - height(-1.0, 0.0),
+        height(0.0, 1.0) - height(0.0, -1.0),
+    );
+    Vec3::new(-east, 2.0, -south).normalize()
 }
 
 fn frame(walked: f32, cycle: f32) -> usize {
@@ -1006,8 +1049,7 @@ mod tests {
 
     fn every_figure() -> impl Iterator<Item = (Look, Gear)> {
         let both = [false, true];
-        let made = LOOKS.into_iter().filter(|look| *look != ROOTSTAG);
-        made.flat_map(move |look| {
+        LOOKS.into_iter().flat_map(move |look| {
             both.into_iter().flat_map(move |weapon| {
                 both.map(|armour| (look, Gear { weapon, armour }))
                     .into_iter()

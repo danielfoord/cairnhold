@@ -10,13 +10,13 @@ use bevy::{
 };
 use cairnhold_sim::{Cell, Fx, Ground, Map, Vec2 as SimVec2, WATER_LEVEL};
 
-use crate::{Match, noise};
+use crate::{Match, loading::MakeWorld, noise};
 
 /// Metres of scenery drawn beyond each edge of the map.
 pub const SURROUNDINGS: i32 = 150;
 
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundLook>;
-type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterLook>;
+pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterLook>;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct GroundLook {
@@ -32,7 +32,7 @@ impl MaterialExtension for GroundLook {
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
-struct WaterLook {
+pub struct WaterLook {
     #[texture(100)]
     #[sampler(101)]
     noise: Handle<Image>,
@@ -63,7 +63,7 @@ impl Plugin for TerrainPlugin {
             MaterialPlugin::<GroundMaterial>::default(),
             MaterialPlugin::<WaterMaterial>::default(),
         ))
-        .add_systems(PreStartup, spawn);
+        .add_systems(MakeWorld, spawn);
     }
 }
 
@@ -167,7 +167,7 @@ fn grid(side: u32, keep: impl Fn(usize) -> bool) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-fn spawn(
+pub fn spawn(
     mut commands: Commands,
     current: Res<Match>,
     mut images: ResMut<Assets<Image>>,

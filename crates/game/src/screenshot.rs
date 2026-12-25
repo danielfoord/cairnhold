@@ -17,6 +17,8 @@ use bevy::{
     winit::WinitPlugin,
 };
 
+use crate::loading::loaded;
+
 /// Frames to wait first, so that shaders are compiled and the scene is drawn.
 const WARM_UP_FRAMES: u32 = 150;
 
@@ -26,6 +28,7 @@ const MAX_BLANKS: u32 = 10;
 /// Draws to an image. Saves it and quits if there is a path.
 pub struct ScreenshotPlugin {
     pub path: Option<PathBuf>,
+    pub size: UVec2,
 }
 
 #[derive(Resource)]
@@ -48,14 +51,19 @@ pub fn windowless_plugins(frame: Duration) -> PluginGroupBuilder {
 
 impl Plugin for ScreenshotPlugin {
     fn build(&self, app: &mut App) {
-        let image = Image::new_target_texture(1920, 1080, TextureFormat::Rgba8UnormSrgb, None);
+        let image = Image::new_target_texture(
+            self.size.x,
+            self.size.y,
+            TextureFormat::Rgba8UnormSrgb,
+            None,
+        );
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         app.insert_resource(Target {
             path: self.path.clone(),
             image,
         })
         .add_systems(PostStartup, aim_camera)
-        .add_systems(Update, capture);
+        .add_systems(Update, capture.run_if(loaded));
     }
 }
 

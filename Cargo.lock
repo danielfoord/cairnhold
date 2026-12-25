@@ -2110,6 +2110,8 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "cairnhold-sim",
+ "ron",
+ "serde",
 ]
 
 [[package]]
@@ -2117,6 +2119,9 @@ name = "cairnhold-headless"
 version = "0.1.0"
 dependencies = [
  "cairnhold-sim",
+ "ron",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

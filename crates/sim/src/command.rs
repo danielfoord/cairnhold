@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{BattalionId, Destination};
+use crate::{BattalionId, Destination, Stance};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
@@ -16,6 +16,21 @@ pub enum Command {
     Move {
         battalions: Vec<BattalionId>,
         to: Destination,
+    },
+    /// Send battalions somewhere, fighting the enemies they meet on the way.
+    AttackMove {
+        battalions: Vec<BattalionId>,
+        to: Destination,
+    },
+    /// Say how battalions react to enemies when they have no orders.
+    SetStance {
+        battalions: Vec<BattalionId>,
+        stance: Stance,
+    },
+    /// Send battalions after an enemy one, until it is gone.
+    Attack {
+        battalions: Vec<BattalionId>,
+        target: BattalionId,
     },
 }
 

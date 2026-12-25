@@ -1,0 +1,289 @@
+//! Fighting hand to hand: who fights whom, and what each blow does.
+
+use std::sync::Arc;
+
+use crate::battalion::March;
+use crate::path::{FlowField, line_is_clear};
+use crate::steering::Crowd;
+use crate::{
+    Attack, Battalion, BattalionId, Cell, Destination, Fx, Map, PlayerId, Sim, Stance,
+    TICKS_PER_SECOND, Vec2,
+};
+
+/// Metres within which a soldier goes for an enemy.
+const ENGAGE: Fx = Fx::from_int(4);
+/// Metres from its post within which a defending battalion goes for an enemy one.
+const NOTICE: Fx = Fx::from_int(18);
+/// The same, for one that pursues.
+const PURSUE: Fx = Fx::from_int(40);
+/// Metres farther than it noticed an enemy at which a defender lets it go.
+const GIVE_UP: Fx = Fx::from_int(8);
+/// Ticks between looks for a new way to a battalion that has moved.
+const NEW_ROUTE: u64 = 20;
+
+/// Where a soldier is in the list of battalions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub battalion: usize,
+    pub slot: usize,
+}
+
+/// An enemy that a soldier is going for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Foe {
+    pub place: Place,
+    pub position: Vec2,
+}
+
+/// The nearest enemy of each soldier, in the order of battalions and slots.
+pub(crate) fn find_foes(map: &Map, battalions: &[Battalion]) -> Vec<Option<Foe>> {
+    let mut places = Vec::new();
+    let mut positions = Vec::new();
+    for (battalion, b) in battalions.iter().enumerate() {
+        for (slot, soldier) in b.soldiers.iter().enumerate() {
+            places.push(Place { battalion, slot });
+            positions.push(soldier.position);
+        }
+    }
+    let crowd = Crowd::new(map, &positions);
+    let find = |i: usize| {
+        let owner = battalions[places[i].battalion].owner;
+        let from = positions[i];
+        let nearest = crowd
+            .near(from, ENGAGE)
+            .filter(|&other| battalions[places[other].battalion].owner != owner)
+            .map(|other| ((positions[other] - from).length(), other))
+            .filter(|&(distance, _)| distance <= ENGAGE)
+            // At the same distance, the first in the list.
+            .min()?;
+        let position = positions[nearest.1];
+        line_is_clear(map, from, position).then_some(Foe {
+            place: places[nearest.1],
+            position,
+        })
+    };
+    (0..places.len()).map(find).collect()
+}
+
+/// How much more a blow does from this side of a battalion.
+pub(crate) fn side(facing: Vec2, towards_attacker: Vec2) -> Fx {
+    let ahead = facing.dot(towards_attacker.normalized());
+    if ahead > Fx::HALF {
+        Fx::ONE
+    } else if ahead > -Fx::HALF {
+        Fx::ratio(5, 4)
+    } else {
+        Fx::ratio(3, 2)
+    }
+}
+
+/// What a battalion knows of another.
+struct Seen {
+    id: BattalionId,
+    owner: PlayerId,
+    at: Vec2,
+    rides: bool,
+}
+
+/// A way around obstacles, if there are any.
+fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Arc<FlowField>> {
+    (!line_is_clear(map, from, to)).then(|| Arc::new(FlowField::new(map, Cell::containing(to))))
+}
+
+impl Battalion {
+    /// A little less than the range, so that the last rank reaches too. Zero for
+    /// those who don't shoot.
+    fn shooting_distance(&self) -> Fx {
+        self.stats
+            .ranged
+            .map_or(Fx::ZERO, |ranged| ranged.range * Fx::ratio(9, 10))
+    }
+
+    /// The nearest enemy that its stance lets it go after.
+    fn notices<'a>(&self, seen: &'a [Seen]) -> Option<&'a Seen> {
+        let shooting = self.shooting_distance();
+        let (center, notice) = match self.stance {
+            Stance::Hold => (self.position, shooting),
+            Stance::Defend => (self.post, NOTICE.max(shooting)),
+            Stance::Pursue => (self.position, PURSUE.max(shooting)),
+        };
+        seen.iter()
+            .filter(|enemy| enemy.owner != self.owner)
+            .filter(|enemy| (enemy.at - center).length() <= notice)
+            .min_by_key(|enemy| ((enemy.at - self.position).length(), enemy.id))
+    }
+
+    /// Whether an enemy that it chose itself is still worth going after.
+    fn minds(&self, enemy: Vec2) -> bool {
+        let shooting = self.shooting_distance();
+        match self.stance {
+            Stance::Hold => (enemy - self.position).length() <= shooting,
+            Stance::Defend => (enemy - self.post).length() <= NOTICE.max(shooting) + GIVE_UP,
+            Stance::Pursue => true,
+        }
+    }
+
+    /// After a fight: on with an attack-move, or back to its post.
+    fn stand_down(&mut self, map: &Map) {
+        self.stop();
+        if let Some(march) = self.march.take() {
+            self.resume(March {
+                route: route(map, self.position, march.to.at).or(march.route),
+                ..march
+            });
+        } else if self.stance == Stance::Defend && !self.told {
+            self.resume(March {
+                to: Destination {
+                    at: self.post,
+                    facing: Some(self.facing),
+                },
+                route: route(map, self.position, self.post),
+            });
+        }
+    }
+
+    /// Its post is wherever it is, except on the way back to it.
+    fn keep_post(&mut self) {
+        if self.destination.is_none() {
+            self.march = None;
+        }
+        if self
+            .march
+            .as_ref()
+            .is_none_or(|march| march.to.at != self.post)
+        {
+            self.post = self.position;
+        }
+    }
+}
+
+impl Sim {
+    /// Finds enemies for battalions that may go after one, and sends them there.
+    pub(crate) fn chase(&mut self) {
+        let seen: Vec<Seen> = self
+            .battalions
+            .iter()
+            .map(|b| Seen {
+                id: b.id,
+                owner: b.owner,
+                at: b.position,
+                rides: b.stats.trample.is_some(),
+            })
+            .collect();
+        let (map, tick) = (&self.map, self.tick);
+        for battalion in &mut self.battalions {
+            if battalion.routed {
+                continue;
+            }
+            // Told to go somewhere without stopping for a fight.
+            if battalion.target.is_none()
+                && battalion.destination.is_some()
+                && battalion.march.is_none()
+            {
+                battalion.post = battalion.position;
+                continue;
+            }
+            let had_target = battalion.target.is_some();
+            let mut target = battalion
+                .target
+                .and_then(|id| seen.iter().find(|enemy| enemy.id == id))
+                .filter(|enemy| battalion.told || battalion.minds(enemy.at));
+            if target.is_none() {
+                if had_target {
+                    battalion.stand_down(map);
+                }
+                battalion.keep_post();
+                target = battalion.notices(&seen);
+                battalion.told = false;
+            }
+            let Some(&Seen { id, at, rides, .. }) = target else {
+                continue;
+            };
+            battalion.target = Some(id);
+            if battalion.fighting * 3 >= battalion.soldiers.len() && !battalion.is_charging() {
+                // Enough are fighting: hold the line.
+                battalion.destination = None;
+                continue;
+            }
+            let way = at - battalion.position;
+            if battalion.stats.braces && rides && !battalion.told {
+                // Better to let riders come than to be caught on the move.
+                battalion.hold(way);
+                continue;
+            }
+            if battalion.stats.ranged.is_some() && way.length() <= battalion.shooting_distance() {
+                battalion.hold(way);
+                continue;
+            }
+            battalion.destination = Some(Destination { at, facing: None });
+            if battalion.route.is_none() || tick.is_multiple_of(NEW_ROUTE) {
+                battalion.route = route(map, battalion.position, at);
+            }
+        }
+    }
+
+    /// Everyone who has an enemy in reach and is ready strikes.
+    pub(crate) fn strike(&mut self, foes: &[Option<Foe>]) {
+        let mut blows: Vec<(Place, Attack, Fx, BattalionId)> = Vec::new();
+        let sides: Vec<(Vec2, Vec<Vec2>)> = self
+            .battalions
+            .iter()
+            .map(|b| (b.facing, b.soldiers.iter().map(|s| s.position).collect()))
+            .collect();
+        let mut foes = foes.iter();
+        for battalion in &mut self.battalions {
+            battalion.fighting = 0;
+            let stats = &battalion.stats;
+            let wait = (stats.attack_every * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32;
+            for soldier in &mut battalion.soldiers {
+                soldier.ready_in = soldier.ready_in.saturating_sub(1);
+                soldier.foe = None;
+                soldier.struck = false;
+                let foe = foes.next().copied().flatten();
+                if soldier.down > 0 {
+                    soldier.down -= 1;
+                    continue;
+                }
+                let Some(foe) = foe.filter(|_| !battalion.routed) else {
+                    continue;
+                };
+                battalion.fighting += 1;
+                let (facing, positions) = &sides[foe.place.battalion];
+                let away = soldier.position - positions[foe.place.slot];
+                soldier.foe = Some(Vec2::ZERO - away);
+                if soldier.ready_in > 0 || away.length() > stats.reach {
+                    continue;
+                }
+                soldier.struck = true;
+                // Not quite regular, so a line doesn't strike as one.
+                soldier.ready_in = wait + self.rng.below(5);
+                blows.push((foe.place, stats.attack, side(*facing, away), battalion.id));
+            }
+        }
+        for (place, attack, side, by) in blows {
+            let id = self.battalions[place.battalion].id;
+            self.hurt_from(id, place.slot, attack, side, Some(by));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flanks_and_rear_take_more() {
+        let north = Vec2::from_ints(0, 1);
+        for (from, expected) in [
+            ((0, 3), Fx::ONE),
+            ((1, 3), Fx::ONE),
+            ((3, 0), Fx::ratio(5, 4)),
+            ((-3, 1), Fx::ratio(5, 4)),
+            ((0, -3), Fx::ratio(3, 2)),
+            ((1, -3), Fx::ratio(3, 2)),
+        ] {
+            let from = Vec2::from_ints(from.0, from.1);
+            assert_eq!(side(north, from), expected, "from {from:?}");
+        }
+    }
+}

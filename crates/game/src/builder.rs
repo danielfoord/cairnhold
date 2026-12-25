@@ -93,6 +93,27 @@ impl Builder {
         }
     }
 
+    /// Every second square of leaves, larger to make up for the others.
+    pub fn fewer_leaves(&self) -> Self {
+        let mut fewer = Self::default();
+        for corners in (0..self.positions.len()).step_by(8) {
+            let square = corners..corners + 4;
+            let center = self.positions[square.clone()].iter().sum::<Vec3>() / 4.0;
+            let first = fewer.positions.len() as u32;
+            for i in square {
+                fewer
+                    .positions
+                    .push(center + (self.positions[i] - center) * 1.35);
+                fewer.normals.push(self.normals[i]);
+                fewer.uvs.push(self.uvs[i]);
+                fewer.colors.push(self.colors[i]);
+            }
+            let [a, b, c, d] = [0, 1, 2, 3].map(|i| first + i);
+            fewer.indices.extend([a, b, c, a, c, d]);
+        }
+        fewer
+    }
+
     pub fn build(self) -> Mesh {
         Mesh::new(
             PrimitiveTopology::TriangleList,
@@ -109,6 +130,20 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fewer_leaves_keeps_every_second_square() {
+        for (squares, kept) in [(4, 2), (5, 3)] {
+            let mut builder = Builder::default();
+            for i in 0..squares {
+                let at = Vec3::X * i as f32;
+                builder.leaves(at, Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE);
+            }
+            let fewer = builder.fewer_leaves();
+            assert_eq!(fewer.positions.len(), kept * 4);
+            assert_eq!(fewer.indices.len(), kept * 6);
+        }
+    }
 
     /// Triangles must face the same way as their normals, or they aren't drawn.
     #[test]

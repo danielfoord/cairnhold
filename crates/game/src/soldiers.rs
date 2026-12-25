@@ -4,24 +4,40 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{BattalionId, Faction};
+use cairnhold_sim::{BattalionId, BattalionStats, Faction};
 
-use crate::{Match, builder::Builder, step_match, terrain::drawn_height};
+use crate::{
+    Match,
+    builder::Builder,
+    loading::{MakeWorld, world_made},
+    mounts::{self, fordlance, rootstag},
+    settings::Settings,
+    step_match,
+    terrain::drawn_height,
+};
 
 /// Pictures in one walking cycle of two steps.
 const FRAMES: usize = 10;
+/// Seconds that a blow takes to show.
+const LUNGE: f32 = 0.45;
+/// Seconds that the fallen take to fall, and then to go.
+const FALL: f32 = 0.5;
+const GONE: f32 = 12.0;
+
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
-/// Metres from the camera beyond which soldiers are drawn with fewer triangles.
-const FAR: f32 = 40.0;
 
 pub struct SoldiersPlugin;
 
 impl Plugin for SoldiersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, make_figures)
-            .add_systems(FixedUpdate, follow_match.after(step_match))
-            .add_systems(Update, animate);
+        app.add_systems(MakeWorld, make_figures)
+            .add_systems(
+                FixedUpdate,
+                // While shaders load too, as soldiers need theirs.
+                follow_match.after(step_match).run_if(world_made),
+            )
+            .add_systems(Update, (animate, fall).run_if(world_made));
     }
 }
 
@@ -34,16 +50,52 @@ struct Figure {
 #[derive(Resource)]
 struct Figures {
     /// Close by, then far away.
-    valemark: [Figure; 2],
-    hollow_court: [Figure; 2],
+    reedguard: [Figure; 2],
+    weirbow: [Figure; 2],
+    mossbound: [Figure; 2],
+    burrcaster: [Figure; 2],
+    fordlance: [Figure; 2],
+    rootstag: [Figure; 2],
+    bridgeward: [Figure; 2],
+    thornhedge: [Figure; 2],
     material: Handle<StandardMaterial>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Foot,
+    Pike,
+    Shooter,
+    Rider,
+}
+
+/// Which figure someone is drawn as.
+type Look = (Faction, Role);
+
+fn look(stats: &BattalionStats) -> Look {
+    let role = if stats.trample.is_some() {
+        Role::Rider
+    } else if stats.ranged.is_some() {
+        Role::Shooter
+    } else if stats.braces {
+        Role::Pike
+    } else {
+        Role::Foot
+    };
+    (stats.faction, role)
+}
+
 impl Figures {
-    fn of(&self, faction: Faction, far: bool) -> &Figure {
-        let figures = match faction {
-            Faction::Valemark => &self.valemark,
-            Faction::HollowCourt => &self.hollow_court,
+    fn of(&self, look: Look, far: bool) -> &Figure {
+        let figures = match look {
+            (Faction::Valemark, Role::Foot) => &self.bridgeward,
+            (Faction::Valemark, Role::Pike) => &self.reedguard,
+            (Faction::Valemark, Role::Rider) => &self.fordlance,
+            (Faction::Valemark, Role::Shooter) => &self.weirbow,
+            (Faction::HollowCourt, Role::Foot) => &self.mossbound,
+            (Faction::HollowCourt, Role::Pike) => &self.thornhedge,
+            (Faction::HollowCourt, Role::Shooter) => &self.burrcaster,
+            (Faction::HollowCourt, Role::Rider) => &self.rootstag,
         };
         &figures[usize::from(far)]
     }
@@ -54,7 +106,7 @@ impl Figures {
 pub struct Drawn {
     id: u32,
     pub battalion: BattalionId,
-    faction: Faction,
+    look: Look,
     /// At the last tick but one, and at the last tick.
     from: Vec2,
     to: Vec2,
@@ -64,6 +116,8 @@ pub struct Drawn {
     turn: f32,
     /// Metres walked, to choose the picture.
     walked: f32,
+    /// Seconds since their last blow.
+    struck: f32,
     size: f32,
 }
 
@@ -72,7 +126,7 @@ fn make_figures(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let mut figure = |make: fn(Option<f32>, bool) -> Mesh| {
+    let figure = |make: fn(Option<f32>, bool) -> Mesh| {
         [false, true].map(|far| Figure {
             standing: meshes.add(make(None, far)),
             walking: (0..FRAMES)
@@ -80,10 +134,28 @@ fn make_figures(
                 .collect(),
         })
     };
-    let (valemark, hollow_court) = (figure(reedguard), figure(mossbound));
+    let [
+        reedguard,
+        weirbow,
+        mossbound,
+        burrcaster,
+        fordlance,
+        rootstag,
+        bridgeward,
+        thornhedge,
+    ] = [
+        reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag, bridgeward, thornhedge,
+    ]
+    .map(figure);
     commands.insert_resource(Figures {
-        valemark,
-        hollow_court,
+        reedguard,
+        weirbow,
+        mossbound,
+        burrcaster,
+        fordlance,
+        rootstag,
+        bridgeward,
+        thornhedge,
         material: materials.add(StandardMaterial {
             perceptual_roughness: 0.75,
             reflectance: 0.3,
@@ -97,44 +169,61 @@ fn follow_match(
     mut commands: Commands,
     current: Res<Match>,
     figures: Res<Figures>,
-    mut drawn: Query<(Entity, &mut Drawn)>,
+    mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
     let mut soldiers = HashMap::new();
     for battalion in current.0.battalions() {
         let facing = battalion.facing();
-        let rest = facing.x.to_f32().atan2(facing.y.to_f32());
         for soldier in battalion.soldiers() {
+            // Someone who is fighting faces their enemy.
+            let facing = soldier.foe.unwrap_or(facing);
+            let rest = facing.x.to_f32().atan2(facing.y.to_f32());
             let at = Vec2::new(soldier.position.x.to_f32(), soldier.position.y.to_f32());
-            let about = (at, rest, battalion.id(), battalion.stats().faction);
+            let about = (
+                at,
+                rest,
+                battalion.id(),
+                look(battalion.stats()),
+                soldier.just_struck(),
+            );
             soldiers.insert(soldier.id, about);
         }
     }
-    for (entity, mut drawn) in &mut drawn {
+    for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, ..)) => {
+            Some((at, rest, _, _, struck)) => {
+                if struck {
+                    drawn.struck = 0.0;
+                }
                 drawn.from = drawn.to;
                 drawn.to = at;
                 drawn.rest = rest;
             }
-            None => commands.entity(entity).despawn(),
+            None => {
+                commands.entity(entity).remove::<Drawn>().insert(Fallen {
+                    seconds: 0.0,
+                    upright: *transform,
+                });
+            }
         }
     }
-    for (id, (at, rest, battalion, faction)) in soldiers {
+    for (id, (at, rest, battalion, look, _)) in soldiers {
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         commands.spawn((
-            Mesh3d(figures.of(faction, true).standing.clone()),
+            Mesh3d(figures.of(look, true).standing.clone()),
             MeshMaterial3d(figures.material.clone()),
             Transform::from_xyz(at.x, 0.0, -at.y),
             Drawn {
                 id,
                 battalion,
-                faction,
+                look,
                 from: at,
                 to: at,
                 rest,
                 turn: rest,
                 walked: vary * CYCLE,
+                struck: LUNGE,
                 size: 0.95 + 0.1 * vary,
             },
         ));
@@ -146,10 +235,12 @@ fn animate(
     figures: Res<Figures>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    settings: Res<Settings>,
     camera: Single<&Transform, (With<Camera3d>, Without<Drawn>)>,
     mut drawn: Query<(&mut Drawn, &mut Transform, &mut Mesh3d)>,
 ) {
     let (map, share) = (current.0.map(), fixed.overstep_fraction());
+    let detailed = settings.quality.soldier_detail as f32;
     let seconds = time.delta_secs();
     let ticks = seconds / fixed.timestep().as_secs_f32();
     for (mut drawn, mut transform, mut mesh) in &mut drawn {
@@ -166,13 +257,21 @@ fn animate(
         drawn.walked += step.length() * ticks;
 
         transform.translation = Vec3::new(at.x, drawn_height(map, at.x, at.y), -at.y);
-        transform.rotation = Quat::from_rotation_y(-drawn.turn);
+        drawn.struck += seconds;
+        // Lean into a blow and back.
+        let lunge = ((drawn.struck / LUNGE).min(1.0) * TAU / 2.0).sin();
+        transform.rotation =
+            Quat::from_rotation_y(-drawn.turn) * Quat::from_rotation_x(-0.42 * lunge);
         transform.scale = Vec3::splat(drawn.size);
 
-        let far = camera.translation.distance(transform.translation) > FAR;
-        let figure = figures.of(drawn.faction, far);
+        let far = camera.translation.distance(transform.translation) > detailed;
+        let figure = figures.of(drawn.look, far);
         let picture = if walking {
-            &figure.walking[frame(drawn.walked)]
+            let cycle = match drawn.look.1 {
+                Role::Rider => mounts::STRIDE,
+                _ => CYCLE,
+            };
+            &figure.walking[frame(drawn.walked, cycle)]
         } else {
             &figure.standing
         };
@@ -182,8 +281,34 @@ fn animate(
     }
 }
 
-fn frame(walked: f32) -> usize {
-    ((walked / CYCLE).fract() * FRAMES as f32) as usize % FRAMES
+/// Someone who has died. They fall, lie there, and sink into the ground.
+#[derive(Component)]
+struct Fallen {
+    seconds: f32,
+    upright: Transform,
+}
+
+fn fall(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut fallen: Query<(Entity, &mut Fallen, &mut Transform)>,
+) {
+    for (entity, mut fallen, mut transform) in &mut fallen {
+        fallen.seconds += time.delta_secs();
+        if fallen.seconds > GONE {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let down = (fallen.seconds / FALL).min(1.0).powi(2);
+        let sunk = (fallen.seconds - GONE + 2.0).max(0.0) * 0.25;
+        *transform = fallen.upright;
+        transform.rotate_local_x(down * TAU * 0.24);
+        transform.translation.y += 0.12 * down - sunk;
+    }
+}
+
+fn frame(walked: f32, cycle: f32) -> usize {
+    ((walked / cycle).fract() * FRAMES as f32) as usize % FRAMES
 }
 
 /// Part of the way from one direction to another, the short way round.
@@ -233,6 +358,36 @@ fn bob(phase: Option<f32>) -> Vec3 {
 
 /// A Valemark pikeman: teal tabard, wide-brimmed helmet, reed-leaf shield.
 fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
+    valemark(phase, coarse, Role::Pike)
+}
+
+/// A Valemark swordsman: ivory crest, plated shoulders and a great round shield.
+fn bridgeward(phase: Option<f32>, coarse: bool) -> Mesh {
+    valemark(phase, coarse, Role::Foot)
+}
+
+/// A Valemark archer: an ivory tabard, a teal hood and a bow as tall as they are.
+fn weirbow(phase: Option<f32>, coarse: bool) -> Mesh {
+    valemark(phase, coarse, Role::Shooter)
+}
+
+/// A Hollow Court footman: bone and root under moss, with antlers and a club.
+fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
+    hollow_court(phase, coarse, Role::Foot)
+}
+
+/// A Hollow Court brute with a thorny back and a stake as long as a pike.
+fn thornhedge(phase: Option<f32>, coarse: bool) -> Mesh {
+    hollow_court(phase, coarse, Role::Pike)
+}
+
+/// A Hollow Court slinger, with a basket of burrs on their back.
+fn burrcaster(phase: Option<f32>, coarse: bool) -> Mesh {
+    hollow_court(phase, coarse, Role::Shooter)
+}
+
+fn valemark(phase: Option<f32>, coarse: bool, role: Role) -> Mesh {
+    let archer = role == Role::Shooter;
     let teal = Vec3::new(0.012, 0.130, 0.140);
     let ivory = Vec3::new(0.620, 0.560, 0.430);
     let steel = Vec3::new(0.330, 0.350, 0.370);
@@ -255,13 +410,24 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         [0.095, 0.075, 0.060],
         [Vec3::new(0.110, 0.095, 0.075), leather],
     );
+    // Archers wear the same colours the other way round.
+    let (cloth, trim) = if archer {
+        (ivory * 0.8, teal)
+    } else {
+        (teal, ivory)
+    };
     // Tabard: chest, and a skirt that flares over the legs.
-    f.limb(at(0.0, 1.06, 0.0), at(0.0, 0.62, 0.0), [0.165, 0.250], teal);
+    f.limb(
+        at(0.0, 1.06, 0.0),
+        at(0.0, 0.62, 0.0),
+        [0.165, 0.250],
+        cloth,
+    );
     f.blob(
         at(0.0, 1.22, 0.0),
         Vec3::new(0.215, 0.270, 0.150),
         none,
-        teal,
+        cloth,
     );
     f.blob(
         at(0.0, 1.03, 0.0),
@@ -273,7 +439,7 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         at(0.0, 1.27, -0.125),
         Vec3::new(0.060, 0.120, 0.040),
         none,
-        ivory,
+        trim,
     );
     // Padded shoulders and a mail collar.
     for side in [-1.0, 1.0] {
@@ -281,7 +447,7 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
             at(0.205 * side, 1.40, 0.0),
             Vec3::new(0.095, 0.080, 0.100),
             none,
-            ivory,
+            trim,
         );
     }
     f.limb(
@@ -290,6 +456,62 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         [0.150, 0.095],
         steel * 0.7,
     );
+    if archer {
+        // A hood that falls onto the shoulders.
+        f.blob(
+            at(0.0, 1.62, -0.035),
+            Vec3::new(0.085, 0.110, 0.095),
+            none,
+            skin,
+        );
+        f.blob(
+            at(0.0, 1.68, 0.025),
+            Vec3::new(0.128, 0.140, 0.130),
+            none,
+            teal,
+        );
+        f.limb(
+            at(0.0, 1.66, 0.05),
+            at(0.0, 1.38, 0.05),
+            [0.120, 0.215],
+            teal,
+        );
+        f.limb(
+            at(0.0, 1.74, 0.10),
+            at(0.0, 1.60, 0.26),
+            [0.075, 0.010],
+            teal,
+        );
+        // A quiver across the back.
+        let (low, high) = (at(0.12, 1.02, 0.17), at(-0.13, 1.50, 0.20));
+        f.limb(low, high, [0.060, 0.075], leather);
+        for (x, z) in [(-0.03, 0.0), (0.03, 0.02), (0.0, -0.03)] {
+            let nock = high + Vec3::new(x - 0.06, 0.15, z);
+            f.limb(high + Vec3::new(x, 0.0, z), nock, [0.012, 0.012], wood);
+            f.blob(nock, Vec3::new(0.022, 0.050, 0.022), none, trim * 1.4);
+        }
+        // The bow, held out in the left hand.
+        let grip = at(-0.270, 1.22, -0.400);
+        f.limb(at(-0.215, 1.40, 0.0), grip, [0.070, 0.045], ivory * 0.85);
+        f.blob(grip, Vec3::splat(0.052), none, leather);
+        let tips = [-1.0, 1.0].map(|end: f32| {
+            let middle = grip + Vec3::new(0.0, 0.48 * end, 0.04);
+            let tip = grip + Vec3::new(0.0, 0.88 * end, 0.22);
+            f.limb(grip, middle, [0.030, 0.026], wood * 1.3);
+            f.limb(middle, tip, [0.026, 0.010], wood * 1.3);
+            tip
+        });
+        let string = at(0.02, 1.27, -0.120);
+        for tip in tips {
+            f.limb(tip, string, [0.006, 0.006], ivory);
+        }
+        // The right hand on the string.
+        let elbow = at(0.330, 1.33, 0.080);
+        f.limb(at(0.215, 1.40, 0.0), elbow, [0.070, 0.055], ivory * 0.85);
+        f.limb(elbow, string, [0.055, 0.042], ivory * 0.85);
+        f.blob(string, Vec3::splat(0.048), none, leather);
+        return f.build();
+    }
     // Head and helmet.
     f.blob(
         at(0.0, 1.64, -0.015),
@@ -315,6 +537,64 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
         none,
         brass,
     );
+    if role == Role::Foot {
+        // Plates on the shoulders and a crest along the helmet.
+        for side in [-1.0, 1.0] {
+            let plate = Vec3::new(0.125, 0.085, 0.130);
+            f.blob(at(0.225 * side, 1.43, 0.0), plate, none, steel);
+        }
+        for i in 0..5 {
+            let back = i as f32 * 0.055 - 0.10;
+            let tall = 0.115 - (back * 2.2).powi(2);
+            let size = Vec3::new(0.026, tall, 0.045);
+            f.blob(at(0.0, 1.86, back), size, none, ivory * 1.2);
+        }
+        // The sword, held low and forward.
+        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.08);
+        let hand = at(0.330, 1.04, -0.260 + swing);
+        let elbow = at(0.330, 1.12, 0.050);
+        f.limb(at(0.215, 1.40, 0.0), elbow, [0.075, 0.058], ivory * 0.85);
+        f.limb(elbow, hand, [0.058, 0.046], steel * 0.8);
+        f.blob(hand, Vec3::splat(0.055), none, leather);
+        let along = Vec3::new(-0.10, 0.72, -0.69).normalize();
+        f.limb(
+            hand - along * 0.16,
+            hand + along * 0.08,
+            [0.024, 0.024],
+            leather,
+        );
+        f.blob(hand - along * 0.18, Vec3::splat(0.036), none, brass);
+        let guard = hand + along * 0.09;
+        f.limb(
+            guard - Vec3::X * 0.13,
+            guard + Vec3::X * 0.13,
+            [0.022, 0.022],
+            brass,
+        );
+        f.limb(guard, guard + along * 0.72, [0.040, 0.028], steel * 1.4);
+        f.limb(
+            guard + along * 0.72,
+            guard + along * 0.88,
+            [0.028, 0.002],
+            steel * 1.4,
+        );
+        // The shield covers them from chin to knee.
+        let grip = at(-0.290, 1.10, -0.200);
+        f.limb(at(-0.215, 1.40, 0.0), grip, [0.075, 0.050], ivory * 0.85);
+        let turn = Quat::from_rotation_y(0.30);
+        let shield = grip + Vec3::new(-0.02, 0.0, -0.05);
+        let front = |out: f32| shield + turn * Vec3::new(0.0, 0.0, -out);
+        f.blob(shield, Vec3::new(0.385, 0.385, 0.045), turn, brass);
+        f.blob(
+            front(0.012),
+            Vec3::new(0.350, 0.350, 0.046),
+            turn,
+            teal * 1.3,
+        );
+        f.blob(front(0.026), Vec3::new(0.195, 0.195, 0.044), turn, ivory);
+        f.blob(front(0.050), Vec3::new(0.085, 0.085, 0.050), turn, brass);
+        return f.build();
+    }
     // Right arm, holding the pike upright.
     let sway = phase.map_or(0.0, |phase| phase.sin() * 0.03);
     let hand = at(0.300, 1.13, -0.200 + sway);
@@ -353,8 +633,8 @@ fn reedguard(phase: Option<f32>, coarse: bool) -> Mesh {
     f.build()
 }
 
-/// A Hollow Court footman: bone and root under moss, with antlers and a club.
-fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
+fn hollow_court(phase: Option<f32>, coarse: bool, role: Role) -> Mesh {
+    let slinger = role == Role::Shooter;
     let bone = Vec3::new(0.520, 0.460, 0.330);
     let root = Vec3::new(0.105, 0.066, 0.040);
     let moss = Vec3::new(0.075, 0.115, 0.022);
@@ -452,6 +732,59 @@ fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
             f.limb(points[i + 1], tine, [0.020, 0.004], bone * 1.1);
         }
     }
+    if slinger {
+        // A woven basket of burrs, high on the back.
+        let basket = at(0.0, 1.30, 0.30);
+        f.limb(basket, basket + Vec3::Y * 0.36, [0.150, 0.215], root * 1.9);
+        for (x, z) in [(-0.10, 0.0), (0.09, 0.05), (0.0, -0.09), (0.02, 0.12)] {
+            burr(&mut f, basket + Vec3::new(x, 0.40, z), 0.075);
+        }
+        // One arm back with the sling, the other out for balance.
+        let hands = [
+            (-1.0, at(-0.46, 1.18, -0.16), at(-0.50, 1.10, -0.50)),
+            (1.0, at(0.50, 1.32, 0.10), at(0.52, 1.66, 0.22)),
+        ];
+        for (side, elbow, hand) in hands {
+            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.075, 0.050], root);
+            f.limb(elbow, hand, [0.050, 0.036], bone);
+            f.blob(hand, Vec3::splat(0.052), none, root);
+        }
+        let hand = hands[1].2;
+        let pouch = hand + Vec3::new(0.08, 0.10, 0.48);
+        f.limb(hand, pouch, [0.014, 0.014], bright_moss);
+        burr(&mut f, pouch, 0.095);
+        return f.build();
+    }
+    if role == Role::Pike {
+        // Thorns stand out of the moss, all along the back.
+        for i in 0..11 {
+            let (across, down) = ((i * 4 % 11) as f32 / 10.0 - 0.5, (i % 4) as f32 / 3.0);
+            let from = at(across * 0.50, 1.46 - down * 0.32, 0.10 + down * 0.10);
+            let out = Vec3::new(across * 0.55, 0.42 - down * 0.30, 0.34 + down * 0.10);
+            f.limb(from, from + out, [0.042, 0.003], root * 2.0);
+        }
+        // Both hands on a stake of twisted briar, point up and forward.
+        let sway = phase.map_or(0.0, |phase| phase.sin() * 0.04);
+        let along = Vec3::new(-0.04, 0.80, -0.60).normalize();
+        let low = at(0.26, 0.86, -0.14 + sway);
+        let hands = [(1.0, low), (-1.0, low + along * 0.52)];
+        for (side, hand) in hands {
+            let elbow = at(0.40 * side, 1.02, -0.02);
+            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.085, 0.060], root);
+            f.limb(elbow, hand, [0.060, 0.044], bone);
+            f.blob(hand, Vec3::splat(0.060), none, root);
+        }
+        let (end, tip) = (low - along * 0.70, low + along * 2.35);
+        f.limb(end, tip, [0.040, 0.034], root * 1.7);
+        f.limb(tip, tip + along * 0.42, [0.052, 0.002], bone * 1.1);
+        for i in 0..9 {
+            let from = low + along * (0.80 + i as f32 * 0.17);
+            let angle = i as f32 * 2.4;
+            let out = Vec3::new(angle.cos(), 0.35, angle.sin()) * 0.15;
+            f.limb(from, from + out, [0.024, 0.002], root * 2.2);
+        }
+        return f.build();
+    }
     // Long arms. The right one drags a knotted club.
     let swing = phase.map_or(0.0, |phase| phase.sin() * 0.22);
     for side in [-1.0, 1.0] {
@@ -481,6 +814,19 @@ fn mossbound(phase: Option<f32>, coarse: bool) -> Mesh {
     f.build()
 }
 
+/// A ball of thorns.
+pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
+    let shell = Vec3::new(0.230, 0.120, 0.030);
+    figure.blob(center, Vec3::splat(size), Quat::IDENTITY, shell);
+    for i in 0..9 {
+        let up = 1.0 - (i as f32 + 0.5) / 4.5;
+        let (angle, flat) = (i as f32 * 2.4, (1.0 - up * up).sqrt());
+        let out = Vec3::new(angle.cos() * flat, up, angle.sin() * flat);
+        let (from, to) = (center + out * size * 0.7, center + out * size * 1.9);
+        figure.limb(from, to, [size * 0.24, size * 0.02], shell * 1.6);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,7 +842,7 @@ mod tests {
     #[test]
     fn walking_shows_every_picture_in_order() {
         let shown: Vec<usize> = (0..FRAMES * 2)
-            .map(|i| frame((i as f32 + 0.5) * CYCLE / FRAMES as f32))
+            .map(|i| frame((i as f32 + 0.5) * CYCLE / FRAMES as f32, CYCLE))
             .collect();
         let expected: Vec<usize> = (0..FRAMES).chain(0..FRAMES).collect();
         assert_eq!(shown, expected);
@@ -504,7 +850,12 @@ mod tests {
 
     #[test]
     fn figures_stand_on_the_ground() {
-        for make in [reedguard, mossbound] {
+        let on_foot = [
+            reedguard, weirbow, mossbound, burrcaster, bridgeward, thornhedge,
+        ]
+        .map(|make| (make, false));
+        let mounted = [fordlance, rootstag].map(|make| (make, true));
+        for (make, rides) in on_foot.into_iter().chain(mounted) {
             for phase in [None, Some(0.0), Some(1.0), Some(2.5), Some(4.0)] {
                 for coarse in [false, true] {
                     let mesh = make(phase, coarse);
@@ -513,7 +864,12 @@ mod tests {
                         .and_then(|positions| positions.as_float3())
                         .unwrap();
                     let lowest = positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
-                    assert!((-0.05..0.08).contains(&lowest), "lowest point at {lowest}");
+                    // All four hooves leave the ground for a moment in a gallop.
+                    let highest = if rides && phase.is_some() { 0.25 } else { 0.08 };
+                    assert!(
+                        (-0.05..highest).contains(&lowest),
+                        "lowest point at {lowest}"
+                    );
                 }
             }
         }
@@ -521,7 +877,9 @@ mod tests {
 
     #[test]
     fn far_figures_have_under_half_the_triangles() {
-        for make in [reedguard, mossbound] {
+        for make in [
+            reedguard, weirbow, mossbound, burrcaster, fordlance, rootstag, bridgeward, thornhedge,
+        ] {
             let [near, far] = [false, true].map(|far| {
                 let mesh = make(None, far);
                 mesh.indices().unwrap().len() / 3

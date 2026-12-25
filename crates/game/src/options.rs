@@ -2,13 +2,18 @@
 
 use std::path::PathBuf;
 
+use crate::settings::Preset;
+
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
   --select-all  start with all of your battalions selected
-  --bench       measure 1,000 marching soldiers without a window, then quit";
+  --bench       measure 1,000 marching soldiers without a window, then quit
+  --quality     graphics for this run only, instead of the saved settings
+  --settings    start with the settings screen open
+  --fight       start with the two armies attacking each other";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +30,9 @@ pub struct Options {
     pub view: Option<View>,
     pub select_all: bool,
     pub bench: bool,
+    pub quality: Option<Preset>,
+    pub settings: bool,
+    pub fight: bool,
 }
 
 impl Options {
@@ -38,6 +46,13 @@ impl Options {
                 "--view" => options.view = Some(parse_view(&value()?)?),
                 "--select-all" => options.select_all = true,
                 "--bench" => options.bench = true,
+                "--settings" => options.settings = true,
+                "--fight" => options.fight = true,
+                "--quality" => {
+                    let name = value()?;
+                    let preset = Preset::parse(&name);
+                    options.quality = Some(preset.ok_or(format!("unknown quality: {name}"))?);
+                }
                 _ => return Err(format!("unknown argument: {flag}")),
             }
         }
@@ -75,6 +90,8 @@ mod tests {
         assert_eq!(options.screenshot, Some("a.png".into()));
         assert!(!options.select_all);
         assert!(parse(&["--select-all"]).unwrap().select_all);
+        let quality = parse(&["--quality", "low"]).unwrap().quality;
+        assert_eq!(quality, Some(Preset::Low));
         let view = options.view.unwrap();
         assert_eq!((view.east, view.turn), (1.0, -4.0));
     }
@@ -85,6 +102,7 @@ mod tests {
             &["--screenshot"][..],
             &["--picture", "a.png"],
             &["--view", "1,2,3"],
+            &["--quality", "best"],
             &["--view", "1,2,3,NaN"],
         ] {
             assert!(parse(args).is_err(), "accepted {args:?}");

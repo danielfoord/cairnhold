@@ -3,11 +3,13 @@
 use std::collections::BTreeSet;
 
 use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
-use cairnhold_sim::{BattalionId, Command, Destination, Map, PlayerId};
+use cairnhold_sim::{Battalion, BattalionId, Command, Destination, Map, PlayerId, Stance};
 
 use crate::{
     Match,
     builder::Builder,
+    loading::loaded,
+    menu::{Menu, playing},
     soldiers::Drawn,
     terrain::{drawn_height, point},
 };
@@ -46,6 +48,10 @@ struct Ring;
 #[derive(Component)]
 struct SelectionBox;
 
+/// Says what is selected.
+#[derive(Component)]
+struct Description;
+
 #[derive(Component)]
 struct OrderMark(Timer);
 
@@ -54,6 +60,7 @@ struct MarkLook {
     ring: Handle<Mesh>,
     selected: Handle<StandardMaterial>,
     ordered: Handle<StandardMaterial>,
+    attack: Handle<StandardMaterial>,
 }
 
 impl Plugin for SelectionPlugin {
@@ -70,8 +77,10 @@ impl Plugin for SelectionPlugin {
             .add_systems(
                 Update,
                 (
-                    (select, use_groups, order).run_if(resource_exists::<ButtonInput<KeyCode>>),
+                    (select, use_groups, order, set_stance)
+                        .run_if(resource_exists::<Menu>.and_then(loaded).and_then(playing)),
                     show_box,
+                    describe,
                     add_rings,
                     show_rings,
                     fade_marks,
@@ -157,7 +166,7 @@ fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     drawn: Query<(&Drawn, &GlobalTransform)>,
     current: Res<Match>,
     mut presses: ResMut<Presses>,
@@ -225,13 +234,16 @@ fn use_groups(keys: Res<ButtonInput<KeyCode>>, mut selection: ResMut<Selection>)
     }
 }
 
-/// Right click sends the selection somewhere. Dragging sets which way to face.
+/// Right click sends the selection somewhere, or after an enemy. Dragging sets
+/// which way to face. With Alt, it fights the enemies it meets on the way.
 fn order(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     look: Res<MarkLook>,
+    drawn: Query<(&Drawn, &GlobalTransform)>,
     selection: Res<Selection>,
     mut presses: ResMut<Presses>,
     mut current: ResMut<Match>,
@@ -249,6 +261,21 @@ fn order(
         return;
     };
     let (camera, eye) = *camera;
+    let enemies = drawn.iter().filter_map(|(drawn, transform)| {
+        let owner = current.0.battalion(drawn.battalion)?.owner();
+        let chest = transform.translation() + Vec3::Y;
+        let at = camera.world_to_viewport(eye, chest).ok()?;
+        (owner != PLAYER).then_some((drawn.battalion, at))
+    });
+    if start.distance(pointer) < DRAG
+        && let Some(target) = at_click(pointer, enemies)
+    {
+        let battalions = selection.chosen.iter().copied().collect();
+        current
+            .0
+            .order(PLAYER, Command::Attack { battalions, target });
+        return;
+    }
     let ground = |at: Vec2| {
         let ray = camera.viewport_to_world(eye, at).ok()?;
         ground_under(current.0.map(), ray)
@@ -265,14 +292,82 @@ fn order(
     };
     let height = drawn_height(current.0.map(), at.x, at.y).max(0.0);
     let battalions = selection.chosen.iter().copied().collect();
-    current.0.order(PLAYER, Command::Move { battalions, to });
+    let fighting = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    let command = if fighting {
+        Command::AttackMove { battalions, to }
+    } else {
+        Command::Move { battalions, to }
+    };
+    current.0.order(PLAYER, command);
     commands.spawn((
         Mesh3d(look.ring.clone()),
-        MeshMaterial3d(look.ordered.clone()),
+        MeshMaterial3d(if fighting {
+            look.attack.clone()
+        } else {
+            look.ordered.clone()
+        }),
         Transform::from_xyz(at.x, height + 0.15, -at.y),
         NotShadowCaster,
         OrderMark(Timer::from_seconds(MARK_TIME, TimerMode::Once)),
     ));
+}
+
+const STANCES: [(KeyCode, Stance); 3] = [
+    (KeyCode::KeyZ, Stance::Hold),
+    (KeyCode::KeyX, Stance::Defend),
+    (KeyCode::KeyC, Stance::Pursue),
+];
+
+fn set_stance(
+    keys: Res<ButtonInput<KeyCode>>,
+    selection: Res<Selection>,
+    mut current: ResMut<Match>,
+) {
+    for (key, stance) in STANCES {
+        if keys.just_pressed(key) && !selection.chosen.is_empty() {
+            let battalions = selection.chosen.iter().copied().collect();
+            current
+                .0
+                .order(PLAYER, Command::SetStance { battalions, stance });
+        }
+    }
+}
+
+/// Writes what is selected, how many soldiers are left and how they react.
+fn describe(
+    current: Res<Match>,
+    selection: Res<Selection>,
+    mut text: Single<&mut Text, With<Description>>,
+) {
+    let lines: Vec<String> = selection
+        .chosen
+        .iter()
+        .filter_map(|&id| current.0.battalion(id))
+        .map(description)
+        .collect();
+    let lines = lines.join("\n");
+    if text.0 != lines {
+        text.0 = lines;
+    }
+}
+
+fn description(battalion: &Battalion) -> String {
+    let stats = battalion.stats();
+    let left = battalion.soldiers().len();
+    let mood = if battalion.is_routed() {
+        "Routed".into()
+    } else {
+        format!("{:?}", battalion.stance())
+    };
+    let morale = battalion.morale().to_f32() / battalion.full_morale().to_f32() * 100.0;
+    let rank = match battalion.rank() {
+        0 => String::new(),
+        rank => format!("  rank {rank}"),
+    };
+    format!(
+        "{}  {left}/{}  {morale:.0}% morale{rank}  {mood}",
+        stats.name, stats.soldiers
+    )
 }
 
 /// A flat ring on the ground, about half a metre across.
@@ -312,8 +407,22 @@ fn setup(
     commands.insert_resource(MarkLook {
         selected: glow(Color::srgba(0.45, 1.0, 0.90, 0.85)),
         ordered: glow(Color::srgba(1.0, 0.88, 0.45, 0.95)),
+        attack: glow(Color::srgba(1.0, 0.35, 0.25, 0.95)),
         ring: meshes.add(ring()),
     });
+    commands.spawn((
+        Description,
+        Text::default(),
+        TextFont::from_font_size(16.0),
+        TextColor(Color::srgb(0.90, 0.87, 0.76)),
+        TextShadow::default(),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(14),
+            bottom: px(12),
+            ..default()
+        },
+    ));
     commands.spawn((
         SelectionBox,
         Node {
@@ -329,11 +438,16 @@ fn setup(
 
 fn show_box(
     presses: Res<Presses>,
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
 ) {
     let (mut node, mut visibility) = shown.into_inner();
-    let pointer = window.and_then(|window| window.cursor_position());
+    // The settings screen can open in the middle of a drag.
+    let held = buttons.is_some_and(|buttons| buttons.pressed(MouseButton::Left));
+    let pointer = window
+        .filter(|_| held)
+        .and_then(|window| window.cursor_position());
     let (Some(start), Some(pointer)) = (presses.select, pointer) else {
         *visibility = Visibility::Hidden;
         return;
@@ -444,6 +558,13 @@ mod tests {
         assert_eq!(selection.chosen, [B].into());
         selection.recall_group(3);
         assert_eq!(selection.chosen, [A].into());
+    }
+
+    #[test]
+    fn describes_a_battalion() {
+        let sim = crate::first_match();
+        let text = description(&sim.battalions()[0]);
+        assert_eq!(text, "Bridgeward  15/15  100% morale  Defend");
     }
 
     #[test]

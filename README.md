@@ -46,9 +46,11 @@ disk. Later builds take seconds.
 - `task run`: start the game. `task run -- --screenshot shot.png` saves a
   picture of the window and quits.
   `--view 96,96,30,45` starts the camera at a place, in metres and degrees.
-- `task headless`: run a match in the terminal.
-  `task headless -- --seed 3 --ticks 100` sets the seed and length.
+- `task headless -- data/scenarios/skirmish.ron --seed 3`: play a battle without a
+  window and write the result as JSON. `--out FILE` writes it to a file.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
+- `task bench:all`: the same, with each graphics preset.
+- `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.
 - `task fmt`: format the code.
 - `task ci`: run every check that GitHub Actions runs.
 
@@ -58,13 +60,17 @@ disk. Later builds take seconds.
 - Zoom: scroll
 - Rotate: Q and E, or drag with the middle mouse button
 - Select: click, or drag a box. Shift adds or takes out. Escape clears.
+- Attack: right click an enemy
 - Move: right click. Drag to choose which way to face.
+- Graphics settings: F10, or the button in the corner
+- Attack-move: right click with Alt, to fight whatever is on the way
+- Stances: Z to hold, X to defend, C to pursue
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout
 
 - `crates/sim`: the rules of the game. Deterministic, and doesn't use Bevy.
 - `crates/game`: the window: rendering, input and interface.
-- `crates/headless`: runs matches without a window.
+- `crates/headless`: plays battles from `data/scenarios` without a window.
 
 Working rules are in [AGENTS.md](AGENTS.md).

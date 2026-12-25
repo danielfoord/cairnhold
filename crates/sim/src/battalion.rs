@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::path::{FlowField, line_is_clear};
-use crate::{BattalionStats, Fx, Map, PlayerId, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -13,6 +13,28 @@ pub struct Soldier {
     /// Unique in the match. Their slot can change, but this doesn't.
     pub id: u32,
     pub position: Vec2,
+    pub health: Fx,
+    /// The way to the enemy they are fighting.
+    pub foe: Option<Vec2>,
+    /// Ticks until they can strike again.
+    pub(crate) ready_in: u32,
+    pub(crate) struck: bool,
+    /// Of a rider, from 0 to 1.
+    pub(crate) momentum: Fx,
+    /// Ticks until they are up again after being run down.
+    pub(crate) down: u32,
+}
+
+/// How a battalion reacts to enemies when it has no orders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Stance {
+    /// Stays where it is, and fights only what comes to it.
+    Hold,
+    /// Meets enemies that come near, then goes back to its post.
+    #[default]
+    Defend,
+    /// Goes after enemies from farther away, and doesn't give up.
+    Pursue,
 }
 
 /// Where a battalion has been told to go.
@@ -21,6 +43,13 @@ pub struct Destination {
     pub at: Vec2,
     /// Direction to face on arrival. Without one, it keeps facing the way it walked.
     pub facing: Option<Vec2>,
+}
+
+/// A way to somewhere that fights may interrupt.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct March {
+    pub to: Destination,
+    pub route: Option<Arc<FlowField>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -35,10 +64,53 @@ pub struct Battalion {
     /// The direction it is turning to face. Length one.
     heading: Vec2,
     pub(crate) destination: Option<Destination>,
+    /// The enemy it is after.
+    pub(crate) target: Option<BattalionId>,
+    /// Whether it was told to go after that enemy, and so doesn't give up.
+    pub(crate) told: bool,
+    pub(crate) stance: Stance,
+    /// Where it returns to after defending itself.
+    pub(crate) post: Vec2,
+    /// Where to go on to after a fight, for an attack-move.
+    pub(crate) march: Option<March>,
+    pub(crate) morale: Fx,
+    /// Morale lost in this tick, until it is settled.
+    pub(crate) shock: Fx,
+    /// Ticks since anyone was hurt.
+    pub(crate) calm: u32,
+    pub(crate) routed: bool,
+    pub(crate) experience: Fx,
+    pub(crate) rank: usize,
+    /// What its rank gives, once it has one.
+    pub(crate) gives: Option<Rank>,
+    /// Ticks until the next replacement.
+    pub(crate) replace_in: u32,
+    /// How many of its soldiers had an enemy near them in the last tick.
+    pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
     pub(crate) route: Option<Arc<FlowField>>,
     /// A soldier's place in this list is their slot in the formation.
     pub(crate) soldiers: Vec<Soldier>,
+}
+
+impl Soldier {
+    pub(crate) fn new(id: u32, position: Vec2, health: Fx) -> Self {
+        Self {
+            id,
+            position,
+            health,
+            foe: None,
+            ready_in: 0,
+            struck: false,
+            momentum: Fx::ZERO,
+            down: 0,
+        }
+    }
+
+    /// Whether they struck a blow in the last tick.
+    pub fn just_struck(&self) -> bool {
+        self.struck
+    }
 }
 
 impl Battalion {
@@ -57,15 +129,29 @@ impl Battalion {
             facing: direction_or_north(facing),
             heading: direction_or_north(facing),
             destination: None,
+            target: None,
+            told: false,
+            stance: Stance::default(),
+            post: position,
+            march: None,
+            morale: stats.morale,
+            shock: Fx::ZERO,
+            calm: 0,
+            routed: false,
+            experience: Fx::ZERO,
+            rank: 0,
+            gives: None,
+            replace_in: 0,
+            fighting: 0,
             route: None,
             soldiers: Vec::new(),
             stats,
         };
         let count = battalion.stats.soldiers;
         battalion.soldiers = (0..count)
-            .map(|slot| Soldier {
-                id: first_soldier + slot,
-                position: battalion.slot_of(slot, count),
+            .map(|slot| {
+                let position = battalion.slot_of(slot, count);
+                Soldier::new(first_soldier + slot, position, battalion.stats.health)
             })
             .collect();
         battalion
@@ -118,24 +204,87 @@ impl Battalion {
     }
 
     /// Takes a soldier out. Someone from the last rank steps into the gap.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "soldiers can't die until combat exists")
-    )]
-    pub(crate) fn remove_soldier(&mut self, slot: usize) {
+    fn remove_soldier(&mut self, slot: usize) {
         if slot < self.soldiers.len() {
             self.soldiers.swap_remove(slot);
+        }
+    }
+
+    pub(crate) fn remove_dead(&mut self) {
+        // From the back, so whoever fills a gap is known to be alive.
+        for slot in (0..self.soldiers.len()).rev() {
+            if self.soldiers[slot].health <= Fx::ZERO {
+                self.remove_soldier(slot);
+            }
         }
     }
 
     pub(crate) fn order(&mut self, destination: Destination, route: Arc<FlowField>) {
         self.destination = Some(destination);
         self.route = Some(route);
+        self.target = None;
+        self.march = None;
+    }
+
+    /// Makes the move it was just told to do one that stops for enemies.
+    pub(crate) fn engage_on_the_way(&mut self) {
+        self.march = self.destination.map(|to| March {
+            to,
+            route: self.route.clone(),
+        });
+    }
+
+    /// Goes on, or back to, where it was heading before a fight.
+    pub(crate) fn resume(&mut self, march: March) {
+        self.target = None;
+        self.destination = Some(march.to);
+        self.route = march.route.clone();
+        self.march = Some(march);
+    }
+
+    pub fn stance(&self) -> Stance {
+        self.stance
+    }
+
+    pub(crate) fn attack(&mut self, target: BattalionId) {
+        self.stop();
+        self.target = Some(target);
+        self.told = true;
+        self.march = None;
+    }
+
+    /// Drops an attack.
+    pub(crate) fn stop(&mut self) {
+        self.destination = None;
+        self.target = None;
+        self.route = None;
+    }
+
+    /// Stands still and turns this way.
+    pub(crate) fn hold(&mut self, facing: Vec2) {
+        self.destination = None;
+        if facing != Vec2::ZERO {
+            self.heading = facing.normalized();
+        }
+    }
+
+    pub fn target(&self) -> Option<BattalionId> {
+        self.target
+    }
+
+    /// Whether its soldiers may leave their slots to fight.
+    pub(crate) fn may_fight(&self) -> bool {
+        !self.routed && (self.target.is_some() || self.destination.is_none())
     }
 
     /// Metres walked in a tick.
     pub(crate) fn stride(&self) -> Fx {
-        self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32)
+        let stride = self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32);
+        if self.routed {
+            stride * Fx::ratio(6, 5)
+        } else {
+            stride
+        }
     }
 
     /// Moves the formation. The soldiers follow it separately.
@@ -155,7 +304,12 @@ impl Battalion {
                 .unwrap_or(self.position)
         };
         let way = next - self.position;
-        let stride = if self.is_strung_out() {
+        let stride = if self.is_charging() {
+            self.stride()
+        } else if self.target.is_some() && self.fighting > 0 {
+            // Press on, but let the first ranks fight.
+            self.stride() * Fx::ratio(3, 10)
+        } else if self.is_strung_out() {
             self.stride() * Fx::ratio(2, 5)
         } else {
             self.stride()
@@ -205,12 +359,13 @@ fn direction_or_north(direction: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cell, Faction, steering};
+    use crate::{Armour, Attack, Cell, DamageType, Faction, steering};
 
     fn play(map: &Map, battalion: &mut Battalion, ticks: u32) {
         for _ in 0..ticks {
             battalion.step(map);
-            steering::step(map, std::slice::from_mut(battalion));
+            let foes = vec![None; battalion.soldiers.len()];
+            steering::step(map, std::slice::from_mut(battalion), &foes);
         }
     }
 
@@ -218,10 +373,25 @@ mod tests {
         let stats = BattalionStats {
             name: "Test".into(),
             faction: Faction::Valemark,
+            cost: 100,
             soldiers,
             files,
             spacing: Fx::from_int(2),
             speed: Fx::from_int(4),
+            health: Fx::from_int(10),
+            armour: Armour::Soldier,
+            attack: Attack {
+                damage: Fx::from_int(5),
+                kind: DamageType::Blade,
+            },
+            reach: Fx::ratio(3, 2),
+            attack_every: Fx::ONE,
+            ranged: None,
+            morale: Fx::from_int(100),
+            inspires: None,
+            trample: None,
+            braces: false,
+            revenge: Fx::ZERO,
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
         Battalion::new(BattalionId(0), PlayerId(0), stats, at, north, 0)
@@ -266,6 +436,23 @@ mod tests {
         for (slot, soldier) in slots(&battalion).iter().zip(&battalion.soldiers) {
             assert_eq!(*slot, soldier.position);
         }
+    }
+
+    #[test]
+    fn the_dead_leave_and_the_living_keep_their_health() {
+        let mut battalion = battalion(6, 3);
+        for (slot, health) in [(0, 0), (1, 4), (4, -3), (5, 0)] {
+            battalion.soldiers[slot].health = Fx::from_int(health);
+        }
+        battalion.remove_dead();
+        let mut left: Vec<_> = battalion
+            .soldiers
+            .iter()
+            .map(|s| (s.id, s.health))
+            .collect();
+        left.sort();
+        let ten = Fx::from_int(10);
+        assert_eq!(left, [(1, Fx::from_int(4)), (2, ten), (3, ten)]);
     }
 
     #[test]

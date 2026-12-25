@@ -20,7 +20,7 @@ impl Sim {
         let chosen: Vec<usize> = (0..self.battalions.len())
             .filter(|&i| {
                 let battalion = &self.battalions[i];
-                battalion.owner == player && ids.contains(&battalion.id)
+                battalion.owner == player && !battalion.routed && ids.contains(&battalion.id)
             })
             .collect();
         if chosen.is_empty() {

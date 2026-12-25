@@ -10,7 +10,7 @@ use cairnhold_sim::{
     BattalionId, Command, Destination, GameData, PlayerId, Sim, TICKS_PER_SECOND, Vec2 as SimVec2,
 };
 
-use crate::{Match, step_match};
+use crate::{Match, loading::loaded, step_match};
 
 /// Frames before measuring starts, while shaders compile and armies set off.
 const WARM_UP: usize = 240;
@@ -42,7 +42,7 @@ impl Plugin for BenchPlugin {
             FixedUpdate,
             (start_tick.before(step_match), end_tick.after(step_match)),
         )
-        .add_systems(Last, measure);
+        .add_systems(Last, measure.run_if(loaded));
         // Without a window nothing waits for the graphics card, so frames would
         // seem faster than they are. Waiting for each one to finish counts both.
         if let Some(render) = app.get_sub_app_mut(RenderApp) {

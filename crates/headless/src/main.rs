@@ -1,35 +1,99 @@
-//! Runs a match without a window.
+//! Plays a battle without a window and writes the result as JSON.
 
+mod battle;
+mod matchups;
+
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use cairnhold_sim::{Sim, TICKS_PER_SECOND};
+use battle::Scenario;
+use cairnhold_sim::GameData;
 
-const USAGE: &str = "usage: cairnhold-headless [--seed N] [--ticks N]";
+const USAGE: &str = "usage: cairnhold-headless SCENARIO [--seed N] [--units FILE] [--out FILE]
+       cairnhold-headless --matchups N [--units FILE] [--out FILE]";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Task {
+    Battle {
+        scenario: PathBuf,
+        seed: u64,
+    },
+    /// Duels between all units, this many for each pair.
+    Matchups(u64),
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
-    seed: u64,
-    ticks: u64,
+    task: Task,
+    /// Battalion stats to use in place of the game's own.
+    units: Option<PathBuf>,
+    /// Written to the terminal if there is none.
+    out: Option<PathBuf>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
-    let mut options = Options {
-        seed: 0,
-        ticks: u64::from(TICKS_PER_SECOND) * 60,
+    let (mut scenario, mut seed, mut out) = (None, 0, None);
+    let (mut matchups, mut units) = (None, None);
+    let number = |flag: &str, value: Option<String>| -> Result<u64, String> {
+        let value = value.ok_or(format!("{flag} needs a number"))?;
+        value
+            .parse()
+            .map_err(|_| format!("{flag} needs a number, got {value}"))
     };
     let mut args = args.into_iter();
-    while let Some(flag) = args.next() {
-        let target = match flag.as_str() {
-            "--seed" => &mut options.seed,
-            "--ticks" => &mut options.ticks,
-            _ => return Err(format!("unknown argument: {flag}")),
-        };
-        let value = args.next().ok_or(format!("{flag} needs a number"))?;
-        *target = value
-            .parse()
-            .map_err(|_| format!("{flag} needs a number, got {value}"))?;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--seed" => seed = number(&arg, args.next())?,
+            "--matchups" => matchups = Some(number(&arg, args.next())?),
+            "--units" => units = Some(args.next().ok_or("--units needs a file")?.into()),
+            "--out" => out = Some(args.next().ok_or("--out needs a file")?.into()),
+            flag if flag.starts_with('-') => return Err(format!("unknown argument: {flag}")),
+            _ if scenario.is_some() => return Err(format!("one scenario at a time, not {arg}")),
+            _ => scenario = Some(arg.into()),
+        }
     }
-    Ok(options)
+    let task = match (scenario, matchups) {
+        (Some(scenario), None) => Task::Battle { scenario, seed },
+        (None, Some(rounds)) if rounds > 0 => Task::Matchups(rounds),
+        (None, Some(_)) => return Err("--matchups must be above 0".into()),
+        (Some(_), Some(_)) => return Err("a scenario or matchups, not both".into()),
+        (None, None) => return Err("which scenario?".into()),
+    };
+    Ok(Options { task, units, out })
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The result of a battle, as JSON.
+fn battle(path: &Path, seed: u64, data: &GameData) -> Result<String, String> {
+    let text = read(path)?;
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let report = Scenario::parse(&text)
+        .and_then(|scenario| scenario.play(&name, data, seed))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let json = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+    Ok(json + "\n")
+}
+
+fn run(options: &Options) -> Result<(), String> {
+    let data = match &options.units {
+        Some(path) => GameData::parse(&path.to_string_lossy(), &read(path)?),
+        None => GameData::builtin(),
+    }
+    .map_err(|error| error.to_string())?;
+    let text = match &options.task {
+        Task::Battle { scenario, seed } => battle(scenario, *seed, &data)?,
+        Task::Matchups(rounds) => matchups::table(&data, *rounds)?,
+    };
+    match &options.out {
+        Some(out) => std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display())),
+        None => {
+            print!("{text}");
+            Ok(())
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -40,16 +104,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut sim = Sim::new(options.seed);
-    for _ in 0..options.ticks {
-        sim.step();
+    if let Err(error) = run(&options) {
+        eprintln!("{error}");
+        return ExitCode::FAILURE;
     }
-    println!(
-        "seed {}: played {} ticks, state {:016x}",
-        sim.seed(),
-        sim.tick(),
-        sim.state_hash()
-    );
     ExitCode::SUCCESS
 }
 
@@ -62,14 +120,37 @@ mod tests {
     }
 
     #[test]
-    fn reads_seed_and_ticks() {
-        let options = parse_all(&["--ticks", "5", "--seed", "9"]);
-        assert_eq!(options, Ok(Options { seed: 9, ticks: 5 }));
+    fn reads_scenario_seed_and_output() {
+        let options = parse_all(&["--out", "b.json", "a.ron", "--seed", "9"]);
+        let expected = Options {
+            task: Task::Battle {
+                scenario: "a.ron".into(),
+                seed: 9,
+            },
+            units: None,
+            out: Some("b.json".into()),
+        };
+        assert_eq!(options, Ok(expected));
+        let options = parse_all(&["--matchups", "5", "--units", "u.ron"]);
+        let expected = Options {
+            task: Task::Matchups(5),
+            units: Some("u.ron".into()),
+            out: None,
+        };
+        assert_eq!(options, Ok(expected));
     }
 
     #[test]
     fn rejects_bad_arguments() {
-        for args in [&["--speed"][..], &["--seed"], &["--ticks", "many"]] {
+        for args in [
+            &[][..],
+            &["--speed"],
+            &["a.ron", "--seed"],
+            &["a.ron", "--seed", "many"],
+            &["a.ron", "b.ron"],
+            &["a.ron", "--matchups", "5"],
+            &["--matchups", "0"],
+        ] {
             assert!(parse_all(args).is_err(), "accepted {args:?}");
         }
     }

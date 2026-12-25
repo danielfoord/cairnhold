@@ -9,9 +9,16 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use cairnhold_sim::Map;
+use cairnhold_sim::{Map, Sim};
 
-use crate::{HAZE, Match, options::View, terrain::drawn_height};
+use crate::{
+    HAZE, Match,
+    loading::loaded,
+    menu::{Menu, playing},
+    options::View,
+    selection::PLAYER,
+    terrain::drawn_height,
+};
 
 const NEAREST: f32 = 14.0;
 const FARTHEST: f32 = 110.0;
@@ -41,11 +48,11 @@ struct Goal(Focus);
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         let map = app.world().resource::<Match>().0.map();
-        let middle = map_size(map) / 2.0;
+        let at = army_middle(&app.world().resource::<Match>().0).unwrap_or(map_size(map) / 2.0);
         let start = self.start.unwrap_or(View {
-            east: middle.x,
-            north: middle.y,
-            distance: 62.0,
+            east: at.x,
+            north: at.y,
+            distance: 50.0,
             turn: 0.0,
         });
         let focus = Focus {
@@ -57,8 +64,33 @@ impl Plugin for CameraPlugin {
         app.insert_resource(focus)
             .insert_resource(Goal(focus))
             .add_systems(Startup, spawn)
-            .add_systems(Update, (steer, follow, place).chain());
+            .add_systems(
+                Update,
+                (
+                    steer.run_if(resource_exists::<Menu>.and_then(playing)),
+                    follow,
+                    place,
+                )
+                    .chain()
+                    .run_if(loaded),
+            );
     }
+}
+
+/// The middle of where the player's battalions stand or are going, if there are any.
+fn army_middle(sim: &Sim) -> Option<Vec2> {
+    let own: Vec<Vec2> = sim
+        .battalions()
+        .iter()
+        .filter(|battalion| battalion.owner() == PLAYER)
+        .map(|battalion| {
+            battalion
+                .destination()
+                .map_or(battalion.position(), |to| to.at)
+        })
+        .map(|at| Vec2::new(at.x.to_f32(), at.y.to_f32()))
+        .collect();
+    (!own.is_empty()).then(|| own.iter().sum::<Vec2>() / own.len() as f32)
 }
 
 fn map_size(map: &Map) -> Vec2 {
@@ -202,6 +234,20 @@ mod tests {
             distance,
             turn,
         }
+    }
+
+    #[test]
+    fn starts_at_the_players_own_army() {
+        let sim = crate::first_match();
+        let middle = army_middle(&sim).unwrap();
+        for battalion in sim.battalions() {
+            let at = Vec2::new(
+                battalion.position().x.to_f32(),
+                battalion.position().y.to_f32(),
+            );
+            assert_eq!(battalion.owner() == PLAYER, at.distance(middle) < 20.0);
+        }
+        assert_eq!(army_middle(&Sim::new(0)), None);
     }
 
     #[test]

@@ -12,7 +12,7 @@ tasks:
       - 'cargo run -p cairnhold-game -- {{.CLI_ARGS}}'
 
   headless:
-    desc: Run a match without a window
+    desc: Play a battle without a window and write the result as JSON
     cmds:
       - 'cargo run -p cairnhold-headless -- {{.CLI_ARGS}}'
 
@@ -21,6 +21,12 @@ tasks:
     desc: Measure frame and tick times with 1,000 marching soldiers
     cmds:
       - 'cargo run --config profile.dev.opt-level=3 -p cairnhold-game -- --bench {{.CLI_ARGS}}'
+
+  bench:all:
+    desc: Run the benchmark with each graphics preset
+    cmds:
+      - for: [low, medium, high]
+        cmd: 'echo "== {{.ITEM}}" && task bench -- --quality {{.ITEM}}'
 
   fmt:
     desc: Format the code

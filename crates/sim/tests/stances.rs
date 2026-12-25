@@ -125,8 +125,8 @@ fn attack_move_fights_on_the_way_and_then_goes_on() {
         assert_eq!(x(&sim, ours), 150);
         sim.battalion(guard).map_or(0, |b| b.soldiers().len())
     };
-    assert_eq!(run(true), 0, "went past the guard");
-    assert!(run(false) > 0, "stopped to fight on a plain move");
+    assert!(run(true) < 9, "went past the guard");
+    assert_eq!(run(false), 18, "stopped to fight on a plain move");
 }
 
 #[test]

@@ -17,7 +17,7 @@ const SET_PIKE: Fx = Fx::from_int(4);
 impl Battalion {
     /// Whether most of its riders have the speed for a charge.
     pub(crate) fn is_charging(&self) -> bool {
-        self.stats.trample.is_some() && {
+        self.stats.trample.is_some() && !self.routed && {
             let fast = self.soldiers.iter().filter(|s| s.momentum >= CHARGING);
             fast.count() * 2 > self.soldiers.len()
         }
@@ -25,7 +25,7 @@ impl Battalion {
 
     /// Whether it stands with its pikes set.
     fn is_braced(&self) -> bool {
-        self.stats.braces && self.destination.is_none()
+        self.stats.braces && !self.routed && self.destination.is_none()
     }
 }
 
@@ -49,7 +49,7 @@ impl Sim {
         let crowd = Crowd::new(&self.map, &positions);
         for (rider, &(index, slot)) in places.iter().enumerate() {
             let riders = &self.battalions[index];
-            let Some(trample) = riders.stats.trample else {
+            let Some(trample) = riders.stats.trample.filter(|_| !riders.routed) else {
                 continue;
             };
             let momentum = riders.soldiers[slot].momentum;

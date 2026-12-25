@@ -88,11 +88,13 @@ fn riders_beat_loose_infantry_and_lose_to_pikes() {
         ("reedguard", false),
     ] {
         let mut clash = Clash::new(foot, 50, -1);
-        while clash.sim.battalions().len() == 2 {
+        // Gone, or running away.
+        let beaten = |clash: &Clash, id| clash.sim.battalion(id).is_none_or(|b| b.is_routed());
+        while !beaten(&clash, clash.riders) && !beaten(&clash, clash.foot) {
             clash.sim.step();
             assert!(clash.sim.tick() < 3000, "no end against {foot}");
         }
-        let alive = clash.sim.battalion(clash.riders).is_some();
-        assert_eq!(alive, riders_win, "against {foot}");
+        assert_eq!(beaten(&clash, clash.foot), riders_win, "against {foot}");
+        assert_eq!(beaten(&clash, clash.riders), !riders_win, "against {foot}");
     }
 }

@@ -172,6 +172,9 @@ impl Sim {
             .collect();
         let (map, tick) = (&self.map, self.tick);
         for battalion in &mut self.battalions {
+            if battalion.routed {
+                continue;
+            }
             // Told to go somewhere without stopping for a fight.
             if battalion.target.is_none()
                 && battalion.destination.is_some()
@@ -221,7 +224,7 @@ impl Sim {
 
     /// Everyone who has an enemy in reach and is ready strikes.
     pub(crate) fn strike(&mut self, foes: &[Option<Foe>]) {
-        let mut blows: Vec<(Place, Attack)> = Vec::new();
+        let mut blows: Vec<(Place, Attack, Fx)> = Vec::new();
         let sides: Vec<(Vec2, Vec<Vec2>)> = self
             .battalions
             .iter()
@@ -241,7 +244,7 @@ impl Sim {
                     soldier.down -= 1;
                     continue;
                 }
-                let Some(foe) = foe else {
+                let Some(foe) = foe.filter(|_| !battalion.routed) else {
                     continue;
                 };
                 battalion.fighting += 1;
@@ -254,14 +257,12 @@ impl Sim {
                 soldier.struck = true;
                 // Not quite regular, so a line doesn't strike as one.
                 soldier.ready_in = wait + self.rng.below(5);
-                let damage = stats.attack.damage * side(*facing, away);
-                let kind = stats.attack.kind;
-                blows.push((foe.place, Attack { damage, kind }));
+                blows.push((foe.place, stats.attack, side(*facing, away)));
             }
         }
-        for (place, attack) in blows {
+        for (place, attack, side) in blows {
             let id = self.battalions[place.battalion].id;
-            self.hurt(id, place.slot, attack);
+            self.hurt_from(id, place.slot, attack, side);
         }
     }
 }

@@ -12,6 +12,7 @@ mod fight;
 mod fixed;
 mod hash;
 mod map;
+mod morale;
 mod orders;
 mod path;
 mod rng;
@@ -121,6 +122,7 @@ impl Sim {
                 self.apply(player, command);
             }
         }
+        self.flee();
         self.chase();
         for battalion in &mut self.battalions {
             battalion.step(&self.map);
@@ -132,24 +134,33 @@ impl Sim {
         self.shoot();
         self.land();
         self.remove_dead();
+        self.feel();
     }
 
     /// Takes health from one soldier. They leave at the end of the tick if none is
     /// left, so everyone who is hit in a tick can still hit back in it.
     pub fn hurt(&mut self, id: BattalionId, slot: usize, attack: Attack) {
+        self.hurt_from(id, slot, attack, Fx::ONE);
+    }
+
+    /// The same, with how much more a blow does from the side it came from.
+    pub(crate) fn hurt_from(&mut self, id: BattalionId, slot: usize, attack: Attack, side: Fx) {
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
         };
         let battalion = &mut self.battalions[index];
-        let dealt = self.damage.dealt(attack, battalion.stats.armour);
+        let dealt = self.damage.dealt(attack, battalion.stats.armour) * side;
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
             soldier.health -= dealt;
+            battalion.shaken(dealt, side);
         }
     }
 
     fn remove_dead(&mut self) {
         for battalion in &mut self.battalions {
+            let before = battalion.soldiers.len();
             battalion.remove_dead();
+            battalion.mourn(before - battalion.soldiers.len());
         }
         self.battalions.retain(|b| !b.soldiers.is_empty());
     }
@@ -185,7 +196,7 @@ impl Sim {
         }
     }
 
-    /// Those of the battalions that are the player's.
+    /// Those of the battalions that are the player's and take orders.
     fn chosen(
         &mut self,
         player: PlayerId,
@@ -193,7 +204,7 @@ impl Sim {
     ) -> impl Iterator<Item = &mut Battalion> {
         self.battalions
             .iter_mut()
-            .filter(move |b| b.owner == player && ids.contains(&b.id))
+            .filter(move |b| b.owner == player && !b.routed && ids.contains(&b.id))
     }
 
     pub fn seed(&self) -> u64 {

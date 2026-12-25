@@ -4,6 +4,7 @@
 //! the same state. It therefore doesn't depend on Bevy.
 
 mod command;
+mod data;
 mod fixed;
 mod hash;
 mod rng;
@@ -11,6 +12,7 @@ mod rng;
 use std::collections::BTreeSet;
 
 pub use command::{Command, CommandQueue, PlayerId};
+pub use data::{BattalionStats, DataError, Faction, GameData};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use rng::Rng;

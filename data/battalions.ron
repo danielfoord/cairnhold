@@ -1,0 +1,20 @@
+// Battalion stats. Distances are in metres, speeds in metres per second.
+// These two are for movement only: the real rosters come with combat.
+{
+    "reedguard": (
+        name: "Reedguard",
+        faction: Valemark,
+        soldiers: 20,
+        files: 5,
+        spacing: 1.4,
+        speed: 4.0,
+    ),
+    "mossbound": (
+        name: "Mossbound",
+        faction: HollowCourt,
+        soldiers: 30,
+        files: 6,
+        spacing: 1.2,
+        speed: 4.6,
+    ),
+}

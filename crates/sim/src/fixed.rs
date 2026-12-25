@@ -4,6 +4,8 @@
 use std::fmt;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
+use serde::{Deserialize, Deserializer};
+
 const FRACTION_BITS: u32 = 16;
 
 /// A number with 16 fractional bits.
@@ -42,6 +44,18 @@ impl Fx {
     /// For drawing and messages only: never feed the result back into the simulation.
     pub fn to_f32(self) -> f32 {
         self.0 as f32 / Self::ONE.0 as f32
+    }
+}
+
+/// Reads a decimal such as `2.5` from a data file. Parsing and scaling a decimal
+/// is exactly specified, so every machine gets the same number.
+impl<'de> Deserialize<'de> for Fx {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = f64::deserialize(deserializer)?;
+        if !value.is_finite() || value.abs() > f64::from(i32::MAX) {
+            return Err(serde::de::Error::custom("number is out of range"));
+        }
+        Ok(Self((value * Self::ONE.0 as f64).round() as i64))
     }
 }
 

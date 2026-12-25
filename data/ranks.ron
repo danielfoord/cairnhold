@@ -1,0 +1,8 @@
+// What battalions earn by fighting. Destroying a whole enemy battalion gives 100
+// experience. The rest is in percent: the damage they do, the damage they take
+// and the morale they have.
+[
+    (experience: 40.0, damage: 110, taken: 94, morale: 110),
+    (experience: 120.0, damage: 120, taken: 87, morale: 122),
+    (experience: 260.0, damage: 135, taken: 78, morale: 140),
+]

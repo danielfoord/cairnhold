@@ -3,6 +3,7 @@
 mod bench;
 mod builder;
 mod camera;
+mod camps;
 mod loading;
 mod menu;
 mod mounts;
@@ -23,6 +24,7 @@ use cairnhold_sim::{Command, Destination, Fx, GameData, PlayerId, Sim, TICKS_PER
 
 use bench::BenchPlugin;
 use camera::CameraPlugin;
+use camps::CampsPlugin;
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use options::{Options, View};
@@ -111,6 +113,7 @@ fn main() -> AppExit {
             SceneryPlugin,
             SoldiersPlugin,
             ProjectilesPlugin,
+            CampsPlugin,
             CameraPlugin {
                 // The benchmark's view must not depend on where armies start.
                 start: options.view.or(options.bench.then_some(View {
@@ -158,6 +161,8 @@ fn first_match() -> Sim {
             facing: Some(facing),
         };
         sim.order(player, Command::Move { battalions, to });
+        let camp = [(150, 42), (130, 127)][usize::from(player.0)];
+        sim.add_haven(player, Vec2::from_ints(camp.0, camp.1));
         // Archers behind them.
         let at = Vec2::from_ints(east, north) - facing * Fx::from_int(12);
         let archers = ["weirbow", "burrcaster"][usize::from(player.0)];

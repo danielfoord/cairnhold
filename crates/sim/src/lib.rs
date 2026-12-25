@@ -18,6 +18,7 @@ mod path;
 mod rng;
 mod shoot;
 mod steering;
+mod veterans;
 
 use std::collections::BTreeSet;
 
@@ -30,6 +31,7 @@ pub use hash::first_difference;
 pub use map::{CELL_SIZE, Cell, Ground, Map, WATER_LEVEL};
 pub use rng::Rng;
 pub use shoot::Projectile;
+pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -42,6 +44,8 @@ pub struct Sim {
     rng: Rng,
     map: Map,
     damage: DamageTable,
+    ranks: Ranks,
+    havens: Vec<Haven>,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
     /// In order of their IDs.
@@ -64,8 +68,10 @@ impl Sim {
             tick: 0,
             rng: Rng::new(seed),
             map,
-            // It is part of the program and tested, so it can't fail in a match.
+            // These are part of the program and tested, so they can't fail in a match.
             damage: DamageTable::builtin().unwrap_or_else(|error| panic!("{error}")),
+            ranks: Ranks::builtin().unwrap_or_else(|error| panic!("{error}")),
+            havens: Vec::new(),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
             battalions: Vec::new(),
@@ -134,25 +140,47 @@ impl Sim {
         self.shoot();
         self.land();
         self.remove_dead();
+        self.promote();
         self.feel();
+        self.reinforce();
     }
 
     /// Takes health from one soldier. They leave at the end of the tick if none is
     /// left, so everyone who is hit in a tick can still hit back in it.
     pub fn hurt(&mut self, id: BattalionId, slot: usize, attack: Attack) {
-        self.hurt_from(id, slot, attack, Fx::ONE);
+        self.hurt_from(id, slot, attack, Fx::ONE, None);
     }
 
-    /// The same, with how much more a blow does from the side it came from.
-    pub(crate) fn hurt_from(&mut self, id: BattalionId, slot: usize, attack: Attack, side: Fx) {
+    /// The same, with how much more a blow does from the side it came from, and
+    /// the battalion that gave it.
+    pub(crate) fn hurt_from(
+        &mut self,
+        id: BattalionId,
+        slot: usize,
+        attack: Attack,
+        side: Fx,
+        by: Option<BattalionId>,
+    ) {
+        let find = |id| self.battalions.binary_search_by_key(&id, |b| b.id).ok();
+        let by = by.and_then(find);
+        let power = by.map_or(Fx::ONE, |by| self.battalions[by].bonus(|rank| rank.damage));
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
         };
         let battalion = &mut self.battalions[index];
-        let dealt = self.damage.dealt(attack, battalion.stats.armour) * side;
+        let dealt = self.damage.dealt(attack, battalion.stats.armour)
+            * side
+            * power
+            * battalion.bonus(|rank| rank.taken);
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
+            // Only what they had left counts.
+            let taken = dealt.min(soldier.health.max(Fx::ZERO));
             soldier.health -= dealt;
             battalion.shaken(dealt, side);
+            let total = battalion.stats.health * Fx::from_int(battalion.stats.soldiers as i32);
+            if let Some(by) = by {
+                self.battalions[by].learn(taken, total);
+            }
         }
     }
 

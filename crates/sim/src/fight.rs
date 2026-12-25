@@ -224,7 +224,7 @@ impl Sim {
 
     /// Everyone who has an enemy in reach and is ready strikes.
     pub(crate) fn strike(&mut self, foes: &[Option<Foe>]) {
-        let mut blows: Vec<(Place, Attack, Fx)> = Vec::new();
+        let mut blows: Vec<(Place, Attack, Fx, BattalionId)> = Vec::new();
         let sides: Vec<(Vec2, Vec<Vec2>)> = self
             .battalions
             .iter()
@@ -257,12 +257,12 @@ impl Sim {
                 soldier.struck = true;
                 // Not quite regular, so a line doesn't strike as one.
                 soldier.ready_in = wait + self.rng.below(5);
-                blows.push((foe.place, stats.attack, side(*facing, away)));
+                blows.push((foe.place, stats.attack, side(*facing, away), battalion.id));
             }
         }
-        for (place, attack, side) in blows {
+        for (place, attack, side, by) in blows {
             let id = self.battalions[place.battalion].id;
-            self.hurt_from(id, place.slot, attack, side);
+            self.hurt_from(id, place.slot, attack, side, Some(by));
         }
     }
 }

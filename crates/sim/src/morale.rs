@@ -12,7 +12,7 @@ const LOSSES: Fx = Fx::from_int(150);
 /// kills a whole battalion and for each part that the side adds to a blow.
 const SURPRISE: Fx = Fx::from_int(200);
 /// Ticks without harm before morale comes back.
-const CALM: u32 = 5 * TICKS_PER_SECOND;
+pub(crate) const CALM: u32 = 5 * TICKS_PER_SECOND;
 /// Morale regained in a second.
 const REGAIN: Fx = Fx::from_int(5);
 /// The part of its full morale at which a routed battalion rallies.
@@ -69,7 +69,7 @@ impl Sim {
             let inspired = leaders.iter().any(|&(owner, leader, radius)| {
                 owner == battalion.owner && (leader - at).length() <= radius
             });
-            let full = battalion.stats.morale;
+            let full = battalion.full_morale();
             let shock = std::mem::take(&mut battalion.shock);
             let shock = if inspired { shock * Fx::HALF } else { shock };
             battalion.morale = (battalion.morale - shock).max(Fx::ZERO);

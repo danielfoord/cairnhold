@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::path::{FlowField, line_is_clear};
-use crate::{BattalionStats, Fx, Map, PlayerId, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, Fx, Map, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -79,6 +79,12 @@ pub struct Battalion {
     /// Ticks since anyone was hurt.
     pub(crate) calm: u32,
     pub(crate) routed: bool,
+    pub(crate) experience: Fx,
+    pub(crate) rank: usize,
+    /// What its rank gives, once it has one.
+    pub(crate) gives: Option<Rank>,
+    /// Ticks until the next replacement.
+    pub(crate) replace_in: u32,
     /// How many of its soldiers had an enemy near them in the last tick.
     pub(crate) fighting: usize,
     /// The way to the last order's goal, shared by all battalions in that order.
@@ -88,6 +94,19 @@ pub struct Battalion {
 }
 
 impl Soldier {
+    pub(crate) fn new(id: u32, position: Vec2, health: Fx) -> Self {
+        Self {
+            id,
+            position,
+            health,
+            foe: None,
+            ready_in: 0,
+            struck: false,
+            momentum: Fx::ZERO,
+            down: 0,
+        }
+    }
+
     /// Whether they struck a blow in the last tick.
     pub fn just_struck(&self) -> bool {
         self.struck
@@ -119,6 +138,10 @@ impl Battalion {
             shock: Fx::ZERO,
             calm: 0,
             routed: false,
+            experience: Fx::ZERO,
+            rank: 0,
+            gives: None,
+            replace_in: 0,
             fighting: 0,
             route: None,
             soldiers: Vec::new(),
@@ -126,15 +149,9 @@ impl Battalion {
         };
         let count = battalion.stats.soldiers;
         battalion.soldiers = (0..count)
-            .map(|slot| Soldier {
-                id: first_soldier + slot,
-                position: battalion.slot_of(slot, count),
-                health: battalion.stats.health,
-                foe: None,
-                ready_in: 0,
-                struck: false,
-                momentum: Fx::ZERO,
-                down: 0,
+            .map(|slot| {
+                let position = battalion.slot_of(slot, count);
+                Soldier::new(first_soldier + slot, position, battalion.stats.health)
             })
             .collect();
         battalion

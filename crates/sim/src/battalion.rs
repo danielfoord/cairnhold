@@ -93,6 +93,10 @@ pub struct Battalion {
     /// What its rank gives, once it has one.
     pub(crate) gives: Option<Rank>,
     pub(crate) led: Option<Led>,
+    /// What the fallen nearby add to the damage it does, in percent.
+    pub(crate) fed: u32,
+    /// Ticks until it is gone, if it was called for a while.
+    pub(crate) fades: Option<u32>,
     /// Ticks until each ability that a hero used can be used again.
     pub(crate) reloads: BTreeMap<String, u32>,
     /// Full health before any level added to it.
@@ -172,6 +176,8 @@ impl Battalion {
             rank: 0,
             gives: None,
             led: None,
+            fed: 0,
+            fades: None,
             reloads: BTreeMap::new(),
             own_health: stats.health,
             replace_in: 0,

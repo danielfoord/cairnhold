@@ -293,6 +293,10 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     if stats.gate {
         uses.push("Opens for your soldiers only. Place it in a wall".into());
     }
+    if let Some(leads) = stats.leads {
+        let range = leads.range.to_f32();
+        uses.push(format!("Battalions within {range} m fight better"));
+    }
     if stats.haven {
         uses.push("Battalions get new soldiers near it".into());
     }
@@ -506,6 +510,12 @@ fn description(sim: &Sim, battalion: &Battalion) -> String {
     let mut parts = vec![mood];
     if battalion.led().is_some() {
         parts.push("led".into());
+    }
+    if battalion.fed() > 0 {
+        parts.push(format!("damage +{}%", battalion.fed()));
+    }
+    if let Some(left) = battalion.fades_in() {
+        parts.push(format!("gone in {:.0} s", left.to_f32()));
     }
     parts.extend(battalion.abilities().map(|ability| ability.name.clone()));
     if battalion.rank() > 0 && !battalion.is_hero() {

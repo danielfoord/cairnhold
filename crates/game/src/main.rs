@@ -271,7 +271,7 @@ fn found_town(sim: &mut Sim) {
     let buildings = &sim.data().buildings;
     let kinds: Vec<String> = buildings
         .iter()
-        .filter(|(_, stats)| stats.faction == faction && !stats.haven)
+        .filter(|(_, stats)| stats.faction == faction && !stats.haven && !stats.raised)
         .map(|(kind, _)| kind.clone())
         .collect();
     let place = Vec2::from_ints(122, 66);

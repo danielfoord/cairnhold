@@ -38,7 +38,8 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
         Faction::HollowCourt => [ROOT * 1.1, ROOT.lerp(MOSS, 0.55)],
     };
     yard(&mut f, size, ground);
-    if faction == Faction::HollowCourt {
+    // A barrow covers all of its yard.
+    if faction == Faction::HollowCourt && !stats.raised {
         moss(&mut f, size);
     }
     match kind {
@@ -56,6 +57,7 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
         "thorn_hollow" => thorn_hollow(&mut f),
         "stag_ring" => stag_ring(&mut f),
         "ember_hoard" => ember_hoard(&mut f),
+        "barrow" => barrow(&mut f),
         _ => return None,
     }
     Some(f.build())
@@ -903,6 +905,42 @@ fn rootdelve(f: &mut Builder) {
         f.blob(at, v(1.0, 0.7, 1.0) * size, Quat::IDENTITY, ROOT);
         crystals(f, at + Vec3::Y * 0.3 * size, size);
     }
+}
+
+/// A mound over the dead, with standing stones and a pair of antlers on top.
+fn barrow(f: &mut Builder) {
+    f.blob(
+        Vec3::Y * 0.1,
+        v(1.95, 1.25, 1.95),
+        Quat::IDENTITY,
+        MOSS * 1.1,
+    );
+    f.blob(
+        v(0.0, 0.45, 1.35),
+        v(0.55, 0.60, 0.50),
+        Quat::IDENTITY,
+        DARK,
+    );
+    for side in [-1.0, 1.0] {
+        let foot = v(0.62 * side, 0.0, 1.65);
+        f.limb(foot, foot + Vec3::Y * 1.15, [0.20, 0.16], STONE);
+        let points = [
+            v(0.08, 1.2, 0.0),
+            v(0.45, 1.9, 0.05),
+            v(0.85, 2.5, 0.0),
+            v(0.80, 3.1, -0.1),
+        ]
+        .map(|at| v(at.x * side, at.y, at.z));
+        for pair in points.windows(2) {
+            f.limb(pair[0], pair[1], [0.09, 0.07], BONE);
+        }
+        for (from, out) in [(1, v(0.1, 0.55, 0.30)), (2, v(0.45, 0.35, 0.1))] {
+            let tip = points[from] + v(out.x * side, out.y, out.z);
+            f.limb(points[from], tip, [0.06, 0.01], BONE);
+        }
+    }
+    f.limb(v(-0.8, 1.2, 1.65), v(0.8, 1.2, 1.65), [0.17, 0.17], STONE);
+    f.blob(v(0.0, 0.55, 1.62), Vec3::splat(0.14), Quat::IDENTITY, AMBER);
 }
 
 fn crystals(f: &mut Builder, at: Vec3, size: f32) {

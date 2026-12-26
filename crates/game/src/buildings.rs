@@ -313,7 +313,7 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
         .data()
         .buildings
         .iter()
-        .filter(|(_, stats)| Some(stats.faction) == faction)
+        .filter(|(_, stats)| Some(stats.faction) == faction && !stats.raised)
         .collect();
     own.sort_by_key(|(_, stats)| (stats.cost, &stats.name));
     let list = (

@@ -219,6 +219,9 @@ pub fn spawn(
         }
     }
     commands.insert_resource(GroundMaterialHandle(ground));
+    if !map.has_river() {
+        return;
+    }
     commands.spawn((
         Mesh3d(meshes.add(water_mesh(map))),
         MeshMaterial3d(waters.add(WaterMaterial {

@@ -163,7 +163,7 @@ impl<'a> View<'a> {
 
     /// Where fortresses can be at the start. Everyone knows the map.
     pub fn starts(&self) -> impl Iterator<Item = Vec2> + use<> {
-        crate::skirmish::starts()
+        self.sim.map.place().starts()
     }
 
     /// Whether the player has researched an upgrade.

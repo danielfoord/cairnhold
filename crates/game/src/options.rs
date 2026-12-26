@@ -6,9 +6,10 @@ use bevy::math::UVec2;
 
 use crate::settings::Preset;
 use cairnhold_ai::Skill;
+use cairnhold_sim::Place;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -24,7 +25,8 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --reveal      show the whole map, as --fight does
   --skip        start this many seconds into the match, such as 160 to see a flood come
   --size        the window's size, such as 1920x1080
-  --level       how well the opponent plays. Medium if left out";
+  --level       how well the opponent plays. Medium if left out
+  --map         where the match is played. The valley if left out";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,12 +54,14 @@ pub struct Options {
     pub skip: u32,
     pub size: Option<UVec2>,
     pub level: Option<Skill>,
+    pub place: Place,
 }
 
 impl Options {
     /// Whether the match is set up to look at something, without an opponent who acts.
     pub fn is_scene(&self) -> bool {
-        self.bench || self.fight || self.town || self.upgraded || self.reveal
+        let in_valley = self.place == Place::Valley;
+        self.bench || self.fight || self.town || self.upgraded || self.reveal && in_valley
     }
 
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
@@ -89,6 +93,10 @@ impl Options {
                     let skill = Skill::parse(&name);
                     options.level = Some(skill.ok_or(format!("unknown level: {name}"))?);
                 }
+                "--map" => {
+                    let name = value()?;
+                    options.place = Place::parse(&name).ok_or(format!("unknown map: {name}"))?;
+                }
                 "--quality" => {
                     let name = value()?;
                     let preset = Preset::parse(&name);
@@ -96,6 +104,11 @@ impl Options {
                 }
                 _ => return Err(format!("unknown argument: {flag}")),
             }
+        }
+        let scene = options.bench || options.fight || options.town || options.upgraded;
+        if scene && options.place != Place::Valley {
+            let scenes = "--bench, --fight, --town and --upgraded";
+            return Err(format!("{scenes} are only in the valley"));
         }
         Ok(options)
     }
@@ -145,6 +158,16 @@ mod tests {
         let level = parse(&["--level", "hard"]).unwrap().level;
         assert_eq!(level, Some(Skill::Hard));
         assert!(parse(&["--level", "unfair"]).is_err());
+        assert_eq!(parse(&[]).unwrap().place, Place::Valley);
+        let place = parse(&["--map", "highland"]).unwrap().place;
+        assert_eq!(place, Place::Highland);
+        assert!(parse(&["--map", "moon"]).is_err());
+        assert!(parse(&["--map", "highland", "--town"]).is_err());
+        assert!(
+            !parse(&["--map", "highland", "--reveal"])
+                .unwrap()
+                .is_scene()
+        );
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
         let view = options.view.unwrap();

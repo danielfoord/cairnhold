@@ -8,13 +8,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use battle::Scenario;
-use cairnhold_sim::GameData;
+use cairnhold_sim::{GameData, Place};
 
 const USAGE: &str = "usage: cairnhold-headless SCENARIO [--seed N] [--units FILE] [--out FILE]
        cairnhold-headless --matchups N [--units FILE] [--out FILE]
-       cairnhold-headless --skirmish MINUTES [--seed N] [--out FILE]
-       cairnhold-headless --matches N [--out FILE]
-       cairnhold-headless --levels N [--out FILE]";
+       cairnhold-headless --skirmish MINUTES [--map MAP] [--seed N] [--out FILE]
+       cairnhold-headless --matches N [--map MAP] [--out FILE]
+       cairnhold-headless --levels N [--map MAP] [--out FILE]
+
+MAP is valley or highland.";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Task {
@@ -38,6 +40,8 @@ enum Task {
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
     task: Task,
+    /// Where whole matches are played.
+    place: Place,
     /// Battalion stats to use in place of the game's own.
     units: Option<PathBuf>,
     /// Written to the terminal if there is none.
@@ -48,6 +52,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let (mut scenario, mut seed, mut out) = (None, 0, None);
     let (mut matchups, mut units) = (None, None);
     let (mut skirmish, mut matches, mut levels) = (None, None, None);
+    let mut place = None;
     let number = |flag: &str, value: Option<String>| -> Result<u64, String> {
         let value = value.ok_or(format!("{flag} needs a number"))?;
         value
@@ -61,6 +66,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
             "--matchups" => matchups = Some(number(&arg, args.next())?),
             "--matches" => matches = Some(number(&arg, args.next())?),
             "--levels" => levels = Some(number(&arg, args.next())?),
+            "--map" => {
+                let name = args.next().ok_or("--map needs a name")?;
+                place = Some(Place::parse(&name).ok_or(format!("unknown map: {name}"))?);
+            }
             "--skirmish" => skirmish = Some(number(&arg, args.next())?),
             "--units" => units = Some(args.next().ok_or("--units needs a file")?.into()),
             "--out" => out = Some(args.next().ok_or("--out needs a file")?.into()),
@@ -81,7 +90,16 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
         if matches!(task, Task::Matches(0) | Task::Levels(0)) {
             return Err("--matches and --levels must be above 0".into());
         }
-        return Ok(Options { task, units, out });
+        let place = place.unwrap_or_default();
+        return Ok(Options {
+            task,
+            place,
+            units,
+            out,
+        });
+    }
+    if place.is_some() {
+        return Err("--map is for whole matches".into());
     }
     let task = match (scenario, matchups) {
         (Some(scenario), None) => Task::Battle { scenario, seed },
@@ -90,7 +108,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
         (Some(_), Some(_)) => return Err("a scenario or matchups, not both".into()),
         (None, None) => return Err("which scenario?".into()),
     };
-    Ok(Options { task, units, out })
+    let place = Place::default();
+    Ok(Options {
+        task,
+        place,
+        units,
+        out,
+    })
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -116,9 +140,9 @@ fn run(options: &Options) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     let text = match &options.task {
         Task::Battle { scenario, seed } => battle(scenario, *seed, &data)?,
-        Task::Matches(rounds) => skirmish::matches(*rounds),
-        Task::Levels(rounds) => skirmish::levels(*rounds),
-        Task::Skirmish { minutes, seed } => skirmish::table(*minutes, *seed),
+        Task::Matches(rounds) => skirmish::matches(options.place, *rounds),
+        Task::Levels(rounds) => skirmish::levels(options.place, *rounds),
+        Task::Skirmish { minutes, seed } => skirmish::table(options.place, *minutes, *seed),
         Task::Matchups(rounds) => matchups::table(&data, *rounds)?,
     };
     match &options.out {
@@ -157,6 +181,7 @@ mod tests {
     fn reads_scenario_seed_and_output() {
         let options = parse_all(&["--out", "b.json", "a.ron", "--seed", "9"]);
         let expected = Options {
+            place: Place::default(),
             task: Task::Battle {
                 scenario: "a.ron".into(),
                 seed: 9,
@@ -167,11 +192,22 @@ mod tests {
         assert_eq!(options, Ok(expected));
         let options = parse_all(&["--matchups", "5", "--units", "u.ron"]);
         let expected = Options {
+            place: Place::default(),
             task: Task::Matchups(5),
             units: Some("u.ron".into()),
             out: None,
         };
         assert_eq!(options, Ok(expected));
+    }
+
+    #[test]
+    fn whole_matches_can_be_in_the_highland() {
+        for (args, place) in [
+            (&["--matches", "2"][..], Place::Valley),
+            (&["--matches", "2", "--map", "highland"], Place::Highland),
+        ] {
+            assert_eq!(parse_all(args).unwrap().place, place);
+        }
     }
 
     #[test]
@@ -184,6 +220,8 @@ mod tests {
             &["a.ron", "b.ron"],
             &["a.ron", "--matchups", "5"],
             &["--matchups", "0"],
+            &["--matches", "2", "--map", "moon"],
+            &["a.ron", "--map", "highland"],
         ] {
             assert!(parse_all(args).is_err(), "accepted {args:?}");
         }

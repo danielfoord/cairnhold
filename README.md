@@ -40,6 +40,7 @@ task run
 
 This starts a match against a computer player. `task run -- --level hard` picks how well it
 plays: `easy`, `medium` or `hard`. It gets no help at any level, and only decides better.
+`--map highland` plays in the highland instead of the valley.
 
 The first build compiles Bevy, which takes several minutes and about 2 GB of
 disk. Later builds take seconds.
@@ -56,6 +57,7 @@ disk. Later builds take seconds.
 - `task headless -- --matches 10`: play ten whole matches for each pairing of factions,
   and count who wins.
 - `task headless -- --levels 3`: the same between the levels of computer players.
+  Whole matches take `--map highland` too.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
 - `task bench:all`: the same, with each graphics preset.
 - `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.

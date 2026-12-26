@@ -55,7 +55,7 @@ fn wanted(stats: &BuildingStats, site: Site) -> impl Iterator<Item = Cell> + use
 struct Claimed(Vec<bool>);
 
 impl Claimed {
-    fn by(map: &Map, buildings: &[Building]) -> Self {
+    fn by<'a>(map: &Map, buildings: impl Iterator<Item = &'a Building>) -> Self {
         let mut claimed = Self(vec![false; (map.width() * map.height()) as usize]);
         for building in buildings {
             claimed.claim(map, &building.stats, building.site);
@@ -102,14 +102,24 @@ impl Building {
 impl Sim {
     /// The land that a new building would get at a site.
     pub fn would_claim(&self, kind: &str, site: Site) -> Option<Claim> {
+        self.claim_among(self.buildings.iter(), kind, site)
+    }
+
+    /// The same, if these were all the buildings there are.
+    pub(crate) fn claim_among<'a>(
+        &self,
+        buildings: impl Iterator<Item = &'a Building>,
+        kind: &str,
+        site: Site,
+    ) -> Option<Claim> {
         let stats = self.data.buildings.get(kind)?;
-        let mut claimed = Claimed::by(&self.map, &self.buildings);
+        let mut claimed = Claimed::by(&self.map, buildings);
         Some(claimed.claim(&self.map, stats, site))
     }
 
     /// Shares the land out again, after buildings have come or gone.
     pub(crate) fn share_land(&mut self) {
-        let mut claimed = Claimed::by(&self.map, &[]);
+        let mut claimed = Claimed::by(&self.map, std::iter::empty());
         for building in &mut self.buildings {
             building.claim = claimed.claim(&self.map, &building.stats, building.site);
         }

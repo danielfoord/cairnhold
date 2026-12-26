@@ -52,6 +52,11 @@ pub struct Options {
 }
 
 impl Options {
+    /// Whether the match is set up to look at something, without an opponent who acts.
+    pub fn is_scene(&self) -> bool {
+        self.bench || self.fight || self.town || self.upgraded || self.reveal
+    }
+
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         let mut args = args.into_iter();

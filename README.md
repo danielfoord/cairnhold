@@ -38,6 +38,8 @@ cd cairnhold
 task run
 ```
 
+This starts a match against a computer player.
+
 The first build compiles Bevy, which takes several minutes and about 2 GB of
 disk. Later builds take seconds.
 
@@ -48,6 +50,8 @@ disk. Later builds take seconds.
   `--view 96,96,30,45` starts the camera at a place, in metres and degrees.
 - `task headless -- data/scenarios/skirmish.ron --seed 3`: play a battle without a
   window and write the result as JSON. `--out FILE` writes it to a file.
+- `task headless -- --skirmish 10`: have two computer players play for ten minutes, and
+  show how they grow. `--seed 3` picks another valley.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
 - `task bench:all`: the same, with each graphics preset.
 - `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.
@@ -78,11 +82,15 @@ disk. Later builds take seconds.
   the ground or a battalion to say where new ones go.
 - Upgrades: research them in a Hammer Mill, then select battalions and buy them at the
   bottom right
+- Powers: P opens the list. Click one to choose it, click it again to aim, then click
+  the ground
+- Toll Posts: keep a battalion beside one until the ring is full. It pays its owner
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout
 
 - `crates/sim`: the rules of the game. Deterministic, and doesn't use Bevy.
+- `crates/ai`: computer players. They see and command what a player does.
 - `crates/game`: the window: rendering, input and interface.
 - `crates/headless`: plays battles from `data/scenarios` without a window.
 - `crates/game/assets`: model files that the game loads.

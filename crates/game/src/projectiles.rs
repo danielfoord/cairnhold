@@ -156,7 +156,7 @@ fn follow_match(
         let from = place(projectile.from, if is_rock { 6.0 } else { HANDS });
         let shape = match projectile.faction {
             _ if is_rock => &shapes.rock,
-            Faction::Valemark => &shapes.arrow,
+            Faction::Valemark | Faction::Neutral => &shapes.arrow,
             Faction::HollowCourt => &shapes.burr,
         };
         let mut shot = commands.spawn((

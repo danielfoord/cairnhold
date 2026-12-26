@@ -237,6 +237,7 @@ mod tests {
         assert_eq!(rosters(&data).len(), 2);
         let rest = data.battalions.values();
         let rest = rest.filter(|stats| !stats.grounded && stats.hero.is_none());
+        let rest = rest.filter(|stats| stats.faction != cairnhold_sim::Faction::Neutral);
         assert_eq!(rest.count(), 8);
     }
 

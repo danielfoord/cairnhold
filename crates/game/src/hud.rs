@@ -9,8 +9,8 @@ use bevy::{
     window::PrimaryWindow,
 };
 use cairnhold_sim::{
-    Battalion, BattalionId, BuildingId, BuildingStats, Forecast, Fx, GameData, River, Sim,
-    TICKS_PER_SECOND,
+    Battalion, BattalionId, Building, BuildingId, BuildingStats, Faction, Forecast, Fx, GameData,
+    River, Sim, TICKS_PER_SECOND,
 };
 
 use crate::{
@@ -18,7 +18,7 @@ use crate::{
     buildings::GOLD,
     menu::{EDGE, FAINT, PANEL, TEXT, button_in, button_look, label},
     selection::{PLAYER, Selection},
-    training::{Action, selected, status},
+    training::{Action, building_where, selected, status},
 };
 
 /// The smallest window that everything fits in.
@@ -250,14 +250,41 @@ fn write_river(current: Res<Match>, line: Single<(&mut Text, &mut TextColor), Wi
     color.set_if_neq(TextColor(if is_near { WARNING } else { TEXT }));
 }
 
-fn show_tips(buttons: Query<(&Hovered, &About)>, mut tips: Query<(&Tip, &mut Text)>) {
+fn show_tips(
+    buttons: Query<(&Hovered, &About)>,
+    interface: Interface,
+    window: Query<&Window, With<PrimaryWindow>>,
+    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    current: Res<Match>,
+    mut tips: Query<(&Tip, &mut Text)>,
+) {
     let about = buttons.iter().find(|(hovered, _)| hovered.get());
-    for (tip, mut text) in &mut tips {
-        write(
-            &mut text,
-            about.map_or(&tip.0, |(_, about)| &about.0).clone(),
-        );
+    let mut about = about.map(|(_, about)| about.0.clone());
+    if about.is_none()
+        && !interface.is_under_pointer()
+        && let (Ok(window), Ok((camera, eye))) = (window.single(), camera.single())
+        && let Some(pointer) = window.cursor_position()
+        && let Ok(ray) = camera.viewport_to_world(eye, pointer)
+    {
+        about = about_place(&current.0, ray);
     }
+    for (tip, mut text) in &mut tips {
+        write(&mut text, about.as_ref().unwrap_or(&tip.0).clone());
+    }
+}
+
+/// What an outpost or a lair along a line of sight is for.
+fn about_place(sim: &Sim, ray: Ray3d) -> Option<String> {
+    let neutral = |b: &Building| b.stats().faction == Faction::Neutral;
+    let building = sim
+        .view(PLAYER)
+        .building(building_where(sim, ray, neutral)?)?;
+    let stats = building.stats();
+    Some(format!(
+        "{}: {}",
+        stats.name,
+        about_building(sim.data(), stats)
+    ))
 }
 
 /// What a building is for.
@@ -283,6 +310,18 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     }
     if stats.command_points > 0 {
         uses.push(format!("Army limit +{}", stats.command_points));
+    }
+    if let Some(outpost) = stats.outpost {
+        let seconds = outpost.seconds.to_f32();
+        uses.push(format!(
+            "Hold the ground around it for {seconds} s to take it"
+        ));
+    }
+    if let Some(lair) = &stats.lair {
+        let worth = lair.chests * lair.worth;
+        uses.push(format!(
+            "Destroy it, then pick up its chests, worth {worth} in all"
+        ));
     }
     if stats.wall {
         uses.push("Nobody gets through it. Drag to place it. This is the price of 2 m".into());

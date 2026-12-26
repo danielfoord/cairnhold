@@ -7,7 +7,7 @@ use bevy::{
     ui::RelativeCursorPosition,
     window::PrimaryWindow,
 };
-use cairnhold_sim::{CELL_SIZE, Cell, Destination, Ground, Map, River, View};
+use cairnhold_sim::{CELL_SIZE, Cell, Destination, Ground, Map, PlayerId, River, View};
 
 use crate::{
     Match,
@@ -26,6 +26,8 @@ const FINE: i32 = 2;
 const RATE: f32 = 20.0;
 const OURS: [u8; 4] = [115, 255, 230, 255];
 const THEIRS: [u8; 4] = [255, 82, 56, 255];
+const NOBODYS: [u8; 4] = [236, 214, 150, 255];
+const GOLD: [u8; 4] = [255, 196, 40, 255];
 const CHOSEN: [u8; 4] = [255, 255, 255, 255];
 const DARK: [u8; 4] = [8, 12, 12, 220];
 const SIGHT: [u8; 4] = [255, 244, 214, 200];
@@ -195,17 +197,18 @@ impl Canvas {
 fn marks(map: &Map, view: View, selection: &Selection, sight: Option<[Vec2; 4]>) -> Vec<u8> {
     let mut canvas = Canvas::new(map);
     let metres = |at: cairnhold_sim::Vec2| Vec2::new(at.x.to_f32(), at.y.to_f32());
-    let side = |ours: bool, chosen: bool| match (ours, chosen) {
-        (_, true) => CHOSEN,
-        (true, _) => OURS,
-        (false, _) => THEIRS,
+    let side = |owner: PlayerId, chosen: bool| match owner {
+        _ if chosen => CHOSEN,
+        PLAYER => OURS,
+        PlayerId::NOBODY => NOBODYS,
+        _ => THEIRS,
     };
     for building in view.buildings() {
         let extent = building.site().extent(building.stats().size);
         let half = Vec2::new(extent.0 as f32, extent.1 as f32) * CELL_SIZE as f32 / 2.0;
         let chosen = selection.building() == Some(building.id());
         let middle = metres(building.position());
-        let color = side(building.owner() == PLAYER, chosen);
+        let color = side(building.owner(), chosen);
         if building.stats().wall {
             canvas.rectangle(middle, half * 0.9, color);
             continue;
@@ -217,7 +220,10 @@ fn marks(map: &Map, view: View, selection: &Selection, sight: Option<[Vec2; 4]>)
         let chosen = selection.battalions().contains(&battalion.id());
         let middle = metres(battalion.position());
         canvas.disc(middle, 6.5, DARK);
-        canvas.disc(middle, 4.6, side(battalion.owner() == PLAYER, chosen));
+        canvas.disc(middle, 4.6, side(battalion.owner(), chosen));
+    }
+    for chest in view.chests() {
+        canvas.disc(metres(chest.at), 2.5, GOLD);
     }
     if let Some(corners) = sight {
         for (i, &from) in corners.iter().enumerate() {

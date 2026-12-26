@@ -12,6 +12,7 @@ mod menu;
 mod minimap;
 mod models;
 mod mounts;
+mod neutral;
 mod noise;
 mod options;
 #[cfg(test)]
@@ -44,6 +45,7 @@ use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use minimap::MinimapPlugin;
+use neutral::NeutralPlugin;
 use options::{Options, View};
 use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
@@ -132,6 +134,7 @@ fn main() -> AppExit {
             } else {
                 first_match()
             };
+            add_neutrals(&mut sim);
             if options.fight {
                 start_fight(&mut sim);
             }
@@ -182,7 +185,7 @@ fn main() -> AppExit {
             },
             TrainingPlugin,
         ))
-        .add_plugins(PowersPlugin)
+        .add_plugins((PowersPlugin, NeutralPlugin))
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match.run_if(loaded));
     if !windowless {
@@ -262,6 +265,23 @@ fn found_fortress(sim: &mut Sim, player: PlayerId) {
     if let Some(site) = sim.nearest_site(player, kind, Vec2::from_ints(east, north), turns) {
         sim.found(player, kind, site)
             .unwrap_or_else(|refusal| panic!("{refusal}"));
+    }
+}
+
+/// Puts outposts and lairs around the valley, as many on the way of each player.
+fn add_neutrals(sim: &mut Sim) {
+    for (kind, east, north, turns) in [
+        ("toll_post", 50, 48, 1),
+        ("toll_post", 50, 134, 1),
+        ("reaver_camp", 40, 90, 1),
+        ("reaver_camp", 160, 102, 3),
+        ("reaver_camp", 172, 70, 3),
+    ] {
+        let near = Vec2::from_ints(east, north);
+        if let Some(site) = sim.nearest_site(PlayerId::NOBODY, kind, near, turns) {
+            sim.found(PlayerId::NOBODY, kind, site)
+                .unwrap_or_else(|refusal| panic!("{refusal}"));
+        }
     }
 }
 

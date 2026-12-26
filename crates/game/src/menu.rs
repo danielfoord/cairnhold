@@ -40,6 +40,7 @@ pub enum Item {
     Shadows,
     Grass,
     Trees,
+    Reflections,
     Soldiers,
     SmoothEdges,
     FullScreen,
@@ -80,12 +81,13 @@ impl Plugin for MenuPlugin {
 }
 
 impl Item {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Preset,
         Self::Resolution,
         Self::Shadows,
         Self::Grass,
         Self::Trees,
+        Self::Reflections,
         Self::Soldiers,
         Self::SmoothEdges,
         Self::FullScreen,
@@ -101,6 +103,7 @@ impl Item {
             Self::Shadows => "Shadows",
             Self::Grass => "Grass",
             Self::Trees => "Trees",
+            Self::Reflections => "Reflections",
             Self::Soldiers => "Detailed soldiers",
             Self::SmoothEdges => "Smooth edges",
             Self::FullScreen => "Full screen",
@@ -122,6 +125,7 @@ impl Item {
             Self::Shadows => format!("{:?}", quality.shadows),
             Self::Grass => format!("{:?}", quality.grass),
             Self::Trees => if quality.full_trees { "High" } else { "Low" }.into(),
+            Self::Reflections => on(quality.reflections),
             Self::Soldiers => format!("within {} m", quality.soldier_detail),
             Self::SmoothEdges => on(quality.smooth_edges),
             Self::FullScreen => on(settings.full_screen),
@@ -151,6 +155,7 @@ impl Item {
             Self::Shadows => quality.shadows = next(&LEVELS, quality.shadows, by),
             Self::Grass => quality.grass = next(&LEVELS, quality.grass, by),
             Self::Trees => quality.full_trees ^= true,
+            Self::Reflections => quality.reflections ^= true,
             Self::Soldiers => {
                 quality.soldier_detail = next_number(&[15, 25, 40, 80], quality.soldier_detail, by)
             }

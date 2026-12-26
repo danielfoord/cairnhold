@@ -21,6 +21,7 @@ mod scenery;
 mod screenshot;
 mod selection;
 mod settings;
+mod sky;
 mod soldiers;
 mod terrain;
 mod training;
@@ -55,6 +56,9 @@ use training::TrainingPlugin;
 
 /// Colour of the far distance.
 const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
+
+/// Towards the sun: low in the west, for long shadows and warm light.
+const SUN: Vec3 = Vec3::new(-8.0, 6.5, -3.0);
 
 /// The running match, advanced at a fixed rate whatever the frame rate.
 #[derive(Resource)]
@@ -149,11 +153,6 @@ fn main() -> AppExit {
             }
             sim
         }))
-        .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.62, 0.76, 1.0),
-            brightness: 620.0,
-            ..default()
-        })
         .add_plugins((
             LoadingPlugin,
             SettingsPlugin { settings },
@@ -312,8 +311,7 @@ fn step_match(mut current: ResMut<Match>) {
 }
 
 fn spawn_light(mut commands: Commands) {
-    // Low in the west, for long shadows and warm light. The settings say which
-    // shadows it casts.
+    // The settings say which shadows it casts.
     commands.spawn((
         DirectionalLight {
             color: Color::srgb(1.0, 0.86, 0.68),
@@ -321,6 +319,6 @@ fn spawn_light(mut commands: Commands) {
             ..default()
         },
         RenderLayers::from_layers(&[0, SHADOWS_ONLY]),
-        Transform::from_xyz(-8.0, 6.5, -3.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }

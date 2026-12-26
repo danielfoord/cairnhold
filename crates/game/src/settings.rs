@@ -10,7 +10,7 @@ use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     light::{
         CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap,
-        SimulationLightSystems,
+        EnvironmentMapLight, SimulationLightSystems,
     },
     prelude::*,
     render::render_resource::{
@@ -21,6 +21,7 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use crate::loading::world_made;
+use crate::sky::{self, Sky};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Level {
@@ -43,6 +44,8 @@ pub struct Quality {
     pub shadows: Level,
     pub grass: Level,
     pub full_trees: bool,
+    /// Whether shiny things show the sky.
+    pub reflections: bool,
     /// Metres from the camera within which soldiers have all their detail.
     pub soldier_detail: u32,
     /// Percent of the window's own resolution, each way.
@@ -76,6 +79,7 @@ impl Preset {
                 shadows: Level::Off,
                 grass: Level::Off,
                 full_trees: false,
+                reflections: false,
                 soldier_detail: 15,
                 resolution: 50,
                 smooth_edges: false,
@@ -84,6 +88,7 @@ impl Preset {
                 shadows: Level::Low,
                 grass: Level::Low,
                 full_trees: false,
+                reflections: true,
                 soldier_detail: 25,
                 resolution: 75,
                 smooth_edges: true,
@@ -92,6 +97,7 @@ impl Preset {
                 shadows: Level::High,
                 grass: Level::High,
                 full_trees: true,
+                reflections: true,
                 soldier_detail: 40,
                 resolution: 100,
                 smooth_edges: true,
@@ -208,12 +214,13 @@ pub struct SettingsPlugin {
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.settings.clone())
+            .init_resource::<Sky>()
             .add_plugins(FrameTimeDiagnosticsPlugin::default())
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
                 (
-                    (set_shadows, set_grass, set_trees, set_edges)
+                    (set_shadows, set_grass, set_trees, set_edges, set_sky)
                         .run_if(world_made.and_then(resource_changed::<Settings>)),
                     set_window.run_if(resource_changed::<Settings>),
                     fit_screen,
@@ -266,6 +273,22 @@ fn setup(mut commands: Commands, window: Query<(), With<PrimaryWindow>>) {
         },
         GlobalZIndex(50),
     ));
+}
+
+fn set_sky(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    sky: Res<Sky>,
+    camera: Single<Entity, With<Camera3d>>,
+) {
+    let mut camera = commands.entity(*camera);
+    if settings.quality.reflections {
+        camera.insert(sky.0.clone());
+        commands.insert_resource(GlobalAmbientLight::NONE);
+    } else {
+        camera.remove::<EnvironmentMapLight>();
+        commands.insert_resource(sky::EVEN_LIGHT);
+    }
 }
 
 fn set_shadows(
@@ -590,6 +613,28 @@ mod tests {
             UVec2::new(1920, 1080)
         );
         assert_eq!(drawn_size(UVec2::ZERO, 50), UVec2::ONE);
+    }
+
+    #[test]
+    fn light_comes_from_the_sky_or_evenly_but_never_both() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Sky>()
+            .init_resource::<Settings>()
+            .add_systems(Update, set_sky);
+        let camera = app.world_mut().spawn(Camera3d::default()).id();
+        for on in [true, false, true] {
+            app.world_mut()
+                .resource_mut::<Settings>()
+                .quality
+                .reflections = on;
+            app.update();
+            let world = app.world();
+            assert_eq!(world.get::<EnvironmentMapLight>(camera).is_some(), on);
+            let even = world.resource::<GlobalAmbientLight>().brightness;
+            assert_eq!(even > 0.0, !on);
+        }
     }
 
     #[test]

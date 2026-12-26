@@ -302,8 +302,6 @@ def finish(m, images, size):
     color = np.clip(images["color"][:, :3], 0, 1)
     light = color @ [.21, .72, .07]
     color = light[:, None] + (color - light[:, None]) * 1.12
-    # Without anything to reflect, pale steel would look like plaster.
-    color *= 1 - .45 * np.clip(images["extra"][:, 1:2], 0, 1)
 
     def texture(name, pixels, srgb, half=False):
         n = tree.nodes.new("ShaderNodeTexImage")

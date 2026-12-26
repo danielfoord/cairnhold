@@ -146,7 +146,7 @@ static MODELS: [Model; 2] = [
             normal: None,
         },
         fires: &[0.0],
-        metal: 0.25,
+        metal: 1.0,
     },
     Model {
         file: "models/rootstag.glb",

@@ -10,9 +10,8 @@ use crate::{
     Match,
     builder::Builder,
     loading::{MakeWorld, world_made},
-    mounts::{self, fordlance},
+    riders::{Kind, Rider, Riders},
     settings::Settings,
-    stag::{Stag, Stags},
     step_match,
     terrain::point,
     walls::standing_height,
@@ -27,7 +26,7 @@ const FALL: f32 = 0.5;
 const GONE: f32 = 12.0;
 
 /// Of better blades, bright enough to tell from above.
-pub const RIVER_STEEL: Vec3 = Vec3::new(0.85, 1.20, 1.45);
+const RIVER_STEEL: Vec3 = Vec3::new(0.85, 1.20, 1.45);
 pub const FLINT: Vec3 = Vec3::new(0.72, 1.00, 0.88);
 
 /// How much larger a giant is than a soldier.
@@ -111,12 +110,11 @@ fn look(stats: &BattalionStats) -> Look {
     (stats.faction, role)
 }
 
-/// All but Rootstags, which come from a model file: see `stag`.
-const LOOKS: [Look; 9] = [
+/// All but riders, who come from model files: see `riders`.
+const LOOKS: [Look; 8] = [
     (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
-    (Faction::Valemark, Role::Rider),
     (Faction::HollowCourt, Role::Foot),
     (Faction::HollowCourt, Role::Pike),
     (Faction::HollowCourt, Role::Shooter),
@@ -124,13 +122,18 @@ const LOOKS: [Look; 9] = [
     (Faction::HollowCourt, Role::Giant),
 ];
 
-const ROOTSTAG: Look = (Faction::HollowCourt, Role::Rider);
+fn rider(look: Look) -> Option<Kind> {
+    match look {
+        (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
+        (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
+        _ => None,
+    }
+}
 
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (Faction::Valemark, Role::Rider) => fordlance(phase, coarse, gear),
-        ROOTSTAG => unreachable!("Rootstags come from a model file"),
+        (_, Role::Rider) => unreachable!("riders come from model files"),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
     }
@@ -182,12 +185,12 @@ pub struct Drawn {
 
 #[cfg(test)]
 impl Drawn {
-    /// A Rootstag who stands still.
+    /// A rider who stands still.
     pub fn for_test(id: u32, battalion: BattalionId, struck: f32, next_blow: Option<f32>) -> Self {
         Self {
             id,
             battalion,
-            look: ROOTSTAG,
+            look: (Faction::HollowCourt, Role::Rider),
             gear: Gear::default(),
             from: Vec2::ZERO,
             to: Vec2::ZERO,
@@ -227,7 +230,7 @@ fn follow_match(
     current: Res<Match>,
     mut figures: ResMut<Figures>,
     mut meshes: ResMut<Assets<Mesh>>,
-    stags: Res<Stags>,
+    riders: Res<Riders>,
     fixed: Res<Time<Fixed>>,
     mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
@@ -241,7 +244,7 @@ fn follow_match(
             weapon: battalion.has_better_weapons(),
             armour: battalion.has_better_armour(),
         };
-        if look != ROOTSTAG && figures.of(look, gear, false).is_none() {
+        if rider(look).is_none() && figures.of(look, gear, false).is_none() {
             figures.make(&mut meshes, look, gear);
         }
         for soldier in battalion.soldiers() {
@@ -313,8 +316,8 @@ fn follow_match(
                 },
             },
         ));
-        if look == ROOTSTAG {
-            soldier.insert(stags.body());
+        if let Some(kind) = rider(look) {
+            soldier.insert(riders.body(kind));
         } else if let Some(figure) = figures.of(look, gear, true) {
             soldier.insert((
                 Mesh3d(figure.standing.clone()),
@@ -366,7 +369,6 @@ fn animate(
         };
         let picture = if walking {
             let cycle = match drawn.look.1 {
-                Role::Rider => mounts::STRIDE,
                 Role::Giant => CYCLE * GIANT,
                 _ => CYCLE,
             };
@@ -391,7 +393,7 @@ fn fall(
     mut commands: Commands,
     time: Res<Time>,
     current: Res<Match>,
-    mut fallen: Query<(Entity, &mut Fallen, &mut Transform, Has<Stag>)>,
+    mut fallen: Query<(Entity, &mut Fallen, &mut Transform, Has<Rider>)>,
 ) {
     for (entity, mut fallen, mut transform, acts) in &mut fallen {
         fallen.seconds += time.delta_secs();
@@ -1079,7 +1081,6 @@ mod tests {
     #[test]
     fn figures_stand_on_the_ground() {
         for (look, gear) in every_figure() {
-            let rides = look.1 == Role::Rider;
             for phase in [None, Some(0.0), Some(1.0), Some(2.5), Some(4.0)] {
                 for coarse in [false, true] {
                     let mesh = shape(look, phase, coarse, gear);
@@ -1088,12 +1089,7 @@ mod tests {
                         .and_then(|positions| positions.as_float3())
                         .unwrap();
                     let lowest = positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
-                    // All four hooves leave the ground for a moment in a gallop.
-                    let highest = if rides && phase.is_some() { 0.25 } else { 0.08 };
-                    assert!(
-                        (-0.05..highest).contains(&lowest),
-                        "lowest point at {lowest}"
-                    );
+                    assert!((-0.05..0.08).contains(&lowest), "lowest point at {lowest}");
                 }
             }
         }

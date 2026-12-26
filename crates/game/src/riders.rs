@@ -1,0 +1,805 @@
+//! Those who charge: models with skeletons. For each, a `derive.py` in `art` makes the
+//! file from the high-detail model, and a `rig.py` has its animations.
+
+use std::time::Duration;
+
+use bevy::{
+    gltf::{Gltf, GltfAssetLabel},
+    prelude::*,
+    world_serialization::WorldInstanceReady,
+};
+
+use crate::{
+    loading::{Awaited, MakeWorld, world_made},
+    settings::Settings,
+    soldiers::{Drawn, Fallen, Gear, MoveSoldiers},
+};
+
+/// Metres per second above which they gallop, and below which they stand.
+const GALLOPING: f32 = 3.0;
+const STANDING: f32 = 0.3;
+
+/// How bright a Rootstag's fire can be. It cools through these after death.
+const FIRES: [f32; 8] = [18.0, 11.0, 7.0, 4.0, 2.0, 0.9, 0.3, 0.0];
+/// Which one they start with, and with better antlers.
+const PLAIN: usize = 2;
+const UPGRADED: usize = 0;
+/// Seconds between one and the next.
+const COOLING: f32 = 0.6;
+/// Seconds after a blow that they stay ready for another.
+const WARY: f32 = 3.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Clip {
+    Die,
+    Gallop,
+    GoreLeft,
+    GoreRight,
+    Idle,
+    Paw,
+    /// Standing with an enemy in reach.
+    Ready,
+    Rear,
+    Stab,
+    Thrust,
+    Tumble,
+    Walk,
+}
+
+impl Clip {
+    /// Seconds to blend into it from another.
+    fn blend(self) -> f32 {
+        match self {
+            Clip::Die | Clip::Tumble => 0.10,
+            Clip::GoreLeft | Clip::GoreRight | Clip::Rear | Clip::Stab | Clip::Thrust => 0.14,
+            Clip::Gallop | Clip::Walk => 0.22,
+            Clip::Ready => 0.30,
+            Clip::Idle | Clip::Paw => 0.35,
+        }
+    }
+
+    fn repeats(self) -> bool {
+        matches!(self, Clip::Idle | Clip::Ready | Clip::Gallop | Clip::Walk)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    Fordlance,
+    #[default]
+    Rootstag,
+}
+
+/// What the file of one kind has in it. The numbers are as in its `rig.py`.
+struct Model {
+    file: &'static str,
+    /// Metres covered in one cycle of a gallop, and of a walk. The hooves would slide
+    /// otherwise.
+    stride: f32,
+    walk: f32,
+    /// In the order of the file, which goes by name.
+    clips: &'static [Clip],
+    /// Seconds that each blow takes, and when it lands.
+    blows: &'static [(Clip, f32, f32)],
+    /// One of these is drawn by lot for each blow.
+    lots: [Clip; 5],
+    /// Where the meshes are, close by and far away: plain, with better weapons, with
+    /// better armour, and with both.
+    meshes: [[usize; 2]; 4],
+    near: Textures,
+    far: Textures,
+    /// How bright the parts that glow can be.
+    fires: &'static [f32],
+    /// How much of the metal in the texture to use. There is nothing for metal to
+    /// reflect yet, so all of it would be black.
+    metal: f32,
+}
+
+/// Where the textures are in the file.
+struct Textures {
+    fire: Option<usize>,
+    color: usize,
+    rough: usize,
+    normal: Option<usize>,
+}
+
+static MODELS: [Model; 2] = [
+    Model {
+        file: "models/fordlance.glb",
+        stride: 5.2,
+        walk: 1.5,
+        clips: &[
+            Clip::Die,
+            Clip::Gallop,
+            Clip::Idle,
+            Clip::Paw,
+            Clip::Ready,
+            Clip::Rear,
+            Clip::Stab,
+            Clip::Thrust,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[
+            (Clip::Rear, 1.6, 0.74),
+            (Clip::Stab, 1.2, 0.46),
+            (Clip::Thrust, 1.2, 0.46),
+        ],
+        lots: [
+            Clip::Thrust,
+            Clip::Thrust,
+            Clip::Stab,
+            Clip::Stab,
+            Clip::Rear,
+        ],
+        meshes: [[4, 0], [7, 3], [5, 1], [6, 2]],
+        near: Textures {
+            fire: None,
+            normal: Some(2),
+            color: 3,
+            rough: 4,
+        },
+        far: Textures {
+            fire: None,
+            color: 0,
+            rough: 1,
+            normal: None,
+        },
+        fires: &[0.0],
+        metal: 0.25,
+    },
+    Model {
+        file: "models/rootstag.glb",
+        stride: 5.2,
+        walk: 1.3,
+        clips: &[
+            Clip::Die,
+            Clip::Gallop,
+            Clip::GoreLeft,
+            Clip::GoreRight,
+            Clip::Idle,
+            Clip::Paw,
+            Clip::Rear,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[
+            (Clip::Rear, 1.6, 0.72),
+            (Clip::GoreLeft, 1.3, 0.44),
+            (Clip::GoreRight, 1.3, 0.44),
+        ],
+        lots: [
+            Clip::GoreLeft,
+            Clip::GoreLeft,
+            Clip::GoreRight,
+            Clip::GoreRight,
+            Clip::Rear,
+        ],
+        // Better antlers only burn brighter.
+        meshes: [[1, 0]; 4],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 5,
+            rough: 6,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 1,
+            rough: 2,
+            normal: None,
+        },
+        fires: &FIRES,
+        metal: 0.0,
+    },
+];
+
+impl Kind {
+    fn model(self) -> &'static Model {
+        &MODELS[self as usize]
+    }
+}
+
+impl Model {
+    /// For a blow: how long it takes, and when it lands.
+    fn blow(&self, clip: Clip) -> Option<(f32, f32)> {
+        let blow = self.blows.iter().find(|blow| blow.0 == clip)?;
+        Some((blow.1, blow.2))
+    }
+
+    fn next_blow(&self, id: u32, count: u32) -> Clip {
+        self.lots[dice(id, count) as usize % self.lots.len()]
+    }
+
+    /// Where a clip is in the file.
+    fn place(&self, clip: Clip) -> Option<usize> {
+        self.clips.iter().position(|&known| known == clip)
+    }
+}
+
+/// Which of a model's `meshes` shows this.
+fn version(gear: Gear) -> usize {
+    usize::from(gear.weapon) + 2 * usize::from(gear.armour)
+}
+
+pub struct RidersPlugin;
+
+impl Plugin for RidersPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Riders>()
+            .add_systems(MakeWorld, load)
+            .add_systems(
+                Update,
+                (act, die, show)
+                    .chain()
+                    .after(MoveSoldiers)
+                    .run_if(world_made),
+            )
+            .add_observer(wake);
+    }
+}
+
+/// What all of one kind share.
+#[derive(Default)]
+struct Shared {
+    scene: Handle<WorldAsset>,
+    /// As in `Model`.
+    meshes: [[Handle<Mesh>; 2]; 4],
+    graph: Handle<AnimationGraph>,
+    /// In the order of the model's clips.
+    nodes: Vec<AnimationNodeIndex>,
+    /// For each of the model's fires, close by and far away.
+    materials: Vec<[Handle<StandardMaterial>; 2]>,
+}
+
+/// In the order of `Kind`.
+#[derive(Resource, Default)]
+pub struct Riders([Shared; 2]);
+
+impl Riders {
+    /// What to add to a soldier who is one.
+    pub fn body(&self, kind: Kind) -> impl Bundle + use<> {
+        let rider = Rider { kind, ..default() };
+        (WorldAssetRoot(self.0[kind as usize].scene.clone()), rider)
+    }
+}
+
+/// One rider and mount. The parts are unknown until the model has been put together.
+#[derive(Component, Default)]
+pub struct Rider {
+    kind: Kind,
+    parts: Option<Parts>,
+    clip: Option<Clip>,
+    /// Seconds since the clip began.
+    since: f32,
+    /// How many blows and rests so far, to vary them.
+    count: u32,
+    speed: f32,
+    /// The fire and the version of the mesh that show now.
+    shown: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Copy)]
+struct Parts {
+    player: Entity,
+    /// Close by, then far away.
+    meshes: [Entity; 2],
+}
+
+fn load(
+    mut riders: ResMut<Riders>,
+    mut awaited: ResMut<Awaited>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    assets: Res<AssetServer>,
+) {
+    riders.0 = MODELS.each_ref().map(|model| {
+        let file = model.file;
+        awaited.0.push(assets.load::<Gltf>(file).untyped());
+        let mut graph = AnimationGraph::new();
+        let clips = (0..model.clips.len())
+            .map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(file)));
+        let nodes = graph.add_clips(clips, 1.0, graph.root).collect();
+        let mesh =
+            |mesh| assets.load(GltfAssetLabel::Primitive { mesh, primitive: 0 }.from_asset(file));
+        let mut skins = |fire| {
+            [&model.near, &model.far]
+                .map(|textures| materials.add(skin(&assets, model, textures, fire)))
+        };
+        Shared {
+            scene: assets.load(GltfAssetLabel::Scene(0).from_asset(file)),
+            meshes: model.meshes.map(|pair| pair.map(mesh)),
+            graph: graphs.add(graph),
+            nodes,
+            materials: model.fires.iter().map(|&fire| skins(fire)).collect(),
+        }
+    });
+}
+
+fn skin(assets: &AssetServer, model: &Model, textures: &Textures, fire: f32) -> StandardMaterial {
+    let texture = |i: usize| assets.load(GltfAssetLabel::Texture(i).from_asset(model.file));
+    StandardMaterial {
+        base_color_texture: Some(texture(textures.color)),
+        normal_map_texture: textures.normal.map(texture),
+        metallic_roughness_texture: Some(texture(textures.rough)),
+        perceptual_roughness: 1.0,
+        metallic: model.metal,
+        emissive: LinearRgba::rgb(fire, fire, fire),
+        emissive_texture: textures.fire.map(texture),
+        // Ribs show their insides, and cloth has one side.
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    }
+}
+
+/// Finds the parts of a model that has just been put together.
+fn wake(
+    ready: On<WorldInstanceReady>,
+    mut commands: Commands,
+    shared: Res<Riders>,
+    mut riders: Query<&mut Rider>,
+    children: Query<&Children>,
+    players: Query<(), With<AnimationPlayer>>,
+    meshes: Query<&Mesh3d>,
+) {
+    let Ok(mut rider) = riders.get_mut(ready.entity) else {
+        return;
+    };
+    let shared = &shared.0[rider.kind as usize];
+    let parts: Vec<Entity> = children.iter_descendants(ready.entity).collect();
+    let player = parts.iter().copied().find(|&part| players.contains(part));
+    let [near, far] = [0, 1].map(|i| {
+        let is_it = |&part: &Entity| meshes.get(part).is_ok_and(|m| m.0 == shared.meshes[0][i]);
+        parts.iter().copied().find(is_it)
+    });
+    let (Some(player), Some(near), Some(far)) = (player, near, far) else {
+        error!("{} lacks a skeleton or a mesh", rider.kind.model().file);
+        return;
+    };
+    commands.entity(player).insert((
+        AnimationGraphHandle(shared.graph.clone()),
+        AnimationTransitions::new(),
+    ));
+    rider.parts = Some(Parts {
+        player,
+        meshes: [near, far],
+    });
+    rider.shown = None;
+}
+
+type Players<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut AnimationPlayer,
+        &'static mut AnimationTransitions,
+    ),
+>;
+
+impl Rider {
+    /// Goes over to another clip, `from` seconds into it.
+    fn play(&mut self, clip: Clip, from: f32, shared: &Riders, players: &mut Players) {
+        let Some(parts) = self.parts else { return };
+        let Ok((mut player, mut transitions)) = players.get_mut(parts.player) else {
+            return;
+        };
+        let blend = if self.clip.is_some() {
+            clip.blend()
+        } else {
+            0.0
+        };
+        let Some(place) = self.kind.model().place(clip) else {
+            return;
+        };
+        let node = shared.0[self.kind as usize].nodes[place];
+        let playing = transitions.play(&mut player, node, Duration::from_secs_f32(blend));
+        playing.seek_to(from);
+        if clip.repeats() {
+            playing.repeat();
+        }
+        self.clip = Some(clip);
+        self.since = from;
+    }
+}
+
+/// A number from the soldier's and a count, for variety.
+fn dice(id: u32, count: u32) -> u32 {
+    (id.wrapping_mul(2_654_435_769) ^ count.wrapping_mul(0x9E37_79B1)).wrapping_mul(0x85EB_CA6B)
+        >> 16
+}
+
+/// What to do now, and how far into it to start. `None` to carry on.
+fn choose(
+    model: &Model,
+    clip: Option<Clip>,
+    since: f32,
+    count: u32,
+    drawn: &Drawn,
+    speed: f32,
+) -> Option<(Clip, f32)> {
+    let blow = clip.and_then(|clip| model.blow(clip));
+    // They stay ready for a while after a blow, so as not to put up their arms between two.
+    let fighting = drawn.next_blow.is_some()
+        || drawn.struck < WARY && (blow.is_some() || clip == Some(Clip::Ready));
+    let gait = if speed > GALLOPING {
+        Clip::Gallop
+    } else if speed > STANDING {
+        Clip::Walk
+    } else if fighting && model.place(Clip::Ready).is_some() {
+        Clip::Ready
+    } else {
+        Clip::Idle
+    };
+    if gait != Clip::Gallop {
+        if let Some((length, lands)) = blow {
+            // Another can start once this one has landed and mostly ended.
+            if since < lands + (length - lands) * 0.6 {
+                return None;
+            }
+        }
+        // Wind up in time to land when the simulation strikes.
+        let next = model.next_blow(drawn.id, count);
+        let (_, lands) = model.blow(next)?;
+        if drawn
+            .next_blow
+            .is_some_and(|wait| wait <= lands && wait > 0.0)
+        {
+            return Some((next, lands - drawn.next_blow?));
+        }
+        // The first blow comes without warning.
+        if drawn.struck < 0.1 && blow.is_none() {
+            return Some((next, lands - 0.12));
+        }
+        if blow.is_some_and(|(length, _)| since < length) {
+            return None;
+        }
+    }
+    match (clip, gait) {
+        (Some(Clip::Idle), Clip::Idle) if since > 4.0 => {
+            // One rest in three is a restless one.
+            let restless = drawn.next_blow.is_none() && dice(drawn.id, count).is_multiple_of(3);
+            Some((if restless { Clip::Paw } else { Clip::Idle }, 0.0))
+        }
+        (Some(Clip::Paw), Clip::Idle) if since < 3.2 => None,
+        (Some(clip), gait) if clip == gait => None,
+        (_, gait) => Some((gait, 0.0)),
+    }
+}
+
+fn act(
+    time: Res<Time>,
+    shared: Res<Riders>,
+    mut riders: Query<(&mut Rider, &Drawn)>,
+    mut players: Players,
+) {
+    for (mut rider, drawn) in &mut riders {
+        let model = rider.kind.model();
+        if rider.parts.is_none() {
+            continue;
+        }
+        let seconds = time.delta_secs();
+        rider.since += seconds;
+        // Evens out the steps of the simulation.
+        let share = 1.0 - (-12.0 * seconds).exp();
+        rider.speed += (drawn.speed - rider.speed) * share;
+        if rider.clip.is_none() {
+            // Not all in step.
+            let from = (dice(drawn.id, 0) % 400) as f32 / 100.0;
+            rider.play(Clip::Idle, from, &shared, &mut players);
+        }
+        let chosen = choose(
+            model,
+            rider.clip,
+            rider.since,
+            rider.count,
+            drawn,
+            rider.speed,
+        );
+        if let Some((clip, from)) = chosen {
+            if rider.clip == Some(clip) && clip.repeats() {
+                rider.since = 0.0;
+            } else {
+                rider.play(clip, from, &shared, &mut players);
+            }
+            rider.count += 1;
+        }
+        // Hooves keep to the ground they cover.
+        let (clip, stride) = match rider.clip {
+            Some(clip @ Clip::Gallop) => (clip, model.stride),
+            Some(clip @ Clip::Walk) => (clip, model.walk),
+            _ => continue,
+        };
+        let playing = rider
+            .parts
+            .and_then(|parts| players.get_mut(parts.player).ok());
+        if let Some((mut player, _)) = playing
+            && let Some(place) = model.place(clip)
+            && let Some(playing) = player.animation_mut(shared.0[rider.kind as usize].nodes[place])
+        {
+            playing.set_speed(rider.speed / stride);
+        }
+    }
+}
+
+fn die(shared: Res<Riders>, mut riders: Query<&mut Rider, Added<Fallen>>, mut players: Players) {
+    for mut rider in &mut riders {
+        let clip = if rider.speed > GALLOPING {
+            Clip::Tumble
+        } else {
+            Clip::Die
+        };
+        rider.play(clip, 0.0, &shared, &mut players);
+    }
+}
+
+/// Shows the mesh for the distance and the gear, and the fire for the state it is in.
+fn show(
+    shared: Res<Riders>,
+    settings: Res<Settings>,
+    camera: Single<&Transform, With<Camera3d>>,
+    mut riders: Query<(&mut Rider, &Transform, Option<&Drawn>, Option<&Fallen>)>,
+    mut meshes: Query<(
+        &mut Visibility,
+        &mut Mesh3d,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    let detailed = settings.quality.soldier_detail as f32;
+    for (mut rider, transform, drawn, fallen) in &mut riders {
+        let Some(parts) = rider.parts else { continue };
+        let is_far = camera.translation.distance(transform.translation) > detailed;
+        let last = rider.shown;
+        let (fire, version) = match (drawn, fallen) {
+            (Some(drawn), _) => {
+                let fire = if drawn.gear.weapon { UPGRADED } else { PLAIN };
+                (fire, version(drawn.gear))
+            }
+            (None, Some(fallen)) => {
+                let cooled = PLAIN + (fallen.seconds / COOLING) as usize;
+                (cooled, last.map_or(0, |(_, version)| version))
+            }
+            (None, None) => continue,
+        };
+        let shared = &shared.0[rider.kind as usize];
+        let now = (fire.min(shared.materials.len() - 1), version);
+        for (i, part) in parts.meshes.into_iter().enumerate() {
+            let Ok((mut visibility, mut mesh, mut material)) = meshes.get_mut(part) else {
+                continue;
+            };
+            let wanted = if (i == 1) == is_far {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            visibility.set_if_neq(wanted);
+            if last != Some(now) {
+                material.0 = shared.materials[now.0][i].clone();
+                if mesh.0 != shared.meshes[version][i] {
+                    mesh.0 = shared.meshes[version][i].clone();
+                }
+            }
+        }
+        if last != Some(now) {
+            rider.shown = Some(now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cairnhold_sim::BattalionId;
+    use serde_json::Value;
+
+    use super::*;
+
+    const KINDS: [Kind; 2] = [Kind::Fordlance, Kind::Rootstag];
+
+    /// What the file says is in it.
+    fn contents(kind: Kind) -> Value {
+        let path = format!(
+            "{}/assets/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            kind.model().file
+        );
+        let bytes = std::fs::read(path).unwrap();
+        let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&bytes[20..20 + length]).unwrap()
+    }
+
+    fn index(value: &Value) -> usize {
+        value.as_u64().unwrap() as usize
+    }
+
+    #[test]
+    fn textures_are_where_the_game_looks() {
+        for kind in KINDS {
+            let (file, model) = (contents(kind), kind.model());
+            for (textures, name) in [(&model.near, "Near"), (&model.far, "Far")] {
+                for (texture, look) in [
+                    (textures.fire, "fire"),
+                    (Some(textures.color), "color"),
+                    (Some(textures.rough), "rough"),
+                    (textures.normal, "normal"),
+                ] {
+                    let Some(texture) = texture else { continue };
+                    let image = index(&file["textures"][texture]["source"]);
+                    let expected = format!("{kind:?}{name}_{look}");
+                    assert_eq!(file["images"][image]["name"], expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn meshes_show_the_gear() {
+        for kind in KINDS {
+            let file = contents(kind);
+            let named = |mesh: usize| file["meshes"][mesh]["name"].as_str().unwrap();
+            for (weapon, armour, gear) in [
+                (false, false, ""),
+                (true, false, "Weapon"),
+                (false, true, "Armour"),
+                (true, true, "Both"),
+            ] {
+                let gear = if kind == Kind::Rootstag { "" } else { gear };
+                let [near, far] = kind.model().meshes[version(Gear { weapon, armour })];
+                assert_eq!(named(near), format!("Near{gear}"));
+                assert_eq!(named(far), format!("Far{gear}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_model_starts_with_only_the_plain_meshes() {
+        for kind in KINDS {
+            let file = contents(kind);
+            let nodes = file["nodes"].as_array().unwrap();
+            let mut shown: Vec<usize> = nodes
+                .iter()
+                .filter_map(|node| node["children"].as_array())
+                .flatten()
+                .filter_map(|child| nodes[index(child)]["mesh"].as_u64())
+                .map(|mesh| mesh as usize)
+                .collect();
+            let mut plain = kind.model().meshes[0];
+            shown.sort_unstable();
+            plain.sort_unstable();
+            assert_eq!(shown, plain, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn clips_are_in_the_order_of_the_file_and_as_long() {
+        for kind in KINDS {
+            let (file, model) = (contents(kind), kind.model());
+            let animations = file["animations"].as_array().unwrap();
+            assert_eq!(animations.len(), model.clips.len());
+            for (&clip, animation) in model.clips.iter().zip(animations) {
+                let name = animation["name"].as_str().unwrap().replace('_', "");
+                assert_eq!(name, format!("{clip:?}").to_lowercase());
+                let ends = animation["samplers"].as_array().unwrap().iter().map(|s| {
+                    let times = &file["accessors"][index(&s["input"])];
+                    times["max"][0].as_f64().unwrap() as f32
+                });
+                let length = ends.fold(0.0, f32::max);
+                if let Some((expected, lands)) = model.blow(clip) {
+                    assert!(
+                        (length - expected).abs() < 0.01,
+                        "{kind:?} {clip:?}: {length}"
+                    );
+                    assert!(lands < length);
+                }
+            }
+            for clip in model.lots {
+                assert!(model.place(clip).is_some() && model.blow(clip).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn numbers_match_the_scripts_that_made_the_clips() {
+        let number = |n: f32| n.to_string().trim_start_matches('0').to_owned();
+        for (kind, script, blow, name) in [
+            (
+                Kind::Fordlance,
+                include_str!("../../../art/fordlance/rig.py"),
+                Clip::Thrust,
+                "THRUST_HIT",
+            ),
+            (
+                Kind::Rootstag,
+                include_str!("../../../art/rootstag/rig.py"),
+                Clip::GoreLeft,
+                "GORE_HIT",
+            ),
+        ] {
+            let model = kind.model();
+            let lands = |clip: Clip| number(model.blow(clip).unwrap().1);
+            let (stride, walk) = (number(model.stride), number(model.walk));
+            for line in [
+                format!("GALLOP, WALK = {stride}, {walk}"),
+                format!("REAR_HIT, {name} = {}, {}", lands(Clip::Rear), lands(blow)),
+            ] {
+                assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn far_away_has_under_half_the_triangles() {
+        for kind in KINDS {
+            let file = contents(kind);
+            for pair in kind.model().meshes {
+                let [near, far] = pair.map(|mesh| {
+                    let indices = index(&file["meshes"][mesh]["primitives"][0]["indices"]);
+                    file["accessors"][indices]["count"].as_u64().unwrap() / 3
+                });
+                assert!(far * 2 < near, "{kind:?}: {far} of {near}");
+                assert!(near < 10_000, "{kind:?}: {near}");
+            }
+        }
+    }
+
+    fn drawn(struck: f32, next_blow: Option<f32>) -> Drawn {
+        Drawn::for_test(7, BattalionId(0), struck, next_blow)
+    }
+
+    #[test]
+    fn a_blow_lands_when_the_simulation_strikes() {
+        for model in &MODELS {
+            for count in 0..20 {
+                let blow = model.next_blow(7, count);
+                let (_, lands) = model.blow(blow).unwrap();
+                // Not yet.
+                let early = drawn(1.0, Some(lands + 0.1));
+                let chosen = choose(model, Some(Clip::Idle), 1.0, count, &early, 0.0);
+                assert!(chosen.is_none_or(|(clip, _)| clip == Clip::Ready));
+                // Late by a little: starts as far in.
+                let now = drawn(1.0, Some(lands - 0.05));
+                let (clip, from) = choose(model, Some(Clip::Idle), 1.0, count, &now, 0.0).unwrap();
+                assert_eq!(clip, blow);
+                assert!((lands - from - (lands - 0.05)).abs() < 1e-5);
+            }
+        }
+    }
+
+    #[test]
+    fn finishes_a_blow_before_resting() {
+        let after = drawn(0.3, Some(1.9));
+        for (kind, blow, rest) in [
+            (Kind::Rootstag, Clip::GoreLeft, Clip::Idle),
+            (Kind::Fordlance, Clip::Thrust, Clip::Ready),
+        ] {
+            let choose = |since| choose(kind.model(), Some(blow), since, 3, &after, 0.0);
+            assert_eq!(choose(0.72), None);
+            assert_eq!(choose(1.31), Some((rest, 0.0)));
+        }
+    }
+
+    #[test]
+    fn a_lance_stays_down_between_blows_and_goes_up_after_the_fight() {
+        let model = Kind::Fordlance.model();
+        let choose = |clip, drawn: &Drawn| choose(model, Some(clip), 5.0, 0, drawn, 0.0);
+        let between = drawn(1.0, None);
+        assert_eq!(choose(Clip::Ready, &between), None);
+        let after = drawn(WARY + 0.1, None);
+        assert_eq!(choose(Clip::Ready, &after), Some((Clip::Idle, 0.0)));
+        let met = drawn(9.0, Some(1.4));
+        assert_eq!(choose(Clip::Idle, &met), Some((Clip::Ready, 0.0)));
+        // Someone who has just arrived hasn't fought.
+        assert_ne!(choose(Clip::Idle, &between), Some((Clip::Ready, 0.0)));
+    }
+
+    #[test]
+    fn goes_by_speed() {
+        let calm = drawn(9.0, None);
+        for model in &MODELS {
+            let choose = |clip, speed| choose(model, Some(clip), 1.0, 0, &calm, speed);
+            assert_eq!(choose(Clip::Idle, 10.0), Some((Clip::Gallop, 0.0)));
+            assert_eq!(choose(Clip::Gallop, 10.0), None);
+            assert_eq!(choose(Clip::Gallop, 1.5), Some((Clip::Walk, 0.0)));
+            assert_eq!(choose(Clip::Walk, 0.0), Some((Clip::Idle, 0.0)));
+        }
+    }
+}

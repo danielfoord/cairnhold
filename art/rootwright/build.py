@@ -35,7 +35,7 @@ load_leaves, cuts = Part("LoadLeaves"), Part("Cuts")
 ferns, body_fungus, head_fungus = Part("Ferns"), Part("BodyFungus"), Part("HeadFungus")
 needles, nuts, caps = Part("Needles"), Part("Nuts"), Part("NutCaps")
 snails, beetles, dark = Part("Snails"), Part("Beetles"), Part("Dark")
-heart, eyes = Part("Heart"), Part("Eyes")
+eyes = Part("Eyes")
 moss = {on: Part("Moss" + on) for on in ("Body", "Load", "ArmRight", "ArmLeft", "Legs", "Head")}
 lichen = {on: Part("Lichen" + on) for on in ("Body", "Load", "ArmRight", "ArmLeft")}
 
@@ -131,6 +131,22 @@ def roots(part, shape, starts, way, steps, step, stray, low, high, sink=.35, she
             part.tube(line, np.array([.35, .9, 1, pick(.8, 1.15), .85, .6, .12]) * thick, sides=10 + int(thick * 260),
                       step=.008 + thick * .25, wobble=.012, k=pick(.25, 1) ** 1.3)
     return lines
+
+
+# Where the random numbers stood after some parts, when this was first made. Going back to it after a part
+# that has changed since leaves everything that comes later as it was.
+STOOD = {
+    "body": (97504493457535255305472979982485457614, 0, 2061425770),
+    "claws": (281110117594355345208407894676364993808, 1, 832944698),
+    "hands": (59724852706487644121861474057728058542, 0, 3769941491),
+    "load": (164531314793723601668132683379853294793, 0, 914999377),
+}
+
+
+def as_after(part):
+    number, half, rest = STOOD[part]
+    now = rng.bit_generator.state
+    rng.bit_generator.state = now | {"state": now["state"] | {"state": number}, "has_uint32": half, "uinteger": rest}
 
 
 # --- Small things ----------------------------------------------------------
@@ -276,7 +292,7 @@ HAFT_LOW, HAFT_TOP = at(.84, .52, .03), at(1.035, .425, 1.40)
 GRIP = HAFT_LOW * .41 + HAFT_TOP * .59
 HAFT = unit(HAFT_TOP - HAFT_LOW)
 WRIST = {"Right": GRIP + at(.105, -.165, -.02), "Left": at(-.87, .40, .748)}
-BIG, FIRM = 1.30, 1.16  # How much larger than its arms call for the hands are: open, and closed.
+BIG = 1.30  # How much larger the open hand is than its arm calls for.
 
 
 def trunk(p):
@@ -298,28 +314,13 @@ def around_body(p):
     return np.stack([c * .40, s * .40, p[..., 2]], -1)
 
 
-SEAM = np.array([(.035, 1.00), (-.010, .945), (.022, .890), (-.012, .835), (.016, .780), (.000, .730)])
-
-
-def seam(p):
-    d = np.full(p.shape[:-1], 9.)
-    for n, (a, b) in enumerate(zip(SEAM[:-1], SEAM[1:])):
-        x, z = p[..., 0] - a[0], p[..., 2] - a[1]
-        h = np.clip((x * (b - a)[0] + z * (b - a)[1]) / ((b - a) @ (b - a)), 0, 1)
-        wide = .013 * np.sin(np.pi * np.clip((n + h + .3) / (len(SEAM) - .4), 0, 1))
-        d = np.minimum(d, np.hypot(x - h * (b - a)[0], z - h * (b - a)[1]) - wide)
-    return np.where(p[..., 1] > 0, d, 9.)
-
-
 def body_shape(p):
     q = around_body(p)
     q = np.stack([q[..., 0], q[..., 1], q[..., 2] * .17], -1)
-    d = trunk(p) + .026 * groove(q, 11, 3) + .010 * groove(q + 5, 29, 3) - .034 * (noise(p, 5) - .5)
-    return smax(d, -np.maximum(seam(p), -trunk(p) - .075), .012)
+    return trunk(p) + .026 * groove(q, 11, 3) + .010 * groove(q + 5, 29, 3) - .034 * (noise(p, 5) - .5)
 
 
 carve((-.80, -.80, .40), (.80, .75, 1.85), .0060, body_shape, body, flow=around_body)
-carve((-.12, .15, .66), (.12, .60, 1.08), .0042, lambda p: smax(trunk(p) + .045 + .014 * noise(p, 40), seam(p) - .03, .01), heart, k=.10)
 
 
 def fibres(p):
@@ -327,15 +328,12 @@ def fibres(p):
     return unit(np.stack([p[:, 0] * .9, (p[:, 1] + .10) * .5, np.full(len(p), -.55)], -1))
 
 
-def near_seam(line):
-    return (np.abs(line[:, 0]) < .055) & (line[:, 1] > .1) & (line[:, 2] > .70) & (line[:, 2] < 1.03)
-
-
 a, z = rng.uniform(0, TAU, 150), rng.uniform(.95, 1.62, 150)
-roots(body, trunk, np.c_[np.sin(a) * .5, np.cos(a) * .45 - .15, z], fibres, 26, .035, .42, .008, .034, shed=near_seam)
+roots(body, trunk, np.c_[np.sin(a) * .5, np.cos(a) * .45 - .15, z], fibres, 26, .035, .42, .008, .034)
 a, z = rng.uniform(0, TAU, 60), rng.uniform(.70, 1.05, 60)
 roots(body, trunk, np.c_[np.sin(a) * .4, np.cos(a) * .33, z], lambda p: unit(np.c_[-p[:, 1], p[:, 0], 0 * p[:, 0] - .35]), 20, .03, .55,
-      .006, .017, shed=near_seam)
+      .006, .017)
+as_after("body")
 for s in (-1, 1):  # Two horns of root that its back grew to carry a load in.
     for y0, y1 in ((-.40, -.52), (-.02, -.02)):
         foot_ = at(s * .33, y0, 1.38 if y0 < -.2 else 1.40)
@@ -378,37 +376,69 @@ say("arms")
 # --- Hands -----------------------------------------------------------------
 
 
-def claw(side, points, r, flat, thick=1.75):
-    """A digging claw, wide like a spade, with soil packed around its root."""
+def claw(side, points, r, flat, top, thick=1.6):
+    """A digging claw of horn: wide like a spade, ridged along its length and hollow below, with a
+    worn tip that has lost some chips. A cuff of root holds it, and soil is packed around that."""
+    n, sides = 84, 72
     points = np.array(points, float)
-    c = claws[side].tube(points, np.array([.95, 1.14, 1.08, .84, .48, .07]) * r, sides=26, step=.004, ridge=.07, wide=(flat, thick), tip_k=.95)
-    way = unit(c[6] - c[0])
-    flat = unit(flat - way * (flat @ way))
-    b = np.cross(way, flat)
+    c = spline(points, n)
+    t = unit(np.gradient(c, axis=0))
+    flat = unit(flat - t * (t @ flat)[:, None])
+    b = np.cross(t, flat)
+    b *= np.sign(b @ top)[:, None]
+    flat = np.cross(b, t)  # So that its faces look outwards on either hand.
+    u, th = np.linspace(0, 1, n), np.linspace(0, TAU, sides, endpoint=False)
+    ct, st, seed = np.cos(th), np.sin(th), rng.random(3) * 40
+    around = np.stack(np.broadcast_arrays(ct[None], st[None], u[:, None] * .22), -1) + seed
+    shape = np.interp(u, [0, .10, .28, .50, .70, .86, .96, 1], [.92, 1.08, 1.12, 1.0, .78, .52, .30, .08])[:, None] * r
+    ridges = 1 - .085 * groove(around, 3.4, 2.2) - .050 * groove(around + 9, 8.5, 2.2)
+    chips = np.ones((n, sides))
+    for _ in range(5):  # Chips out of the edge near the tip.
+        at_, turn = pick(.80, .99), pick(0, TAU)
+        far = np.hypot((u[:, None] - at_) / pick(.035, .085), (np.angle(np.exp(1j * (th - turn))))[None] / pick(.45, .95))
+        chips *= 1 - pick(.25, .55) * np.clip(1.25 - far, 0, 1) ** .6
+    shape = shape * ridges * chips
+    low = np.where(st < 0, .62, 1) * (1 - .35 * np.exp(-(((th - 1.5 * np.pi) / .55) ** 2)))  # Hollow below.
+    worn = .055 * (noise(np.c_[ct, st, 0 * ct] + seed, 2.6) - .5) * np.clip((u[:, None] - .6) * 2.5, 0, 1)
+    long = np.linalg.norm(np.diff(points, axis=0), axis=1).sum()
+    v = (c[:, None] + flat[:, None] * (shape * ct)[..., None] + b[:, None] * (shape * st * low / thick)[..., None]
+         + t[:, None] * (worn * long)[..., None])
+    i, j = np.arange(n - 1)[:, None] * sides, np.arange(sides)[None]
+    f = np.stack([i + j, i + (j + 1) % sides, i + sides + (j + 1) % sides, i + sides + j], -1).reshape(-1, 4)
+    last, jj = (n - 1) * sides, np.arange(sides)
+    end = np.stack([np.full(sides, n * sides), last + jj, last + (jj + 1) % sides, last + (jj + 1) % sides], 1)
+    flow = np.stack(np.broadcast_arrays(shape * ct, shape * st, (u * long)[:, None]), -1).reshape(-1, 3) + seed
+    claws[side].add(np.vstack([v.reshape(-1, 3), v[-1].mean(0)]), np.vstack([f, end]), np.vstack([flow, flow[-1]]), np.r_[np.repeat(u, sides), 1.])
+    way, across, up = t[2], flat[2], b[2]
     th = np.linspace(0, TAU, 30)[:, None]
-    for n, grow_ in enumerate((1.28, 1.12)):  # The bark rolls back from it.
-        ring = c[0] + way * (.004 + .016 * n) + (flat * np.cos(th) + b * np.sin(th) / 1.35) * r * grow_
-        hand[side].tube(ring + rng.normal(size=ring.shape) * .0012, [r * .30, r * .36, r * .30], sides=10, step=.005, ridge=.3)
-    for _ in range(46):
-        i = int(rng.random() ** 1.9 * len(c) * .55)
-        a = pick(0, TAU)
-        p = c[i] + (flat * np.cos(a) + b * np.sin(a) / thick) * r * .92
-        ball(soil[side], p, pick(.004, .0145), 7, 1.0, pick(0, 1), (1, 1, .7))
+    for m, grow_ in enumerate((1.26, 1.12)):  # The bark rolls back from it.
+        ring = c[0] + way * (.004 + .34 * r * m) + (across * np.cos(th) + up * np.sin(th) / 1.35) * r * grow_
+        hand[side].tube(ring + rng.normal(size=ring.shape) * .0014, np.array([.28, .37, .31, .40, .28]) * r, sides=10, step=.005, ridge=.32,
+                        k=pick(.1, .6))
+    for _ in range(52):
+        i, a = int(rng.random() ** 3 * n * .55) + 4, rng.integers(sides)
+        ball(soil[side], v[i, a], pick(.08, .30) * r, 7, 1.0, pick(0, 1), (1, 1, .7))
 
 
-def hand_of(side, palm_shape, fingers, box, flow):
-    """Carves a palm and its fingers in one piece, with knuckles."""
+def hand_of(side, palm_shape, fingers, box, flow, soft=False):
+    """Carves a palm and its fingers in one piece, with knuckles. `soft` runs their barks into each other."""
     def whole(p):
         d = palm_shape(p)
         for limb, knuckles in fingers:
             f = limb(p)
             for at_, r in knuckles:
                 f = smin(f, egg(p, at_, (r, r, r)), .014)
-            d = smin(d, f, .009)
+            d = smin(d, f, .005 if soft else .009)
         return d
 
     def rough(p):
         crease = np.full(p.shape[:-1], 0.)
+        if soft:
+            crease = .0050 * groove(flow(p) * [1, 1, .16], 26, 3)
+            for limb, _ in fingers:
+                on = np.clip((.022 - limb(p)) / .016, 0, 1)
+                crease = crease * (1 - on) + on * limb.bark(p, .0052, 30)
+            return whole(p) + crease - .006 * (noise(p, 18) - .5)
         for limb, _ in fingers:
             crease = np.maximum(crease, np.where(limb(p) < .02, limb.bark(p, .0055, 34), 0))
         return whole(p) + np.where(crease > 0, crease, .0055 * groove(flow(p) * [1, 1, .16], 30, 3)) - .008 * (noise(p, 22) - .5)
@@ -422,7 +452,7 @@ def hand_of(side, palm_shape, fingers, box, flow):
         return out
 
     low, high = box
-    carve(low, high, .0026, rough, hand[side], flow=grain)
+    carve(low, high, .0028 if soft else .0026, rough, hand[side], flow=grain)
     return whole
 
 
@@ -460,10 +490,13 @@ two = one + unit(way + V * .5 - B * .2) * .058 * BIG
 fingers.append((Limb([base - way * .04, base, one, two], np.array([.040, .041, .038, .035]) * BIG, 9), ((one, .044 * BIG),)))
 tips.append((two, unit(way + V * .7 - B * .4), .80 * BIG, .036 * BIG))
 whole_left = hand_of("Left", left_palm, fingers, (palm - .40, palm + .40), lambda p: np.stack([p @ U, p @ B, p @ V], -1))
-for p, turn, long, r in tips:
+for n, (p, turn, long, r) in enumerate(tips):
     down = -B
-    claw("Left", [p + turn * .008, p + turn * .06 * long, p + turn * .115 * long + down * .008, p + turn * .165 * long + down * .026,
-                  p + turn * .205 * long + down * .054, p + turn * .232 * long + down * .086], r * .98, U)
+    aside = U * (.004 + .016 * (n - 1.6)) * long  # They bend a little towards the middle one.
+    claw("Left", [p + turn * .008, p + turn * .058 * long + down * .001, p + turn * .110 * long + down * .012 + aside * .2,
+                  p + turn * .155 * long + down * .036 + aside * .7, p + turn * .190 * long + down * .070 + aside * 1.5,
+                  p + turn * .212 * long + down * .108 + aside * 2.5], r * .98, U, B)
+as_after("claws")
 for n in range(4):  # Roots like tendons, that run to the knuckles.
     p = fingers[n][1][0][0]
     line = [ARM["Left"].c[-3] + B * .09 + U * (1.5 - n) * .022, WRIST["Left"] + B * .08 + U * (1.5 - n) * .030, palm + B * .08 + U * (1.5 - n) * .070,
@@ -471,51 +504,53 @@ for n in range(4):  # Roots like tendons, that run to the knuckles.
     r = pick(.008, .015)
     hand["Left"].tube(settle(whole_left, spline(line, 10)[1:], r * .4), [r * .7, r, r * 1.1, r * .8, r * .3], sides=12, step=.005, wobble=.008)
 
-# The right hand holds the maul: palm outside, fingers around the front.
+# The right hand holds the maul: its back is outside, its fingers go around the front and up a little, and
+# its thumb comes around behind and closes over them. Points are out, forward and along from the grip.
 X = unit(at(1, 0, 0) - HAFT * HAFT[0])
 Y = np.cross(HAFT, X)
+TO_GRIP = np.stack([X, Y, HAFT])
 
 
-def round_haft(turn, r, along):
-    return GRIP + (X * np.cos(turn) + Y * np.sin(turn)) * r + HAFT * along
-
-
-back = round_haft(-.45, .098, 0)
+def gripped(p):
+    return GRIP + np.asarray(p, float) @ TO_GRIP
 
 
 def right_palm(p):
-    q = p - back
-    out, across = X * np.cos(-.45) + Y * np.sin(-.45), -X * np.sin(-.45) + Y * np.cos(-.45)
-    q = np.stack([q @ across, q @ HAFT, q @ out], -1) / FIRM
-    d = egg(q, (-.012, 0, .004), (.102, .130, .056)) * FIRM
-    d = smin(d, rod(p, WRIST["Right"], back - across * .04, .080, .068), .05)
-    line = (p - GRIP) - ((p - GRIP) @ HAFT)[..., None] * HAFT
-    return smax(d, .037 - np.linalg.norm(line, axis=-1), .008)
+    q = (p - GRIP) @ TO_GRIP.T
+    d = egg(q, (.100, -.080, -.022), (.050, .096, .148))
+    d = smin(d, egg(q, (.066, -.092, .072), (.052, .058, .070)), .04)  # The ball of the thumb.
+    d = smin(d, rod(p, WRIST["Right"], gripped((.098, -.090, -.020)), .080, .066), .05)
+    return smax(d, .037 - np.linalg.norm(q[..., :2], axis=-1), .008)
 
 
 fingers, grips = [], []
-for n, (along, long, r) in enumerate(((.102, .95, .0335), (.034, 1.06, .036), (-.036, 1.0, .035), (-.104, .84, .032))):
-    along, r = along * FIRM, r * FIRM
-    turns = np.array([-.20, .42, 1.08, 1.72, 2.32]) * (.9 + .1 * long)
-    path = [round_haft(t, .037 + r * (.96 + bump), along + .006 * i) for i, (t, bump) in enumerate(zip(turns, (.25, .30, .12, .28, .05)))]
-    fingers.append((Limb(path, [r, r, r * .95, r * .95, r * .88], 14), ((path[1], r * 1.17), (path[3], r * 1.13))))
-    end = [round_haft(turns[-1] + t, .037 + r * grow_, along + .024 + .010 * i) for i, (t, grow_) in enumerate(
-        ((.06, 1.0), (.42, 1.02), (.80, 1.12), (1.18, 1.35), (1.55, 1.75), (1.85, 2.25)))]
-    grips.append((end, r))
-turns = (-.95, -1.55, -2.15)
-path = [round_haft(t, .037 + .037 * b, .172 + .012 * i) for i, (t, b) in enumerate(zip(turns, (1.3, 1.15, 1.0)))]
-fingers.append((Limb([back + HAFT * .06 - Y * .03, *path], [.048, .045, .042, .038], 11), ((path[1], .048),)))
-grips.append(([round_haft(-2.2 - t, .037 + .036 * b, .208 + .016 * i) for i, (t, b) in enumerate(((0, 1.), (.35, 1.05), (.7, 1.2), (1.05, 1.5), (1.35, 1.9)))], .035))
-whole_right = hand_of("Right", right_palm, fingers, (GRIP - .34, GRIP + .34), lambda p: np.stack([p @ X, p @ HAFT, p @ Y], -1))
-for end, r in grips:
-    claw("Right", end, r * .84, HAFT)
-for n in range(4):
-    p = fingers[n][1][0][0]
-    out = X * np.cos(-.3) + Y * np.sin(-.3)
-    line = [ARM["Right"].c[-3] + out * .09 + HAFT * (1.5 - n) * .02, WRIST["Right"] + out * .08 + HAFT * (1.5 - n) * .03, back + out * .06 + HAFT * (1.5 - n) * .05,
-            p + (p - GRIP - HAFT * ((p - GRIP) @ HAFT)) * .42]
-    r = pick(.008, .015)
-    hand["Right"].tube(settle(whole_right, spline(line, 10)[1:], r * .4), [r * .7, r, r * 1.1, r * .8, r * .3], sides=12, step=.005, wobble=.008)
+for along, rise, long, forward, r in ((.096, .044, .95, .004, .0345), (.010, .050, 1.09, .016, .0378), (-.076, .056, 1.0, .004, .0358),
+                                      (-.152, .058, .80, -.018, .0305)):
+    one = at(.114 + pick(-.003, .003), forward, along)
+    two = one + at(-.052, .094, rise * .55) * long
+    three = two + at(-.082, -.014, rise * .45) * long
+    fingers.append((Limb(gripped([one + at(-.012, -.050, -.012), one, (one + two) / 2 + at(.008, .006, 0), two, (two + three) / 2 + at(0, .006, 0), three]),
+                         [r * .95, r * 1.02, r * .88, r, r * .86, r * .88], 13),
+                    ((gripped(one + at(.006, 0, 0)), r * 1.17), (gripped(two + at(.004, .005, 0)), r * 1.16))))
+    grips.append((gripped([three + at(x, y, rise * z) * (.55 + .45 * long) for x, y, z in (
+        (.010, .002, -.05), (-.032, -.008, .20), (-.072, -.032, .42), (-.103, -.070, .60), (-.118, -.115, .72), (-.112, -.155, .78))]), r, Y))
+turn, far = np.radians([-62, -106, -150, -196, -230]), (.096, .088, .086, .088, .092)
+thumb = np.c_[np.cos(turn) * far, np.sin(turn) * far, (.090, .140, .182, .212, .216)]
+fingers.append((Limb(gripped(thumb), [.050, .044, .039, .040, .035], 13), ((gripped(thumb[1]), .050), (gripped(thumb[3] * [1.05, 1.05, 1]), .046))))
+turn, far = np.radians([-224, -250, -270, -287, -300, -309]), (.090, .110, .131, .152, .168, .179)
+grips.append((gripped(np.c_[np.cos(turn) * far, np.sin(turn) * far, (.217, .210, .196, .177, .155, .134)]), .0375, Y))
+whole_right = hand_of("Right", right_palm, fingers, (GRIP - .34, GRIP + .34), lambda p: (p - GRIP) @ TO_GRIP[[0, 2, 1]].T, soft=True)
+for end, r, top in grips:
+    claw("Right", end, r * .98, HAFT, top)
+for n in range(4):  # Tendons, from the forearm to the knuckles.
+    one, two = fingers[n][1][0][0], fingers[n][1][1][0]
+    line = [ARM["Right"].c[-3] + X * .09 + HAFT * (1.5 - n) * .022, WRIST["Right"] + X * .08 + HAFT * (1.5 - n) * .034,
+            gripped((.150, -.075, .075 - .064 * n)), one + X * .040 - Y * .020, one + X * .036 + Y * .020, (one + two) / 2 + X * .026 + Y * .026]
+    r = pick(.009, .015)
+    line = spline(line, 14)[1:]
+    hand["Right"].tube(np.vstack([line[:2], settle(whole_right, line[2:], np.linspace(.45, -.70, len(line) - 2) * r)]), [r * .7, r, r * 1.1, r * .80, r * .30], sides=12, step=.005,
+                       wobble=.008, k=pick(.1, .4))
+as_after("hands")
 say("hands")
 
 # --- Legs and feet ---------------------------------------------------------
@@ -766,8 +801,8 @@ BEHIND = np.cross(ALONG, OVER)
 crowns = []
 
 
-def twig(part, p, way, long, r, depth, bend=.18):
-    """A branch with branches of its own. Keeps where leaves can be."""
+def twig(part, p, way, long, r, depth, leafy=1., bend=.18):
+    """A branch with branches of its own. Keeps where leaves can be, and how many still hang there."""
     way = unit(way)
     push = rng.normal(size=(3, 3)) * bend * long
     line = [p, p + way * long * .35 + push[0] * .5, p + way * long * .70 + push[1], p + way * long + push[2] + at(0, 0, .10 * long)]
@@ -775,10 +810,10 @@ def twig(part, p, way, long, r, depth, bend=.18):
     n = max(3, int(long / .055))
     for i in np.linspace(len(c) * (.25 if depth else .45), len(c) - 1, n).astype(int):
         t = unit(c[min(i + 1, len(c) - 1)] - c[max(i - 1, 0)])
-        crowns.append((c[i], t))
+        crowns.append((c[i], t, leafy))
         if depth < 2 and rng.random() < (.62, .40)[depth]:
             side = unit(np.cross(t, rng.normal(size=3)))
-            twig(part, c[i], t * .75 + side * pick(.5, .9), long * pick(.30, .52), r * .50, depth + 1, bend)
+            twig(part, c[i], t * .75 + side * pick(.5, .9), long * pick(.30, .58), r * .50, depth + 1, leafy * pick(.5, 1.3), bend)
 
 
 spots = [(0, 0)] + [(np.cos(a) * .070, np.sin(a) * .070) for a in np.linspace(.3, TAU + .3, 6, False)] + [
@@ -792,11 +827,13 @@ for n, (u, w) in enumerate(spots):
     line = np.linspace(0, 1, 6)[:, None] * (end - start) + start + rng.normal(size=(6, 3)) * .012 - OVER * (.05 * (2 * np.linspace(0, 1, 6) - 1) ** 2)[:, None]
     part = saplings if tree else branches
     part.tube(line, np.array([1.12, 1, .92, .84, .74, .62]) * r, sides=16, step=.012, ridge=.10, wobble=.02, k=pick(0, .3))
-    for _ in range(3 if tree else 2):  # The crown.
-        way = unit(ALONG * 1.3 + OVER * pick(-.40, .75) + BEHIND * pick(-.65, .65))
-        twig(part, end - ALONG * pick(.0, .34), way, pick(.30, .58), r * .50, 0)
+    for m in range(3 if tree else 2):  # The crown: some of it reaches far out, and some is bare by now.
+        far = pick(.20, .44) if m else pick(.42, .74)
+        turn = pick(-.45, np.pi + .45)
+        way = unit(ALONG * pick(.9, 1.6) + (OVER * np.sin(turn) * .55 + BEHIND * np.cos(turn)) * pick(.25, .95))
+        twig(part, end - ALONG * pick(.0, .34), way, far, r * .50, 0, rng.choice([.05, .45, .8, 1.1], p=[.20, .25, .30, .25]), .15)
     if n % 3 == 1:  # A shoot from the middle.
-        twig(part, line[rng.integers(2, 4)], OVER + ALONG * pick(.2, .9) + BEHIND * pick(-.5, .5), pick(.16, .30), r * .30, 1)
+        twig(part, line[rng.integers(2, 4)], OVER + ALONG * pick(.2, .9) + BEHIND * pick(-.5, .5), pick(.16, .30), r * .30, 1, .7)
     for _ in range(2):  # Knots, where twigs were.
         p = line[rng.integers(1, 5)]
         d = unit(OVER * pick(-.3, 1) + BEHIND * pick(-1, 1))
@@ -814,22 +851,17 @@ for n, (u, w) in enumerate(spots):
         lathe(cuts, start - ALONG * .004, -ALONG + rng.normal(size=3) * .15, [(-.02, r * 1.0), (.0, r * 1.02), (.003, r * .97), (.004, r * .7), (.004, r * .4), (.004, .001)], 28,
               k=[1, 1, .97, .7, .4, 0])
 
-p, way = np.array([c for c, _ in crowns]), np.array([t for _, t in crowns])
-many = 2
-p, way = np.repeat(p, many, 0), np.repeat(way, many, 0)
+p, way = np.array([c for c, _, _ in crowns]), np.array([t for _, t, _ in crowns])
+leafy = np.array([many for _, _, many in crowns])
+many = 3
+p, way, leafy = np.repeat(p, many, 0), np.repeat(way, many, 0), np.repeat(leafy, many)
+left = rng.random(len(p)) < leafy * np.clip(.25 + 1.5 * noise(p, 7), 0, 1)
+p, way = p[left], way[left]
 side = unit(np.cross(way, rng.normal(size=p.shape)))
 out = unit(way * .45 + side + at(0, 0, .12))
 long = rng.uniform(.050, .104, len(p))
-young = np.clip(noise(p, 3.5) * .75 + rng.random(len(p)) * .35, 0, 1)
-leaves(load_leaves, p + side * .004, out, unit(at(0, 0, 1) + rng.normal(size=p.shape) * .45), long, .62 + 0 * long, young, teeth=.05)
-
-
-def bundle(p):
-    q = p - LOW
-    s = q @ ALONG
-    flat = q - s[..., None] * ALONG
-    return np.linalg.norm(flat * 1., axis=-1) - .150
-
+turned = np.clip(.42 + (noise(p, 4) - .5) * 1.45 + (rng.random(len(p)) - .5) * .40, 0, 1)  # From green to russet.
+leaves(load_leaves, p + side * .004, out, unit(at(0, 0, 1) + rng.normal(size=p.shape) * .45), long, .62 + 0 * long, turned, curl=.38, teeth=.05)
 
 for s, turns in ((.36, 3.2), (1.16, 3.6)):  # Bark rope around it all.
     th = np.linspace(0, turns * TAU, int(turns * 18))
@@ -840,6 +872,7 @@ for s, turns in ((.36, 3.2), (1.16, 3.6)):  # Bark rope around it all.
     ball(load_rope, knot, .032, 20, .5, .5)
     for _ in range(2):
         rope(load_rope, [knot, knot + at(pick(-.04, .04), .06, -.05), knot + at(pick(-.06, .06), .07, -.18), knot + at(pick(-.08, .08), .06, -.27)], .009)
+as_after("load")
 say("load")
 
 # --- Straps, belt and what hangs from them ---------------------------------
@@ -998,7 +1031,7 @@ def patchy(p):
 
 for part, name, count in ((body, "Body", 26_000), (arm["Right"], "ArmRight", 17_000), (arm["Left"], "ArmLeft", 17_000), (leg["Right"], "Legs", 5_000),
                           (leg["Left"], "Legs", 5_000), (foot["Right"], "Legs", 1_500), (foot["Left"], "Legs", 1_500), (head, "Head", 6_000),
-                          (saplings, "Load", 9_000), (branches, "Load", 7_000), (root_balls, "Load", 9_000), (stone_roots, "Load", 0)):
+                          (saplings, "Load", 7_500), (branches, "Load", 5_500), (root_balls, "Load", 8_000), (stone_roots, "Load", 0)):
     if count:
         v, n = skin(part)
         grow(moss[name], v, n, patchy, count, .12, .007, .017, .0023, .9)
@@ -1022,10 +1055,10 @@ say("moss")
 # --- Materials -------------------------------------------------------------
 
 
-def bark(near):
+def bark():
     """The Court's bark, where `k` makes some roots paler and greyer than others."""
     s = Shader.__new__(Shader)
-    s.m = court.bark(near)
+    s.m = court.bark([])
     s.t = s.m.node_tree
     s.p = s.t.nodes["Principled BSDF"]
     wood = s.p.inputs["Base Color"].links[0].from_socket
@@ -1096,6 +1129,20 @@ def amber():
     return s.m
 
 
+def claw_horn():
+    """Dark at the root and pale where digging has worn it, with a dull shine."""
+    s = Shader("ClawHorn")
+    flow, k = s.attr("flow"), s.attr("k")
+    streak, fine = s.noise(flow, 70, 5, (1, 1, .05), .55), s.noise(flow, 260, 4, (1, 1, .10))
+    dark_, pale = s.ramp(streak, (.32, (.022, .015, .011)), (.68, (.085, .056, .036))), s.ramp(streak, (.32, (.300, .225, .140)), (.68, (.520, .430, .300)))
+    wear = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", streak, .5), .55))
+    c = s.mix(s.ramp(wear, (.30, 0.), (.62, .55), (.92, 1.)), dark_, pale)
+    c = s.mix(s.ramp(s.cavity(.012), (.3, .8), (.85, 0.)), c, (.020, .012, .008))
+    s.set(Base_Color=c, Roughness=s.ramp(fine, (.35, .30), (.65, .50)), Subsurface_Weight=.08, Subsurface_Radius=(.012, .007, .004), Subsurface_Scale=.4)
+    s.bump(s.math("ADD", streak, s.math("MULTIPLY", fine, .4)), .0022)
+    return s.m
+
+
 def bast():
     s = Shader("Bast")
     fibre = s.noise(s.attr("flow"), 330, 5, (1, 1, .07), .6)
@@ -1144,22 +1191,21 @@ def earth():
 
 for name in list(bpy.data.objects.keys()):
     bpy.data.objects.remove(bpy.data.objects[name])
-fires = [(at(0, .40, .865), .15)]
 moss_ = court.leafy("Moss", (.014, .030, .005), (.050, .080, .011), (.140, .165, .026), .15)
 lichen_ = court.leafy("Lichen", (.055, .070, .034), (.120, .140, .070), (.230, .240, .140), .1)
+autumn = leaf("Autumn", (.12, (.120, .150, .022)), (.25, (.390, .270, .040)), (.46, (.440, .225, .032)), (.68, (.330, .115, .025)), (.90, (.160, .045, .020)))
 green = leaf("Leaves", (.10, (.055, .120, .012)), (.42, (.130, .235, .022)), (.70, (.270, .360, .040)), (.95, (.420, .300, .060)))
 for parts, material in [
-    ([body, head, feelers, haft, stone_roots, *arm.values(), *hand.values(), *leg.values(), *foot.values()], bark(fires)),
-    ([lids], bark([])),
-    ([*claws.values()], court.horn()), ([*soil.values(), root_balls], earth()), ([stone], granite()), ([saplings, branches], young_bark()),
-    ([load_leaves, seedling], green), ([ferns], leaf("Fern", (.10, (.030, .080, .010)), (.60, (.085, .170, .020)))),
+    ([body, head, lids, feelers, haft, stone_roots, *arm.values(), *hand.values(), *leg.values(), *foot.values()], bark()),
+    ([*claws.values()], claw_horn()), ([*soil.values(), root_balls], earth()), ([stone], granite()), ([saplings, branches], young_bark()),
+    ([load_leaves], autumn), ([seedling], green), ([ferns], leaf("Fern", (.10, (.030, .080, .010)), (.60, (.085, .170, .020)))),
     ([straps, load_rope, haft_cord, coil, pouch], bast()), ([body_fungus, head_fungus], bracket()), ([cuts], rings()), ([needles], court.old_bone()),
     ([nuts], shiny("Nuts", (.2, (.120, .050, .016)), (.5, (.300, .150, .045)), (.8, (.420, .290, .090)))),
     ([caps], court.plain("NutCaps", (.150, .095, .050), .85)),
     ([snails], shiny("Snails", (.3, (.200, .100, .045)), (.5, (.560, .390, .210)), (.7, (.720, .610, .420)), rough=.28)),
     ([beetles], shiny("Beetles", (.3, (.020, .120, .085)), (.6, (.060, .230, .110)), (.8, (.240, .200, .040)), rough=.18, metallic=.8)),
     ([dark], court.plain("Dark", (.004, .0025, .002), .95)),
-    ([*moss.values()], moss_), ([*lichen.values()], lichen_), ([heart], court.fire()), ([eyes], amber()),
+    ([*moss.values()], moss_), ([*lichen.values()], lichen_), ([eyes], amber()),
 ]:
     for part in parts:
         if part.count:

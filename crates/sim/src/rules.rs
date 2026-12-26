@@ -2,12 +2,15 @@
 
 use serde::Deserialize;
 
-use crate::{Cycle, DataError, PlayerId, Sim};
+use crate::{Building, Cycle, DataError, PlayerId, Sim};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
     pub starting_money: u32,
+    /// What each farm earns, in percent, when a player has 1, 2, 3 and so on. The last is
+    /// for all numbers above.
+    pub farms: Vec<u32>,
     /// What each player may use without any buildings.
     pub command_points: u32,
     /// What nobody may go beyond, whatever they build.
@@ -40,6 +43,9 @@ impl Rules {
             let problem = "each state of the river must last longer than its warning";
             return Err(error(problem.into()));
         }
+        if rules.farms.is_empty() {
+            return Err(error("farms must have a percentage".into()));
+        }
         if rules.point_every == 0 {
             return Err(error("point_every must be above 0".into()));
         }
@@ -69,7 +75,7 @@ impl Sim {
             .buildings
             .iter()
             .filter(|b| b.owner == player && b.is_finished());
-        let bonus: u32 = finished.map(|b| b.stats.command_points).sum();
+        let bonus: u32 = finished.map(Building::gives_points).sum();
         CommandPoints {
             used: self.fielded(player) + self.in_training(player),
             allowed: (rules.command_points + bonus).min(rules.most_command_points),
@@ -86,7 +92,7 @@ mod tests {
         let problem = |points: u32, ice: u32| {
             let river = format!("(calm: 60, flood: 40, ice: {ice}, warning: 30)");
             let text = format!(
-                "(starting_money: 1, command_points: {points}, most_command_points: 10, \
+                "(starting_money: 1, farms: [100], command_points: {points}, most_command_points: 10, \
                  river: {river}, starting_points: 5, point_every: 1)"
             );
             Rules::parse("test.ron", &text).map_err(|error| error.to_string())

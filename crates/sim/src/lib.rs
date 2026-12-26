@@ -39,7 +39,7 @@ use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
-pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site, TERRITORY};
+pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Venom};

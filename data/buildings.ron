@@ -11,6 +11,7 @@
         armour: Fortress,
         sight: 80.0,
         size: (8, 8),
+        income: Some((amount: 25, every: 6.0)),
         command_points: 100,
         haven: true,
         trains: ["ysolde_fenn"],
@@ -28,8 +29,8 @@
         income: Some((amount: 25, every: 6.0)),
         command_points: 50,
         ranks: [
-            (experience: 1500, health: 500, income: 125),
-            (experience: 3000, health: 1000, income: 150),
+            (experience: 1500, health: 500, income: 125, command_points: 25),
+            (experience: 3000, health: 1000, income: 150, command_points: 25),
         ],
     ),
     "muster_hall": (
@@ -129,6 +130,7 @@
         armour: Fortress,
         sight: 80.0,
         size: (8, 8),
+        income: Some((amount: 25, every: 6.0)),
         command_points: 100,
         haven: true,
         trains: ["antler_regent"],
@@ -146,8 +148,8 @@
         income: Some((amount: 25, every: 6.0)),
         command_points: 50,
         ranks: [
-            (experience: 1500, health: 500, income: 125),
-            (experience: 3000, health: 1000, income: 150),
+            (experience: 1500, health: 500, income: 125, command_points: 25),
+            (experience: 3000, health: 1000, income: 150, command_points: 25),
         ],
     ),
     "moss_warren": (

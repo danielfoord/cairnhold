@@ -90,7 +90,18 @@ Cost, build time and health come from these buildings in the same files:
 
 Players start with 1,500. A Millstead or a Rootdelve claims the land within 30 m and
 pays 25 every 6 seconds if it gets all of it, or less in proportion. Other buildings
-claim 5 m. All of these are theirs too.
+claim 5 m. A fortress pays 25 every 6 seconds too, whatever its land is like.
+
+Farms pay less when a player has more than three. All of them get this percentage
+(`ResourceModifierValues`; that it is for all of them and not for each new one is how we
+read it, as the total then always grows):
+
+| Farms | 1 to 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 or more |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Percent | 100 | 95 | 90 | 85 | 80 | 75 | 71 | 68 | 66 |
+
+All of these are theirs. Nothing is built within 3 m of the edge of the map, as there,
+except walls, which could otherwise not close anything off.
 
 ## Sight
 
@@ -127,7 +138,7 @@ gives the whole price back.
 ## Command points
 
 Each player may use 100 command points, 100 more for each fortress and 50 more for
-each farm, and never more than 1,000. That is their limit for two players. A
+each farm, 25 more for each of a farm's two ranks, and never more than 1,000. That is their limit for two players. A
 battalion takes 60, but Mossbound 40, Thornhedge 64, Rootstag 72 and Fordlance 80.
 
 ## Training
@@ -273,8 +284,8 @@ So only engines and giants bring a wall down. The armour that their outpost name
 the files, so a Toll Post has a farm's.
 
 Experience needed for each rank, added health, and faster training or higher income
-are theirs too, in `data/buildings.ron`. The files give no higher income for the mine
-shaft, so Rootdelve gets the farm's. The forge's are 120% and then 112%, which looks like
+are theirs too, in `data/buildings.ron`. A Millstead and a
+Rootdelve pay 125% and then 150%. The forge's are 120% and then 112%, which looks like
 a mistake, so a Hammer Mill goes on to 125%.
 
 Ours alone:
@@ -293,8 +304,7 @@ Ours alone, for buildings:
   the spider pit.
 - The ground under a building may rise 2 m. Theirs is 1 m, which left only a tenth
   of our open ground for a fortress.
-- Nobody can build within 30 m of an enemy's building, or where it would cut some
-  open ground off from the rest.
+- Nobody can build where it would cut some open ground off from the rest.
 - Buildings go up by themselves. In BFME2 a builder has to walk there.
 - Water and rock can't be claimed. Where two buildings want the same land, the older
   one has it.

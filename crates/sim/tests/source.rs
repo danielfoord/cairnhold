@@ -557,3 +557,43 @@ fn armour_lets_through_what_the_source_says() {
     }
     assert_eq!(ARMOURS.len(), Armour::ALL.len());
 }
+
+/// What pays, how much and how often, from the source's money and command point values.
+#[test]
+fn income_is_that_of_the_source() {
+    let data = GameData::builtin().unwrap();
+    assert_eq!(data.rules.starting_money, 1500);
+    let farms = [100, 100, 100, 95, 90, 85, 80, 75, 71, 68, 66];
+    assert_eq!(data.rules.farms, farms);
+    let theirs = [
+        ("bridgehold", 25, 6, 5, 100),
+        ("heartwood", 25, 6, 5, 100),
+        ("millstead", 25, 6, 30, 50),
+        ("rootdelve", 25, 6, 30, 50),
+        ("toll_post", 60, 10, 5, 25),
+    ];
+    for (kind, amount, every, claims, points) in theirs {
+        let stats = &data.buildings[kind];
+        let income = stats.income.unwrap();
+        assert_eq!(
+            (income.amount, income.every),
+            (amount, Fx::from_int(every)),
+            "{kind}"
+        );
+        assert_eq!(stats.claims, Fx::from_int(claims), "{kind}");
+        assert_eq!(stats.command_points, points, "{kind}");
+    }
+    let paying = data.buildings.values().filter(|b| b.income.is_some());
+    assert_eq!(paying.count(), theirs.len(), "nothing else pays");
+    for farm in ["millstead", "rootdelve"] {
+        let ranks = data.buildings[farm].ranks.iter();
+        let ranks: Vec<_> = ranks
+            .map(|r| (r.experience, r.health, r.income, r.command_points))
+            .collect();
+        assert_eq!(
+            ranks,
+            [(1500, 500, 125, 25), (3000, 1000, 150, 25)],
+            "{farm}"
+        );
+    }
+}

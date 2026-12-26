@@ -152,6 +152,18 @@ of those are ours: the files don't say what theirs are.
   make upgraded soldiers immune to arrows here.
 - A fallen hero comes back at a fortress in 60 seconds with all levels.
 
+Marshal Ysolde Fenn's abilities, after Boromir's:
+
+| Level | Ability | What it does | Ready again after |
+| ---: | --- | --- | ---: |
+| 2 | River Horn | Enemies within 10 m cower for 5 s | 90 s |
+| 5 | Hold the Line | A leader's help, as above | |
+| 7 | Drill | Battalions within 15 m gain 100 experience (50 there) | 180 s |
+
+Ours alone: the horn lasts 10 s for enemies in the river, and battalions that the marshal leads
+lose no morale while they are told to hold. Drill is centred on the marshal, where the source
+picks a place up to 20 m away.
+
 Ours alone: coming back costs 50% of the price at level 1 and rises evenly to 125% at
 level 10. Boromir costs 50% there and the Goblin King 125%, whatever their level.
 

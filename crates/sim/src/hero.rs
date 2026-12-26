@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::veterans::Rank;
-use crate::{Battalion, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{Battalion, BattalionId, Cell, Fx, Ground, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
 /// Ticks without harm after which a hero's wounds begin to heal.
 const REST: u32 = 15 * TICKS_PER_SECOND;
@@ -42,6 +42,9 @@ pub struct Ability {
     pub name: String,
     /// The first level that has it.
     pub level: u32,
+    /// Seconds between uses, for one that the player uses.
+    #[serde(default)]
+    pub reload: Fx,
     pub does: Effect,
 }
 
@@ -56,7 +59,26 @@ pub enum Effect {
         damage: u32,
         taken: u32,
         learning: u32,
+        /// Whether those who were told to hold lose no morale.
+        #[serde(default)]
+        steady: bool,
     },
+    /// Makes enemies nearby cower for some seconds, and for longer in the river.
+    /// Heroes, engines and giants don't.
+    Horn {
+        range: Fx,
+        seconds: Fx,
+        in_river: Fx,
+    },
+    /// Gives experience to the player's battalions nearby.
+    Drill { range: Fx, experience: Fx },
+}
+
+impl Effect {
+    /// Whether the player uses it, or it always works.
+    pub fn is_used(&self) -> bool {
+        !matches!(self, Self::Lead { .. })
+    }
 }
 
 /// The help that a battalion gets from a leader, in percent.
@@ -65,6 +87,7 @@ pub struct Led {
     pub damage: u32,
     pub taken: u32,
     pub learning: u32,
+    pub steady: bool,
 }
 
 impl HeroStats {
@@ -98,6 +121,13 @@ impl HeroStats {
                 "hero.abilities",
                 "must be at levels that there are",
             ),
+            (
+                self.abilities
+                    .iter()
+                    .all(|a| a.does.is_used() == (a.reload > Fx::ZERO)),
+                "hero.abilities",
+                "must have a reload if the player uses them, and only then",
+            ),
         ];
         match rules.into_iter().find(|(is_right, ..)| !is_right) {
             Some((_, field, rule)) => Err((field, rule)),
@@ -116,6 +146,10 @@ impl HeroStats {
         let steps = (self.levels.len() as u32).saturating_sub(1).max(1);
         first + (last - first) * (level - 1) / steps
     }
+}
+
+fn ticks(seconds: Fx) -> u32 {
+    (seconds * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32
 }
 
 impl Battalion {
@@ -150,6 +184,12 @@ impl Battalion {
     /// The help that it gets from a leader nearby.
     pub fn led(&self) -> Option<Led> {
         self.led
+    }
+
+    /// Seconds until a hero can use an ability again.
+    pub fn ready_in(&self, ability: &str) -> Fx {
+        let ticks = self.reloads.get(ability).copied().unwrap_or_default();
+        Fx::ratio(ticks as i32, TICKS_PER_SECOND as i32)
     }
 
     /// Gives a hero what belongs to their level. Health grows by as much as full health.
@@ -246,6 +286,57 @@ impl Sim {
         }
     }
 
+    /// Has a hero use an ability, if they have it and it is ready.
+    pub(crate) fn use_ability(&mut self, player: PlayerId, hero: BattalionId, name: &str) {
+        let hero = self.battalions.iter_mut().find(|b| b.id == hero);
+        let Some(hero) = hero.filter(|b| b.owner == player && !b.reloads.contains_key(name)) else {
+            return;
+        };
+        let ability = hero.abilities().find(|ability| ability.name == name);
+        let Some(ability) = ability.filter(|ability| ability.does.is_used()).cloned() else {
+            return;
+        };
+        hero.reloads.insert(ability.name, ticks(ability.reload));
+        let at = hero.position;
+        match ability.does {
+            Effect::Lead { .. } => {}
+            Effect::Horn {
+                range,
+                seconds,
+                in_river,
+            } => {
+                let enemies = self.battalions.iter_mut().filter(|b| b.owner != player);
+                for enemy in enemies.filter(|b| !b.is_hero() && !b.stats.grounded) {
+                    for soldier in &mut enemy.soldiers {
+                        let ground = self.map.ground(Cell::containing(soldier.position));
+                        let is_in = matches!(ground, Ground::Ford | Ground::Water);
+                        let time = ticks(if is_in { in_river } else { seconds });
+                        if (soldier.position - at).length() <= range {
+                            soldier.down = soldier.down.max(time);
+                        }
+                    }
+                }
+            }
+            Effect::Drill { range, experience } => {
+                let own = self.battalions.iter_mut().filter(|b| b.owner == player);
+                for battalion in own.filter(|b| !b.is_hero() && !b.stats.crewed) {
+                    if (battalion.position - at).length() <= range {
+                        battalion.experience += experience;
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn reload_abilities(&mut self) {
+        for hero in self.battalions.iter_mut().filter(|b| b.is_hero()) {
+            hero.reloads.retain(|_, left| {
+                *left -= 1;
+                *left > 0
+            });
+        }
+    }
+
     /// Finds out who is near a leader.
     pub(crate) fn lead(&mut self) {
         let mut leaders: BTreeMap<PlayerId, Vec<(Vec2, Fx, Led)>> = BTreeMap::new();
@@ -256,11 +347,16 @@ impl Sim {
                     damage,
                     taken,
                     learning,
-                } = ability.does;
+                    steady,
+                } = ability.does
+                else {
+                    continue;
+                };
                 let gives = Led {
                     damage,
                     taken,
                     learning,
+                    steady,
                 };
                 let own = leaders.entry(hero.owner).or_default();
                 own.push((hero.position, range, gives));

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
@@ -93,6 +93,8 @@ pub struct Battalion {
     /// What its rank gives, once it has one.
     pub(crate) gives: Option<Rank>,
     pub(crate) led: Option<Led>,
+    /// Ticks until each ability that a hero used can be used again.
+    pub(crate) reloads: BTreeMap<String, u32>,
     /// Full health before any level added to it.
     pub(crate) own_health: Fx,
     /// Ticks until the next replacement.
@@ -120,6 +122,11 @@ impl Soldier {
             momentum: Fx::ZERO,
             down: 0,
         }
+    }
+
+    /// Whether they were knocked down or cower. They do nothing until they are up.
+    pub fn is_down(&self) -> bool {
+        self.down > 0
     }
 
     /// Whether they struck a blow in the last tick.
@@ -165,6 +172,7 @@ impl Battalion {
             rank: 0,
             gives: None,
             led: None,
+            reloads: BTreeMap::new(),
             own_health: stats.health,
             replace_in: 0,
             fighting: 0,

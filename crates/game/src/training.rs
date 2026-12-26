@@ -3,8 +3,8 @@
 
 use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate};
 use cairnhold_sim::{
-    BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command, Gain, GameData, Map,
-    Rally, Sim, Stance,
+    Ability, BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command, Effect,
+    Gain, GameData, Map, Rally, Sim, Stance,
 };
 
 use crate::{
@@ -36,6 +36,8 @@ pub enum Action {
     /// For all selected battalions that can have it.
     Upgrade(String),
     Stance(Stance),
+    /// Of a hero, by its name.
+    Ability(BattalionId, String),
 }
 
 /// Why something can't be bought.
@@ -57,6 +59,8 @@ enum Shown {
         /// If they all have the same.
         stance: Option<Stance>,
         offers: Vec<Offer>,
+        /// What the selected heroes can use.
+        abilities: Vec<(BattalionId, Ability)>,
     },
 }
 
@@ -161,6 +165,7 @@ fn show_panel(
         Some(Shown::Battalions {
             stance: stances.iter().all(|&s| s == first).then_some(first),
             offers: offers(sim, &selection),
+            abilities: abilities(sim, &selection),
         })
     });
     if *shown == next {
@@ -173,9 +178,14 @@ fn show_panel(
         None => Visibility::Hidden,
     };
     *shown = next;
-    if let Some(Shown::Battalions { stance, offers }) = &*shown {
+    if let Some(Shown::Battalions {
+        stance,
+        offers,
+        abilities,
+    }) = &*shown
+    {
         commands.entity(panel).with_children(|panel| {
-            battalion_buttons(panel, sim, *stance, offers);
+            battalion_buttons(panel, sim, *stance, offers, abilities);
         });
     }
     let Some(building) = building.filter(|_| matches!(*shown, Some(Shown::Building(_)))) else {
@@ -254,6 +264,7 @@ fn battalion_buttons(
     sim: &Sim,
     current: Option<Stance>,
     offers: &[Offer],
+    abilities: &[(BattalionId, Ability)],
 ) {
     panel.spawn(label("Orders", 16.0, TEXT));
     let row = Node {
@@ -277,6 +288,16 @@ fn battalion_buttons(
             ));
         }
     });
+    for (hero, ability) in abilities {
+        let action = Action::Ability(*hero, ability.name.clone());
+        panel.spawn((
+            action.clone(),
+            About(about_ability(ability)),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(&ability.name, 14.0, GOLD)],
+        ));
+        panel.spawn((Obstacle, action, label("", 12.0, WARNING)));
+    }
     for offer in offers {
         let Some(stats) = sim.data().upgrades.get(&offer.upgrade) else {
             continue;
@@ -323,6 +344,39 @@ fn heroes(sim: &Sim, building: &Building) -> Vec<(String, u32)> {
         })
         .filter_map(|kind| Some((kind.clone(), sim.price(PLAYER, kind)?)))
         .collect()
+}
+
+/// What the player's selected heroes can use, now or once it is ready.
+fn abilities(sim: &Sim, selection: &Selection) -> Vec<(BattalionId, Ability)> {
+    let chosen = selection.battalions().iter();
+    let heroes = chosen.filter_map(|&id| sim.battalion(id));
+    heroes
+        .filter(|hero| hero.owner() == PLAYER)
+        .flat_map(|hero| hero.abilities().map(|ability| (hero.id(), ability.clone())))
+        .filter(|(_, ability)| ability.does.is_used())
+        .collect()
+}
+
+fn about_ability(ability: &Ability) -> String {
+    let what = match ability.does {
+        Effect::Horn {
+            range,
+            seconds,
+            in_river,
+        } => format!(
+            "Enemies within {} m cower for {} s, or {} s in the river.",
+            range.to_f32(),
+            seconds.to_f32(),
+            in_river.to_f32()
+        ),
+        Effect::Drill { range, experience } => format!(
+            "Gives {} experience to each battalion within {} m.",
+            experience.to_f32(),
+            range.to_f32()
+        ),
+        Effect::Lead { range, .. } => format!("Helps battalions within {} m.", range.to_f32()),
+    };
+    format!("{what} Ready again after {} s.", ability.reload.to_f32())
 }
 
 fn about_hero(stats: &BattalionStats) -> String {
@@ -445,6 +499,10 @@ fn obstacle(sim: &Sim, action: &Action) -> String {
             .can_research(PLAYER, *id, upgrade)
             .err()
             .map(|reason| reason.to_string()),
+        Action::Ability(hero, ability) => sim.battalion(*hero).and_then(|hero| {
+            let left = hero.ready_in(ability).to_f32().ceil();
+            (left > 0.0).then(|| format!("Ready in {left} s"))
+        }),
         Action::Upgrade(upgrade) => {
             let cost = sim
                 .data()
@@ -526,6 +584,7 @@ fn act(
             battalions: selection.battalions().iter().copied().collect(),
             stance,
         },
+        Ok(Action::Ability(hero, ability)) => Command::UseAbility { hero, ability },
         Err(_) => return,
     };
     current.0.order(PLAYER, command);

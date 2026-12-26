@@ -90,13 +90,16 @@ enum Role {
     /// Of an engine.
     Crew,
     Giant,
+    Hero,
 }
 
 /// Which figure someone is drawn as.
 type Look = (Faction, Role);
 
 fn look(stats: &BattalionStats) -> Look {
-    let role = if stats.crewed {
+    let role = if stats.hero.is_some() {
+        Role::Hero
+    } else if stats.crewed {
         Role::Crew
     } else if stats.grounded {
         Role::Giant
@@ -113,7 +116,9 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but Rootstags, which come from a model file: see `stag`.
-const LOOKS: [Look; 9] = [
+const LOOKS: [Look; 11] = [
+    (Faction::Valemark, Role::Hero),
+    (Faction::HollowCourt, Role::Hero),
     (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
@@ -172,6 +177,9 @@ pub struct Drawn {
     turn: f32,
     /// Metres walked, to choose the picture.
     walked: f32,
+    pub down: bool,
+    /// How far they crouch, from 0 to 1.
+    pub crouch: f32,
     /// Seconds since their last blow.
     pub struck: f32,
     /// Seconds until their next one, if an enemy is in reach.
@@ -195,6 +203,8 @@ impl Drawn {
             rest: 0.0,
             turn: 0.0,
             walked: 0.0,
+            down: false,
+            crouch: 0.0,
             struck,
             next_blow,
             speed: 0.0,
@@ -256,14 +266,15 @@ fn follow_match(
                 rest,
                 battalion.id(),
                 (look, gear),
-                (soldier.just_struck(), next_blow),
+                (soldier.just_struck(), next_blow, soldier.is_down()),
             );
             soldiers.insert(soldier.id, about);
         }
     }
     for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, _, (_, gear), (struck, next_blow))) => {
+            Some((at, rest, _, (_, gear), (struck, next_blow, down))) => {
+                drawn.down = down;
                 drawn.gear = gear;
                 drawn.next_blow = next_blow;
                 if struck {
@@ -289,7 +300,6 @@ fn follow_match(
         }
     }
     for (id, (at, rest, battalion, (look, gear), _)) in soldiers {
-        let is_hero = current.0.battalion(battalion).is_some_and(|b| b.is_hero());
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         let mut soldier = commands.spawn((
@@ -305,12 +315,14 @@ fn follow_match(
                 rest,
                 turn: rest,
                 walked: vary * CYCLE,
+                down: false,
+                crouch: 0.0,
                 struck: LUNGE,
                 next_blow: None,
                 speed: 0.0,
                 size: if look.1 == Role::Giant {
                     GIANT
-                } else if is_hero {
+                } else if look.1 == Role::Hero {
                     HERO
                 } else {
                     0.95 + 0.1 * vary
@@ -358,6 +370,10 @@ fn animate(
         drawn.struck += seconds;
         transform.rotation = Quat::from_rotation_y(-drawn.turn);
         transform.scale = Vec3::splat(drawn.size);
+        let crouch = if drawn.down { 1.0 } else { 0.0 };
+        drawn.crouch += (crouch - drawn.crouch) * (1.0 - (-9.0 * seconds).exp());
+        transform.scale.y *= 1.0 - 0.32 * drawn.crouch;
+        transform.rotate_local_x(-0.30 * drawn.crouch);
         // Those without have a skeleton, which moves by itself.
         let Some(mut mesh) = mesh else { continue };
         // Lean into a blow and back.
@@ -696,7 +712,33 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         }
         return f.build();
     }
-    if role == Role::Foot {
+    if role == Role::Hero {
+        // A long cloak with a brass hem, a mantle, a tall plume and a horn at the hip.
+        let red = Vec3::new(0.300, 0.030, 0.025);
+        let sway = phase.map_or(0.0, |phase| phase.sin() * 0.05);
+        let hang = Quat::from_rotation_x(-0.16 + sway);
+        let middle = at(0.0, 0.92, 0.27);
+        f.blob(middle, Vec3::new(0.300, 0.560, 0.055), hang, red);
+        let hem = middle + hang * Vec3::new(0.0, -0.44, 0.0);
+        f.blob(hem, Vec3::new(0.205, 0.040, 0.062), hang, brass);
+        f.blob(
+            at(0.0, 1.45, 0.07),
+            Vec3::new(0.290, 0.085, 0.170),
+            none,
+            red,
+        );
+        for i in 0..6 {
+            let back = i as f32 * 0.06;
+            let feather = at(0.0, 2.02 - back * back * 2.2, back - 0.04);
+            f.blob(feather, Vec3::new(0.030, 0.120, 0.050), none, red * 1.6);
+        }
+        let points = [(0.27, 0.98, 0.16), (0.31, 0.88, 0.04), (0.33, 0.88, -0.12)];
+        let points = points.map(|(x, y, z)| at(x, y, z));
+        f.limb(points[0], points[1], [0.020, 0.040], ivory);
+        f.limb(points[1], points[2], [0.040, 0.070], ivory);
+        f.blob(points[2], Vec3::splat(0.074), none, brass);
+    }
+    if matches!(role, Role::Foot | Role::Hero) {
         // Plates on the shoulders and a crest along the helmet.
         for side in [-1.0, 1.0] {
             let plate = Vec3::new(0.125, 0.085, 0.130);

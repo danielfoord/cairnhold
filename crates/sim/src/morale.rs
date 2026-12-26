@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::path::FlowField;
-use crate::{Battalion, Cell, Destination, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{Battalion, Cell, Destination, Fx, PlayerId, Sim, Stance, TICKS_PER_SECOND, Vec2};
 
 /// What it costs to lose a whole battalion, spread over its soldiers. More than
 /// most have, so they break before the end.
@@ -76,6 +76,9 @@ impl Sim {
             let full = battalion.full_morale();
             let shock = std::mem::take(&mut battalion.shock);
             let shock = if inspired { shock * Fx::HALF } else { shock };
+            let steady = battalion.led.is_some_and(|led| led.steady);
+            let holds = steady && battalion.stance == Stance::Hold;
+            let shock = if holds { Fx::ZERO } else { shock };
             battalion.morale = (battalion.morale - shock).max(Fx::ZERO);
             battalion.calm += 1;
 

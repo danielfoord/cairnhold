@@ -218,6 +218,7 @@ impl Sim {
         self.promote();
         self.feel();
         self.mend();
+        self.reload_abilities();
         self.reinforce();
         self.keep_looking();
     }
@@ -291,6 +292,7 @@ impl Sim {
                     battalion.engage_on_the_way();
                 }
             }
+            Command::UseAbility { hero, ability } => self.use_ability(player, hero, &ability),
             Command::SetStance { battalions, stance } => {
                 for battalion in self.chosen(player, &battalions) {
                     battalion.stance = stance;

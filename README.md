@@ -109,4 +109,6 @@ blender -b rootstag.blend -P art/rootstag/derive.py -- \
   "$PWD/crates/game/assets/models/rootstag.glb"
 ```
 
+The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).
+
 Working rules are in [AGENTS.md](AGENTS.md).

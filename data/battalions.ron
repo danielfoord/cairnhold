@@ -404,4 +404,23 @@
             ],
         )),
     ),
+    // Guards of lairs. Nobody can train them, and they don't run.
+    "fen_reaver": (
+        name: "Fen Reavers",
+        faction: Neutral,
+        cost: 0,
+        train_time: 30.0,
+        command_points: 0,
+        soldiers: 7,
+        files: 4,
+        spacing: 2.0,
+        speed: 5.0,
+        sight: 17.5,
+        health: 300.0,
+        armour: Swarm,
+        attack: (damage: 100.0, kind: Blade),
+        reach: 2.0,
+        attack_every: 1.5,
+        morale: 10000.0,
+    ),
 }

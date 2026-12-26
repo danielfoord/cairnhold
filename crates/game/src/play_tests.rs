@@ -12,7 +12,7 @@ use bevy::{
     window::{CursorMoved, PrimaryWindow, WindowEvent},
     winit::WinitPlugin,
 };
-use cairnhold_sim::{BattalionId, BuildingId, Rally, Sim, Stance};
+use cairnhold_sim::{BattalionId, BuildingId, PlayerId, Rally, Sim, Stance};
 
 use crate::{
     Match,
@@ -468,4 +468,33 @@ fn a_power_is_chosen_aimed_and_used() {
     game.click(ground, MouseButton::Left);
     assert!(ready(&game) > cairnhold_sim::Fx::ZERO);
     assert!(!aims(&game));
+}
+
+#[test]
+fn an_outpost_is_taken_with_a_click() {
+    let mut sim = crate::first_match();
+    let size = sim.data().buildings["toll_post"].size;
+    let own = sim.battalions().iter().find(|b| b.owner() == PLAYER);
+    let battalion = own.unwrap().id();
+    let near = own.unwrap().position();
+    let site = sim.nearest_site(PlayerId::NOBODY, "toll_post", near, 0);
+    let post = sim
+        .found(PlayerId::NOBODY, "toll_post", site.unwrap())
+        .unwrap();
+    let middle = site.unwrap().middle(size);
+    sim.reveal_map(PLAYER);
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[battalion], None);
+    // On the small map, as it may be out of view.
+    let (_, map) = game.places::<Surface>()[0];
+    let whole = game.sim().map().size();
+    let part = Vec2::new(
+        middle.x.to_f32() / whole.x.to_f32(),
+        1.0 - middle.y.to_f32() / whole.y.to_f32(),
+    );
+    game.click(map.min + map.size() * part, MouseButton::Right);
+    for _ in 0..30 * 20 {
+        game.0.world_mut().resource_mut::<Match>().0.step();
+    }
+    assert_eq!(game.sim().building(post).unwrap().owner(), PLAYER);
 }

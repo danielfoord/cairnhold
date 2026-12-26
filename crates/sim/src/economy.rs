@@ -91,6 +91,10 @@ impl Building {
     /// What it earns each time, once it is finished.
     pub fn earns(&self) -> u32 {
         let income = self.stats.income.map_or(0, |income| income.amount);
+        if self.stats.outpost.is_some() {
+            // Tolls, whatever the land is like.
+            return income;
+        }
         self.claim.of(income) * self.yields() / 100
     }
 }

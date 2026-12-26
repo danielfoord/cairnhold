@@ -2,7 +2,8 @@
 
 use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate, window::PrimaryWindow};
 use cairnhold_sim::{
-    CannotUse, Command, DamageType, Fx, Map, Power, PowerEffect, Sim, TICKS_PER_SECOND, Zone,
+    CELL_SIZE, CannotUse, Command, DamageType, Fx, Map, Power, PowerEffect, Sim, TICKS_PER_SECOND,
+    Zone,
 };
 
 use crate::{
@@ -71,6 +72,7 @@ impl Plugin for PowersPlugin {
                 (
                     clear_marks,
                     mark_zones,
+                    mark_outposts,
                     aim.run_if(resource_exists::<Menu>.and_then(loaded)),
                 )
                     .chain()
@@ -334,6 +336,34 @@ fn mark_zones(
             circle(&mut f, sim.map(), at, range * part.max(0.02), color);
             rain(&mut f, sim, zone, at, left / TICKS_PER_SECOND as f32);
         }
+        draw(&mut commands, &mut meshes, &paint, f);
+    }
+}
+
+/// Marks outposts that someone is taking, with a second line that shows how far.
+fn mark_outposts(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    paint: Res<MarkPaint>,
+    current: Res<Match>,
+) {
+    for building in current.view().buildings() {
+        let stats = building.stats();
+        let (Some(outpost), Some((by, part))) = (stats.outpost, building.taken_by()) else {
+            continue;
+        };
+        let mut f = Builder {
+            coarse: true,
+            ..default()
+        };
+        let at = building.position();
+        let at = Vec2::new(at.x.to_f32(), at.y.to_f32());
+        let half = (stats.size.0 * CELL_SIZE) as f32 / 2.0;
+        let range = half + outpost.range.to_f32();
+        let color = if by == PLAYER { OWN } else { DANGER };
+        circle(&mut f, current.0.map(), at, range, color);
+        let inner = half + (range - half) * part.to_f32();
+        circle(&mut f, current.0.map(), at, inner, color);
         draw(&mut commands, &mut meshes, &paint, f);
     }
 }

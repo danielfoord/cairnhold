@@ -17,6 +17,7 @@ mod hash;
 mod hero;
 mod map;
 mod morale;
+mod neutral;
 mod orders;
 mod path;
 mod powers;
@@ -46,6 +47,7 @@ pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use hero::{Ability, Effect, HeroStats, Led, Level};
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
+pub use neutral::{Chest, Hold, Lair, Outpost};
 pub use powers::{CannotUse, Power, PowerEffect, Ring, Zone};
 pub use river::{Cycle, Forecast, River};
 pub use rng::Rng;
@@ -107,6 +109,9 @@ pub struct Sim {
     /// In the order they were shot.
     projectiles: Vec<Projectile>,
     next_projectile: u32,
+    /// In the order they were left.
+    chests: Vec<Chest>,
+    next_chest: u32,
 }
 
 impl Sim {
@@ -137,6 +142,8 @@ impl Sim {
             next_soldier: 0,
             projectiles: Vec::new(),
             next_projectile: 0,
+            chests: Vec::new(),
+            next_chest: 0,
         }
     }
 
@@ -208,6 +215,9 @@ impl Sim {
         }
         self.turn_river();
         self.raise();
+        self.take_outposts();
+        self.guard_lairs();
+        self.pick_up();
         self.mind_gates();
         self.open_tops();
         self.earn();

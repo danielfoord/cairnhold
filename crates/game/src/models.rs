@@ -36,6 +36,7 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
     let ground = match faction {
         Faction::Valemark => [STONE * 0.8, EARTH],
         Faction::HollowCourt => [ROOT * 1.1, ROOT.lerp(MOSS, 0.55)],
+        Faction::Neutral => [EARTH * 0.8, EARTH],
     };
     yard(&mut f, size, ground);
     // A barrow covers all of its yard.
@@ -58,6 +59,8 @@ pub fn building(kind: &str, stats: &BuildingStats) -> Option<Mesh> {
         "stag_ring" => stag_ring(&mut f),
         "ember_hoard" => ember_hoard(&mut f),
         "barrow" => barrow(&mut f),
+        "toll_post" => toll_post(&mut f),
+        "reaver_camp" => reaver_camp(&mut f),
         _ => return None,
     }
     Some(f.build())
@@ -306,6 +309,127 @@ fn hay(f: &mut Builder, at: Vec3, size: f32) {
         Quat::IDENTITY,
         STRAW,
     );
+}
+
+/// Where the flag of an outpost hangs, above the yard.
+const FLAGSTAFF: Vec3 = Vec3::new(-1.9, 0.0, 1.9);
+
+/// A toll house with a barrier over the road, and a bare staff for a flag.
+fn toll_post(f: &mut Builder) {
+    // Field stones below, boards above, and thatch.
+    let at = v(0.3, 0.0, -0.9);
+    stand(f, at - Vec3::Y * FOOTING, v(3.7, FOOTING + 1.1, 2.9), STONE);
+    stand(f, at + Vec3::Y * 1.1, v(3.5, 1.4, 2.7), WOOD);
+    for x in [-1.75, -0.6, 0.6, 1.75] {
+        for z in [-1.36, 1.36] {
+            stand(f, at + v(x, 1.1, z), v(0.16, 1.4, 0.12), DARK_WOOD);
+        }
+    }
+    f.gable(at + Vec3::Y * 2.5, v(2.1, 1.5, 1.75), STRAW * 0.75, WOOD);
+    door(f, v(0.3, 0.0, 0.55), 1.0, 1.9);
+    // A chimney of field stones.
+    stand(f, v(1.6, 2.2, -1.5), v(0.55, 2.4, 0.55), STONE);
+    f.limb(
+        FLAGSTAFF,
+        FLAGSTAFF + Vec3::Y * 5.6,
+        [0.10, 0.06],
+        DARK_WOOD,
+    );
+    // The barrier, half raised.
+    let post = v(2.5, 0.0, 2.1);
+    f.limb(post, post + Vec3::Y * 1.3, [0.13, 0.11], WOOD);
+    for i in 0..4 {
+        let along = |part: f32| post + v(-3.2 * part, 1.1 + 1.5 * part, 0.0);
+        let (from, to) = (along(i as f32 / 4.0), along((i + 1) as f32 / 4.0));
+        let color = if i % 2 == 0 { PLASTER } else { DARK_WOOD };
+        f.limb(from, to, [0.07, 0.07], color);
+    }
+    barrel(f, v(-1.7, 0.0, 0.1));
+    barrel(f, v(-2.0, 0.0, -0.7));
+}
+
+/// What hangs on an outpost's staff when a side has it.
+pub fn outpost_flag(side: Faction) -> Mesh {
+    let mut f = Builder::default();
+    match side {
+        Faction::HollowCourt => green_banner(&mut f, FLAGSTAFF, 5.6),
+        _ => teal_banner(&mut f, FLAGSTAFF, 5.6),
+    }
+    f.build()
+}
+
+/// Hide tents around a fire, behind sharpened stakes.
+fn reaver_camp(f: &mut Builder) {
+    let hide = v(0.230, 0.150, 0.085);
+    for (x, z, size, turn) in [
+        (-1.9, -1.7, 1.15, 0.6),
+        (1.9, -1.8, 1.0, -0.6),
+        (0.0, -2.2, 0.9, 0.0),
+    ] {
+        let (foot, turn) = (v(x, 0.0, z), Quat::from_rotation_y(turn));
+        let top = foot + Vec3::Y * 3.0 * size;
+        f.limb(foot, top, [1.35 * size, 0.10], hide * (0.8 + 0.2 * size));
+        for pole in around(5) {
+            let out = turn * pole;
+            f.limb(
+                top - out * 0.12,
+                top + out * 0.35 + Vec3::Y * 0.6,
+                [0.04, 0.03],
+                WOOD,
+            );
+        }
+        let front = foot + turn * v(0.0, 0.0, 1.12 * size);
+        f.blob(
+            front + Vec3::Y * 0.6,
+            v(0.38, 0.85, 0.26) * size,
+            turn,
+            DARK,
+        );
+    }
+    // The fire.
+    let fire = v(0.0, 0.0, 0.9);
+    for out in around(7) {
+        f.blob(fire + out * 0.6, v(0.20, 0.16, 0.20), Quat::IDENTITY, STONE);
+        f.limb(
+            fire + out * 0.4,
+            fire + Vec3::Y * 0.5,
+            [0.07, 0.05],
+            DARK_WOOD,
+        );
+    }
+    crate::soldiers::flame(f, fire + Vec3::Y * 0.5, 0.38);
+    // Stakes that lean outwards, with a way in at the front.
+    for side in [-1.0, 1.0] {
+        for i in 0..8 {
+            let foot = v(side * 3.4, -0.4, -3.2 + i as f32 * 0.9);
+            f.limb(foot, foot + v(side * 0.45, 2.1, 0.0), [0.13, 0.02], WOOD);
+        }
+        for i in 0..2 {
+            let foot = v(side * (3.0 - i as f32 * 0.9), -0.4, 3.4);
+            f.limb(foot, foot + v(0.0, 2.1, 0.45), [0.13, 0.02], WOOD);
+        }
+        let skull = v(side * 1.3, 2.5, 3.2);
+        f.limb(v(side * 1.3, -0.3, 3.2), skull, [0.09, 0.07], DARK_WOOD);
+        f.blob(skull, v(0.20, 0.24, 0.24), Quat::IDENTITY, BONE);
+    }
+}
+
+/// A chest heaped with coins.
+pub fn chest() -> Mesh {
+    let mut f = Builder::default();
+    let gold = v(0.780, 0.480, 0.070);
+    stand(&mut f, Vec3::ZERO, v(1.15, 0.55, 0.70), WOOD);
+    for x in [-0.42, 0.42] {
+        stand(&mut f, v(x, 0.0, 0.0), v(0.10, 0.58, 0.74), IRON);
+    }
+    f.blob(v(0.0, 0.55, 0.0), v(0.50, 0.17, 0.28), Quat::IDENTITY, gold);
+    // The lid, thrown back.
+    let lean = Quat::from_rotation_x(-1.15);
+    f.block(v(0.0, 0.85, -0.42), v(0.575, 0.06, 0.34), lean, WOOD);
+    for (x, z) in [(-0.8, 0.3), (0.7, 0.5), (0.2, 0.65)] {
+        f.blob(v(x, 0.04, z), v(0.13, 0.05, 0.13), Quat::IDENTITY, gold);
+    }
+    f.build()
 }
 
 /// Walls with walkways, a round tower at each corner, a gatehouse and a keep.

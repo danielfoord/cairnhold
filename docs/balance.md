@@ -206,6 +206,18 @@ mended (half), the range and time of Crow Eyes (30 m, 30 s), how long the bells 
 (30 s), the tithe (10% of a battalion's price), how many riders come (2), and that the
 bells and the moss help as a leader does.
 
+## Outposts and lairs
+
+| Here | After | Numbers |
+| --- | --- | --- |
+| Toll Post | Outpost | 1000 health, 60 money every 10 seconds, 25 more command points, 40 seconds to go up again |
+| Reaver Camp | Spider lair | 2000 health, 7 guards, one replaced every 30 seconds, 4 chests of 50 |
+| Fen Reavers | Spiderlings of a lair | 300 health, 100 damage, sight of 17.5 m |
+
+Ours alone: a Toll Post is taken by being alone within 10 m of it for 10 seconds, the
+guards' speed, armour and time between blows, that they never run, and that a fallen
+camp stays gone. There it comes back if nobody builds near it.
+
 ## Walls
 
 A piece of the Valemark's wall is 2 m long. It costs 25 and takes 20 seconds, however

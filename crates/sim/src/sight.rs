@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Fx, Map, Player, PlayerId,
-    PowerEffect, Projectile, Sim, Vec2,
+    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Chest, Fx, Map, Player,
+    PlayerId, PowerEffect, Projectile, Sim, Vec2,
 };
 
 /// Ticks between looks around.
@@ -143,6 +143,13 @@ impl<'a> View<'a> {
             .building(id)
             .filter(|building| self.shows_building(building))
             .or_else(|| self.sight()?.remembered.get(&id))
+    }
+
+    /// Chests in sight.
+    pub fn chests(&self) -> impl Iterator<Item = &'a Chest> + use<'a> {
+        let view = *self;
+        let all = view.sim.chests.iter();
+        all.filter(move |chest| view.sees(chest.at))
     }
 
     /// Shots from or at places in sight.

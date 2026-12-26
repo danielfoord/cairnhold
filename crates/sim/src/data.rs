@@ -13,6 +13,8 @@ use crate::{
 pub enum Faction {
     Valemark,
     HollowCourt,
+    /// Those who belong to no side.
+    Neutral,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -434,11 +436,20 @@ mod tests {
                 .filter(|building| building.trains.contains(kind))
                 .map(|building| building.faction)
                 .collect();
+            if stats.faction == Faction::Neutral {
+                let mut lairs = data.buildings.values().filter_map(|b| b.lair.as_ref());
+                assert!(lairs.any(|lair| lair.guards == *kind), "{kind}");
+                assert!(trainers.is_empty(), "{kind}");
+                continue;
+            }
             assert_eq!(trainers, [stats.faction], "{kind}");
         }
         for building in data.buildings.values() {
             for kind in &building.trains {
                 assert!(data.battalions.contains_key(kind), "no {kind}");
+            }
+            if let Some(lair) = &building.lair {
+                assert!(data.battalions.contains_key(&lair.guards), "no guards");
             }
         }
     }
@@ -446,7 +457,8 @@ mod tests {
     #[test]
     fn every_faction_has_one_kind_of_fortress() {
         let data = GameData::builtin().unwrap();
-        for faction in data.buildings.values().map(|b| b.faction) {
+        let factions = data.buildings.values().map(|b| b.faction);
+        for faction in factions.filter(|&faction| faction != Faction::Neutral) {
             let own = data.buildings.values().filter(|b| b.faction == faction);
             assert_eq!(own.filter(|b| b.haven).count(), 1, "{faction:?}");
         }

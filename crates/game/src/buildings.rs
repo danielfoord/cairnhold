@@ -224,7 +224,7 @@ fn move_grilles(
     }
 }
 
-fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
+pub fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
     let height = height_of(map, stats, site);
     let middle = site.middle(stats.size);
     Transform::from_xyz(middle.x.to_f32(), height, -middle.y.to_f32())

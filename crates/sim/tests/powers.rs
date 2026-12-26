@@ -13,7 +13,7 @@ fn with(faction: Faction, powers: &[&str]) -> Sim {
     let mut sim = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(100); 100]));
     let other = match faction {
         Faction::Valemark => Faction::HollowCourt,
-        Faction::HollowCourt => Faction::Valemark,
+        _ => Faction::Valemark,
     };
     sim.join(US, faction);
     sim.join(THEM, other);

@@ -466,13 +466,13 @@ mod tests {
     fn players_move_only_their_own_battalions() {
         let data = GameData::builtin().unwrap();
         let mut sim = Sim::new(0);
-        let at = Vec2::from_ints(20, 20);
+        let at = Vec2::from_ints(290, 60);
         let ids = [0, 1].map(|player| {
             let stats = &data.battalions["reedguard"];
             sim.spawn(PlayerId(player), stats, at, Vec2::ZERO)
         });
         let to = Destination {
-            at: Vec2::from_ints(30, 20),
+            at: Vec2::from_ints(300, 60),
             facing: None,
         };
         let battalions = ids.to_vec();

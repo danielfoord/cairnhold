@@ -18,8 +18,8 @@ fn field() -> Sim {
 }
 
 fn field_of(factions: [Faction; 2]) -> Sim {
-    let row = ".".repeat(96);
-    let mut sim = Sim::on_map(0, Map::from_drawing(&vec![row.as_str(); 96]));
+    let row = ".".repeat(188);
+    let mut sim = Sim::on_map(0, Map::from_drawing(&vec![row.as_str(); 156]));
     sim.settle(A, factions[0]);
     sim.settle(B, factions[1]);
     sim
@@ -74,15 +74,15 @@ fn a_match_reaches_a_result() {
 fn it_breaks_through_walls() {
     let mut sim = field_of([Faction::HollowCourt, Faction::Valemark]);
     // Only engines and giants can.
-    army(&mut sim, A, "stonebough", 4, 100, 60);
+    army(&mut sim, A, "stonebough", 4, 110, 180);
     // All around the enemy's fortress, without a gate.
-    let corners = [(48, 56), (76, 56), (76, 82), (48, 82), (48, 56)];
+    let corners = [(26, 113), (54, 113), (54, 139), (26, 139), (26, 113)];
     let corners = corners.map(|(x, y)| Cell::new(x, y));
     for ends in corners.windows(2) {
         sim.found_wall(B, "wall", ends[0], ends[1]);
     }
     let inside = home(sim.view(B)) + at(0, 18);
-    let is_open = |sim: &Sim| sim.map().for_player(A).connects(at(124, 90), inside);
+    let is_open = |sim: &Sim| sim.map().for_player(A).connects(at(124, 200), inside);
     assert!(!is_open(&sim));
     let mut players = [Ai::new(A)];
     for _ in 0..8 {

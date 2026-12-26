@@ -335,10 +335,11 @@ fn spawn_grass(
         reflectance: 0.15,
         ..default()
     });
-    let patches = map.size().x.to_f32() as i32 / PATCH;
+    let size = map.size();
+    let [wide, deep] = [size.x, size.y].map(|side| (side.floor() + PATCH - 1) / PATCH);
     let mut dice = Dice::new(90);
-    for i in 0..patches * patches {
-        let corner = Vec2::new((i % patches * PATCH) as f32, (i / patches * PATCH) as f32);
+    for i in 0..wide * deep {
+        let corner = Vec2::new((i % wide * PATCH) as f32, (i / wide * PATCH) as f32);
         // Half of the tufts in each layer.
         let mut layers = [Builder::default(), Builder::default()];
         for tuft in 0..TUFTS {

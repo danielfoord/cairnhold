@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Metres that the ground under a building may rise or fall.
-const SLOPE: Fx = Fx::from_int(2);
+const SLOPE: Fx = Fx::ONE;
 /// Metres from the edge of the map within which nobody can build.
 const EDGE: i32 = 3;
 

@@ -261,15 +261,16 @@ fn setup(
         ..default()
     };
     // Inside the panel's border and padding.
-    let side = px(LEFT - 20.0);
+    let wide = LEFT - 20.0;
+    let high = wide * map.height() as f32 / map.width() as f32;
     commands.spawn(panel(place)).with_children(|panel| {
         panel
             .spawn((
                 Surface,
                 RelativeCursorPosition::default(),
                 Node {
-                    width: side,
-                    height: side,
+                    width: px(wide),
+                    height: px(high),
                     overflow: Overflow::clip(),
                     ..default()
                 },

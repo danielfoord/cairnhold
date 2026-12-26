@@ -189,8 +189,8 @@ fn main() -> AppExit {
             CameraPlugin {
                 // The benchmark's view must not depend on where armies start.
                 start: options.view.or(options.bench.then_some(View {
-                    east: 96.0,
-                    north: 96.0,
+                    east: 188.0,
+                    north: 156.0,
                     distance: 62.0,
                     turn: 0.0,
                 })),
@@ -236,8 +236,8 @@ fn set_up(full: bool) -> Sim {
     let data = GameData::builtin().unwrap_or_else(|error| panic!("{error}"));
     let mut sim = Sim::new(0);
     for (player, [infantry, pikes], east, north, facing) in [
-        (0, ["bridgeward", "reedguard"], 133, 62, 1),
-        (1, ["mossbound", "thornhedge"], 122, 100, -1),
+        (0, ["bridgeward", "reedguard"], 283, 92, 1),
+        (1, ["mossbound", "thornhedge"], 272, 130, -1),
     ] {
         let (player, facing) = (PlayerId(player), Vec2::from_ints(0, facing));
         found_fortress(&mut sim, player);
@@ -273,9 +273,9 @@ fn set_up(full: bool) -> Sim {
 /// Puts a player's fortress behind where their army starts.
 fn found_fortress(sim: &mut Sim, player: PlayerId) {
     let (faction, kind, east, north, turns) = if player == PlayerId(0) {
-        (Faction::Valemark, "bridgehold", 146, 30, 2)
+        (Faction::Valemark, "bridgehold", 296, 60, 2)
     } else {
-        (Faction::HollowCourt, "heartwood", 124, 138, 0)
+        (Faction::HollowCourt, "heartwood", 274, 168, 0)
     };
     sim.join(player, faction);
     if let Some(site) = sim.nearest_site(player, kind, Vec2::from_ints(east, north), turns) {
@@ -296,7 +296,7 @@ fn found_town(sim: &mut Sim) {
         .filter(|(_, stats)| stats.faction == faction && !stats.haven && !stats.raised)
         .map(|(kind, _)| kind.clone())
         .collect();
-    let place = Vec2::from_ints(122, 66);
+    let place = Vec2::from_ints(272, 96);
     for kind in kinds {
         if let Some(site) = sim.nearest_site(player, &kind, place, 0) {
             let _ = sim.found(player, &kind, site);
@@ -310,7 +310,7 @@ fn found_town(sim: &mut Sim) {
         .collect();
     for (building, kind) in training {
         sim.order(player, Command::Train { building, kind });
-        let rally = Rally::To(Vec2::from_ints(128, 78));
+        let rally = Rally::To(Vec2::from_ints(278, 108));
         sim.order(player, Command::SetRally { building, rally });
     }
 }

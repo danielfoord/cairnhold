@@ -84,8 +84,8 @@ pub fn marching_armies() -> Sim {
         let side = i % 2;
         let stats = &data.battalions[["reedguard", "mossbound"][side]];
         let (row, column) = ((i / 2 / 5) as i32, (i / 2 % 5) as i32);
-        let east = [24 + 11 * column, 168 - 11 * column][side];
-        let at = SimVec2::from_ints(east, 60 + 14 * row);
+        let east = [116 + 11 * column, 260 - 11 * column][side];
+        let at = SimVec2::from_ints(east, 120 + 14 * row);
         let player = PlayerId(side as u8);
         armies[side].push(sim.spawn(player, stats, at, SimVec2::from_ints(0, 1)));
         count += stats.soldiers as usize;
@@ -93,7 +93,7 @@ pub fn marching_armies() -> Sim {
     for leg in 0..8 {
         for (side, battalions) in armies.iter().enumerate() {
             let to = Destination {
-                at: SimVec2::from_ints([140, 50][(leg + side) % 2], [130, 70][side]),
+                at: SimVec2::from_ints([232, 142][(leg + side) % 2], [190, 130][side]),
                 facing: None,
             };
             let battalions = battalions.clone();

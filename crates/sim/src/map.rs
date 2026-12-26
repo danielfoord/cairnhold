@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
+use crate::skirmish::starts;
 use crate::{Battalion, Fx, PlayerId, River, Rng, Vec2};
 
 /// Metres along one side of a cell.
@@ -213,6 +214,11 @@ impl Passage<'_> {
     }
 }
 
+/// Cells of the river valley: 376 m by 312 m, the size of a map for two in the source.
+const VALLEY: (i32, i32) = (188, 156);
+/// Metres around a start that are flat and open.
+const OPEN: i32 = 60;
+
 impl Map {
     /// The map as a player's soldiers find it.
     pub fn for_player(&self, player: PlayerId) -> Passage<'_> {
@@ -302,34 +308,50 @@ impl Map {
 
     /// Hills either side of a winding river that has two fords.
     pub fn river_valley(seed: u64) -> Self {
-        const CELLS: i32 = 96;
+        const WIDE: i32 = VALLEY.0;
+        const DEEP: i32 = VALLEY.1;
         let noise = Noise(seed);
-        let size = Fx::from_int(CELLS * CELL_SIZE);
+        let size = Vec2::from_ints(WIDE * CELL_SIZE, DEEP * CELL_SIZE);
+        // The same from both starts: the map looks the same upside down.
+        let noise_at = |layer, at: Vec2, length| {
+            let both = noise.at(layer, at, length) + noise.at(layer, size - at, length);
+            // Two of them together vary less than one.
+            (both - Fx::ONE) * Fx::ratio(7, 10) + Fx::HALF
+        };
+        // From 0 in the open, flat land around a start to 1 in the wild.
+        let wild = |at: Vec2| {
+            let away = starts().map(|start| (at - start).length()).min();
+            let away = away.unwrap_or(Fx::from_int(OPEN));
+            smooth((away - Fx::from_int(OPEN)) / Fx::from_int(30))
+        };
         let from_river = |at: Vec2| {
-            let bend = (noise.at(1, Vec2::new(Fx::ZERO, at.y), 48) - Fx::HALF) * Fx::from_int(60);
-            (at.x - size * Fx::HALF - bend).abs()
+            let bend = |y| noise.at(1, Vec2::new(Fx::ZERO, y), 48);
+            let bend = (bend(at.y) - bend(size.y - at.y)) * Fx::from_int(40);
+            (at.x - size.x * Fx::HALF - bend).abs()
         };
         let from_ford = |at: Vec2| {
-            let quarter = size / Fx::from_int(4);
+            let quarter = size.y / Fx::from_int(4);
             let north = quarter * Fx::from_int(3);
             (at.y - quarter).abs().min((at.y - north).abs())
         };
         let mut heights = Vec::new();
-        for y in 0..=CELLS {
-            for x in 0..=CELLS {
+        for y in 0..=DEEP {
+            for x in 0..=WIDE {
                 let at = Vec2::from_ints(x * CELL_SIZE, y * CELL_SIZE);
                 let from_river = from_river(at);
 
-                let rolling = noise.at(2, at, 32) * Fx::from_int(6) + noise.at(3, at, 11);
+                let wild = wild(at);
+                let hills = noise_at(2, at, 56) * Fx::from_int(5) + noise_at(3, at, 11) * Fx::HALF;
+                let rolling = Fx::from_int(2) + (hills - Fx::from_int(2)) * wild;
                 let bank = smooth((from_river - Fx::from_int(6)) / Fx::from_int(14));
                 let bed = Fx::from_int(-2);
                 let mut ground_height = bed + (rolling + Fx::ONE - bed) * bank;
 
                 // Rocky knolls, well away from the river.
-                let knoll = smooth((noise.at(4, at, 26) - Fx::ratio(66, 100)) * Fx::from_int(6));
+                let knoll = smooth((noise_at(4, at, 26) - Fx::ratio(66, 100)) * Fx::from_int(6));
                 if from_river > Fx::from_int(24) {
-                    let crag = Fx::from_int(4) + noise.at(5, at, 7) * Fx::from_int(5);
-                    ground_height += knoll * crag;
+                    let crag = Fx::from_int(4) + noise_at(5, at, 7) * Fx::from_int(5);
+                    ground_height += knoll * crag * wild;
                 }
 
                 if from_ford(at) <= Fx::from_int(8) {
@@ -340,9 +362,9 @@ impl Map {
         }
 
         let mut ground = Vec::new();
-        for y in 0..CELLS {
-            for x in 0..CELLS {
-                let corner = |dx, dy| heights[((y + dy) * (CELLS + 1) + x + dx) as usize];
+        for y in 0..DEEP {
+            for x in 0..WIDE {
+                let corner = |dx, dy| heights[((y + dy) * (WIDE + 1) + x + dx) as usize];
                 let corners = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
                 let low = corners.into_iter().min().unwrap_or_default();
                 let high = corners.into_iter().max().unwrap_or_default();
@@ -358,15 +380,15 @@ impl Map {
                     Ground::Grass
                 } else if high - low > Fx::from_int(2) {
                     Ground::Rock
-                } else if low > Fx::from_int(2) && noise.at(6, middle, 24) > Fx::ratio(64, 100) {
+                } else if wild(middle) > Fx::ZERO && noise_at(6, middle, 24) > Fx::ratio(64, 100) {
                     Ground::Forest
                 } else {
                     Ground::Grass
                 });
             }
         }
-        join_land(CELLS, CELLS, &mut ground);
-        Self::new(CELLS, CELLS, heights, ground)
+        join_land(WIDE, DEEP, &mut ground);
+        Self::new(WIDE, DEEP, heights, ground)
     }
 
     /// Cells from west to east.

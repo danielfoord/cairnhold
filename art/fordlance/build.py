@@ -18,11 +18,19 @@ import horse as H  # noqa: E402
 from kit import (TAU, Part, Shader, carve, egg, noise, rng, rod, say, settle, slope,  # noqa: E402
                  smax, smin, spline, unit)
 
-coat, hoof, hair, eyes = Part("Coat"), Part("Hooves"), Part("Hair"), Part("Eyes")
-cloth, plate, barding = Part("Cloth"), Part("Plate"), Part("Barding")
-brass, trim = Part("Brass"), Part("BardingTrim")
-leather, mail, dark, feather = Part("Leather"), Part("Mail"), Part("Dark"), Part("Feathers")
-wood, blade, field = Part("Lance"), Part("Blade"), Part("Shield")
+# One object for each thing that moves, or can be left out: derive.py goes by the names.
+coat, hoof, eyes = Part("Coat"), Part("Hooves"), Part("Eyes")
+mane, tail, fetlocks = Part("Mane"), Part("Tail"), Part("Fetlocks")
+cloth, cloak, pennon = Part("Cloth"), Part("Cloak"), Part("Pennon")
+face_plate, face_brass, bridle, reins = (Part("FacePlate"), Part("FaceBrass"), Part("Bridle"),
+                                         Part("Reins"))
+barding, trim = Part("Barding"), Part("BardingTrim")
+saddle, saddle_brass = Part("Saddle"), Part("SaddleBrass")
+plate, brass, mail, dark, straps = Part("Plate"), Part("Brass"), Part("Mail"), Part("Dark"), Part("Straps")
+plumes, crest = Part("Plumes"), Part("Crest")
+wood, grip, guard, lance_brass = Part("Lance"), Part("Grip"), Part("Guard"), Part("LanceBrass")
+blade, river_blade = Part("Blade"), Part("RiverBlade")
+field, shield_brass = Part("Shield"), Part("ShieldBrass")
 
 
 def pick(low, high):
@@ -170,8 +178,8 @@ say("horse")
 
 # --- Hair ------------------------------------------------------------------
 
-def strand(points, r, tone, sides=4, step=.022):
-    hair.tube(points, [r, r, r * .8, r * .12], sides=sides, step=step, ridge=0, k=tone)
+def strand(part, points, r, tone, sides=4, step=.022):
+    part.tube(points, [r, r, r * .8, r * .12], sides=sides, step=step, ridge=0, k=tone)
 
 
 for x, y in FEET:  # Long hair over the hooves, in locks.
@@ -197,13 +205,13 @@ for x, y in FEET:  # Long hair over the hooves, in locks.
             root = leg(z) + o * (.034 + .010 * (z < .2))
             stray = rng.normal(size=3) * .005
             low_ = leg(end)
-            strand([root, leg(z * .7 + end * .3) + o * (.050 + swell * .45) + stray,
+            strand(fetlocks, [root, leg(z * .7 + end * .3) + o * (.050 + swell * .45) + stray,
                     leg(z * .3 + end * .7) + out * (.054 + swell) + twist * .5 + stray,
                     low_ + out * (.052 + swell * 1.05) + twist + stray * .4], pick(.0008, .0016),
                    2 + pick(0, 1), step=.028)
 
 DOCK = np.array([0, -.965, 1.40])
-hair.tube([DOCK + [0, .10, .03], DOCK, DOCK + [0, -.07, -.09], DOCK + [0, -.09, -.24]],
+tail.tube([DOCK + [0, .10, .03], DOCK, DOCK + [0, -.07, -.09], DOCK + [0, -.09, -.24]],
           [.045, .044, .036, .010], sides=16, k=0)
 for _ in range(520):
     u, a = pick(0, 1), pick(0, TAU)
@@ -212,7 +220,7 @@ for _ in range(520):
     long = pick(.62, .92) - .15 * u
     way = np.array([np.cos(a) * pick(.03, .11), -pick(.03, .13), 0])
     curl = pick(-.03, .03)
-    strand([p, p + way * .8 + [0, -.03, -long * .22], p + way * 1.15 + [curl, 0, -long * .62],
+    strand(tail, [p, p + way * .8 + [0, -.03, -long * .22], p + way * 1.15 + [curl, 0, -long * .62],
             p + way * .75 + [-curl, .02, -long]], pick(.0022, .0042), pick(0, 1), step=.035)
 
 CREST = spline([(0, .42, 1.735), (0, .60, 1.965), (0, .82, 2.200), (0, 1.02, 2.252),
@@ -228,7 +236,7 @@ for _ in range(210):  # Mane, falling to the right in locks.
     for _ in range(16):
         p = CREST[int(np.clip(u + rng.normal() * .022, 0, 1) * 99)] + rng.normal(size=3) * [.009, .004, .003]
         near = rng.normal(size=3) * [.006, .012, .010]
-        strand([p - [0, 0, .02], p + [side * wide * .5, sway * .3 - .01, .026 + pick(0, .020)],
+        strand(mane, [p - [0, 0, .02], p + [side * wide * .5, sway * .3 - .01, .026 + pick(0, .020)],
                 p + [side * wide * 1.05, sway - .03 + curl, -long * .34] + near,
                 p + [side * wide * 1.16, sway * 1.5 - .06 - curl, -long * .72] + near * .5,
                 p + [side * wide * 1.08, sway * 1.8 - .08 + curl * .8, -long * pick(.93, 1.05)] + near * .1],
@@ -420,8 +428,8 @@ def face_edge(p):
 
 
 low, high = (-.17, 1.02, 1.55), (.17, 1.62, 2.36)
-armour(low, high, .0024, face, face_edge, plate, brass, .0035, .0058)
-rivets(brass, face, face_edge, low, high, inset=.014, gap=.042, r=.0045)
+armour(low, high, .0024, face, face_edge, face_plate, face_brass, .0035, .0058)
+rivets(face_brass, face, face_edge, low, high, inset=.014, gap=.042, r=.0045)
 
 
 def fin(p):  # Like the crest of a heron, swept back.
@@ -435,8 +443,8 @@ def fin(p):  # Like the crest of a heron, swept back.
     return np.maximum(np.maximum(np.abs(q[..., 0]) - .0045 - .010 * np.clip(.10 - z, 0, .1), edge), lean) * .8
 
 
-carve((-.03, .90, 1.70), (.03, 1.50, 2.44), .0020, fin, brass)
-lathe(brass, H.head_world([0, .175, .083]), H.head_world([0, .175, 1]) - H.head_world([0, .175, 0]),
+carve((-.03, .90, 1.70), (.03, 1.50, 2.44), .0020, fin, face_brass)
+lathe(face_brass, H.head_world([0, .175, .083]), H.head_world([0, .175, 1]) - H.head_world([0, .175, 0]),
       [(-.012, .046), (.002, .046), (.006, .043), (.006, .034), (.002, .030), (.010, .020), (.022, .010),
        (.034, .002)], 48)
 say("barding")
@@ -460,18 +468,18 @@ def bow(p, y, wide, tall, lean, bend):
     return smax(d, np.maximum(outline * min(wide, tall), 1.42 - z + x * .2), .010), outline * min(wide, tall)
 
 
-carve((-.46, -.42, 1.00), (.46, .28, 1.75), .0050, seat, leather)
+carve((-.46, -.42, 1.00), (.46, .28, 1.75), .0050, seat, saddle)
 for y, wide, tall, lean, bend in [(.175, .190, .235, .10, -1.4), (-.345, .235, .300, -.18, 2.2)]:
     one = lambda p, a=(y, wide, tall, lean, bend): bow(p, *a)[0]
     lo, hi = (-.27, y - .16, 1.40), (.27, y + .17, 1.90)
-    carve(lo, hi, .0040, lambda p: smax(one(p), body(p) * -1 + .03, .01), leather)
+    carve(lo, hi, .0040, lambda p: smax(one(p), body(p) * -1 + .03, .01), saddle)
     ring = lambda p, a=(y, wide, tall, lean, bend): np.maximum(
         np.hypot(p[..., 1] - a[0] - a[3] * (p[..., 2] - 1.55) - a[4] * p[..., 0] ** 2,
                  bow(p, *a)[1]) - .013, 1.50 - p[..., 2])
-    carve(lo, hi, .0032, ring, brass)
+    carve(lo, hi, .0032, ring, saddle_brass)
 
 
-def strap(points, wide, axis, thick=.0035, part=leather, step=.012):
+def strap(points, wide, axis, thick=.0035, part=straps, step=.012):
     part.tube(points, [wide, wide], sides=10, step=step, ridge=0, wide=(axis, wide / thick))
 
 
@@ -484,12 +492,12 @@ for side in (-1, 1):
                  [(.099, .08, -.01), (.112, .075, -.08), (.075, .080, -.155), (0, .09, -.170)]]:
         path = H.head_world(np.array(path) * [side, 1, 1])
         path = settle(lambda p: H.head(H.mirrored(p)), spline(path, 9), .0175, 4)
-        strap(path, .011, unit(np.cross(path[-1] - path[0], path[4] - H.head_world([0, .25, -.04]))))
+        strap(path, .011, unit(np.cross(path[-1] - path[0], path[4] - H.head_world([0, .25, -.04]))), part=bridle)
     a = np.linspace(0, TAU, 30)
     ring = BIT[side] + np.stack([0 * a + side * .014, np.cos(a) * .030, np.sin(a) * .030], 1)
-    brass.tube(ring, [.0052, .0052], sides=10, step=.004, ridge=0)
+    face_brass.tube(ring, [.0052, .0052], sides=10, step=.004, ridge=0)
     at = H.head_world([side * .100, .080, -.012])
-    lathe(brass, at, [side, 0, 0], [(0, .024), (.014, .024), (.018, .016), (.026, .004)], 28)
+    lathe(face_brass, at, [side, 0, 0], [(0, .024), (.014, .024), (.018, .016), (.026, .004)], 28)
 
 
 # --- Rider: where the joints are -------------------------------------------
@@ -692,7 +700,7 @@ for s, side in (("R", 1), ("L", -1)):
 
     lo, hi = ankle + ahead * .09 - [.17, .20, .13], ankle + ahead * .09 + [.17, .20, .10]
     carve(lo, hi, .0022, foot, plate)
-    carve(lo, hi, .0026, sole, leather)
+    carve(lo, hi, .0026, sole, straps)
     # Spur, with a star that turns.
     heel = ankle + [0, 0, -.045]
     brass.tube([heel + ahead * .012 + beside * .044, heel - ahead * .045 + beside * .034, heel - ahead * .070,
@@ -768,7 +776,7 @@ carve(C - pad, C + pad, .0050, lambda p: egg((p - C) / HELM, (0, .0, -.03), (.09
 chain([C - [0, .02, .02], C - [0, .025, .10], C - [0, .03, .19]], [.082, .082, .090], k=46, sides=60)
 
 
-def plume(root, path, wide, barbs, tone, part=feather):
+def plume(root, path, wide, barbs, tone, part=plumes):
     """A long feather: a quill, and barbs on both sides."""
     line = spline(np.array(path, float) + root, 120)
     part.tube(line[::6], [.0032, .0026, .0014, .0005], sides=8, ridge=0, k=tone)
@@ -792,8 +800,8 @@ plume(TOP, [(0, 0, .02), (.010, -.07, .17), (.018, -.24, .29), (.030, -.46, .30)
 plume(TOP, [(0, 0, .02), (-.02, -.09, .12), (-.05, -.24, .20), (-.08, -.42, .19), (-.10, -.56, .09)], .055, 150, .80)
 plume(TOP, [(0, 0, .02), (.03, -.08, .10), (.07, -.20, .15), (.10, -.34, .13), (.12, -.45, .04)], .048, 130, .15)
 POLL = H.head_world([0, -.02, .125])
-plume(POLL, [(0, 0, 0), (0, -.03, .13), (0, -.13, .24), (0, -.27, .27), (0, -.40, .21)], .046, 120, .15)
-plume(POLL, [(0, 0, 0), (.02, -.05, .09), (.04, -.14, .15), (.06, -.25, .15), (.07, -.33, .09)], .040, 100, .85)
+plume(POLL, [(0, 0, 0), (0, -.03, .13), (0, -.13, .24), (0, -.27, .27), (0, -.40, .21)], .046, 120, .15, part=crest)
+plume(POLL, [(0, 0, 0), (.02, -.05, .09), (.04, -.14, .15), (.06, -.25, .15), (.07, -.33, .09)], .040, 100, .85, part=crest)
 say("helm")
 
 
@@ -809,28 +817,33 @@ def along(s):
 
 lathe(wood, GRIP, LANCE, [(-.86, .004), (-.855, .020), (-.60, .025), (-.34, .031), (-.12, .029), (-.085, .019),
                           (.085, .019), (.12, .034), (.30, .035), (.80, .031), (1.6, .024), (2.20, .018)], 40)
-lathe(brass, GRIP, LANCE, [(-.90, .002), (-.885, .012), (-.86, .025), (-.82, .025), (-.815, .020)], 32)
-lathe(leather, GRIP, LANCE, [(s, .0205 + .0018 * np.sin(s * 520)) for s in np.linspace(-.085, .085, 60)], 28)
+lathe(lance_brass, GRIP, LANCE, [(-.90, .002), (-.885, .012), (-.86, .025), (-.82, .025), (-.815, .020)], 32)
+lathe(grip, GRIP, LANCE, [(s, .0205 + .0018 * np.sin(s * 520)) for s in np.linspace(-.085, .085, 60)], 28)
 GUARD = [(.085, .020), (.090, .100), (.093, .106), (.098, .106), (.110, .092), (.150, .066), (.200, .046), (.240, .037),
          (.255, .040), (.262, .034)]
-lathe(plate, GRIP, LANCE, GUARD, 96, wave=lambda th: .022 * np.cos(th * 16))
-lathe(brass, GRIP, LANCE, [(.084, .098), (.084, .111), (.094, .113), (.100, .108)], 96, wave=lambda th: .022 * np.cos(th * 16))
+lathe(guard, GRIP, LANCE, GUARD, 96, wave=lambda th: .022 * np.cos(th * 16))
+lathe(lance_brass, GRIP, LANCE, [(.084, .098), (.084, .111), (.094, .113), (.100, .108)], 96, wave=lambda th: .022 * np.cos(th * 16))
 for s, r in [(1.62, .029), (2.19, .024)]:
-    lathe(brass, GRIP, LANCE, [(s - .02, r - .006), (s - .015, r), (s, r + .004), (s + .015, r), (s + .02, r - .006)], 32)
+    lathe(lance_brass, GRIP, LANCE, [(s - .02, r - .006), (s - .015, r), (s, r + .004), (s + .015, r), (s + .02, r - .006)], 32)
 ax, ay, _ = frame(LANCE)
-s = np.linspace(0, 1, 70)  # A leaf of steel with a ridge.
-w = np.interp(s, [0, .10, .16, .24, .42, .70, 1], [.017, .016, .014, .040, .052, .034, .0008])
-w = blur(w, 0, 3)
-h = np.interp(s, [0, .16, .24, .8, 1], [.017, .014, .013, .008, .0006])
+s = np.linspace(0, 1, 90)
 th = np.linspace(0, TAU, 24, endpoint=False)
 c, d = np.cos(th), np.sin(th)
-size = 1 / (np.abs(c) + np.abs(d))
-round_ = np.clip((s - .12) / .08, 0, 1)[:, None]
-pr = round_ * size + (1 - round_)
-v = (along(2.19 + .42 * s)[:, None] if False else np.array([along(2.19 + .42 * t) for t in s])[:, None]) + (
-    ax * (c[None] * pr * w[:, None])[..., None] + ay * (d[None] * pr * h[:, None])[..., None])
-blade.add(v.reshape(-1, 3), quads(70, 24, True), np.stack(np.broadcast_arrays(
-    c[None] * pr, d[None] * pr, s[:, None]), -1).reshape(-1, 3), 0)
+for part, long, at, w in [
+    # A leaf with a ridge,
+    (blade, .42, [0, .10, .16, .24, .42, .70, 1], [.017, .016, .014, .040, .052, .034, .0008]),
+    # and one of river steel: longer, with barbs like a pike's fin.
+    (river_blade, .60, [0, .08, .12, .16, .205, .24, .30, .48, .75, 1],
+     [.018, .017, .016, .050, .088, .040, .046, .066, .040, .0008]),
+]:
+    w = blur(np.interp(s, at, w), 0, 3)
+    h = np.interp(s, [0, .16, .24, .8, 1], [.018, .015, .014, .009, .0006])
+    round_ = np.clip((s - .12) / .08, 0, 1)[:, None]
+    pr = round_ / (np.abs(c) + np.abs(d)) + (1 - round_)
+    v = np.array([along(2.19 + long * t) for t in s])[:, None] + (
+        ax * (c[None] * pr * w[:, None])[..., None] + ay * (d[None] * pr * h[:, None])[..., None])
+    part.add(v.reshape(-1, 3), quads(len(s), len(th), True), np.stack(np.broadcast_arrays(
+        c[None] * pr, d[None] * pr, s[:, None]), -1).reshape(-1, 3), 0)
 
 # Fingers around the grip.
 for n in range(4):
@@ -850,7 +863,7 @@ for n in range(4):  # The left hand holds the reins.
 for side in (-1, 1):
     end = J["L_hand"] + [.01, .03, 0]
     mid = [np.array([side * .16, 1.02, 1.66]), np.array([side * .235, .72, 1.66]), np.array([side * .20 - .04, .40, 1.72])]
-    strap([BIT[side] + [side * .015, -.03, 0], *mid, end], .0115, (0, .3, 1))
+    strap([BIT[side] + [side * .015, -.03, 0], *mid, end], .0115, (0, .3, 1), part=reins)
 
 # Pennon, flying back from below the head.
 long, n, m = 1.18, 150, 26
@@ -864,10 +877,10 @@ for side in (-1, 1):  # Two halves, which part into two tails.
     p = p + np.array([1.0, 0, 0]) * gust[..., None] - np.array([0, 0, 1.0]) * (.14 * U ** 2)[..., None]
     edge = np.minimum((1 - V) * (1 - cut) * half, (1 - U) * .5)
     edge = np.where(U > .52, np.minimum(edge, V * (1 - cut) * half + .10 * np.clip(.62 - U, 0, 1)), edge)
-    sheet(cloth, p[:, ::side], np.stack([U * long, off, edge + .002], -1)[:, ::side], .003, 2.0)
+    sheet(pennon, p[:, ::side], np.stack([U * long, off, edge + .002], -1)[:, ::side], .003, 2.0)
 for t in np.linspace(1.68, 2.04, 7):
     a = np.linspace(0, TAU, 20)
-    brass.tube(along(t) + (ax * np.cos(a)[:, None] + ay * np.sin(a)[:, None]) * .027, [.0032, .0032], sides=6, step=.006, ridge=0)
+    lance_brass.tube(along(t) + (ax * np.cos(a)[:, None] + ay * np.sin(a)[:, None]) * .027, [.0032, .0032], sides=6, step=.006, ridge=0)
 say("lance")
 
 
@@ -906,7 +919,7 @@ def shield_rim(p):
 
 carve(SHIELD - .47, SHIELD + .47, .0036, shield, field,
       flow=lambda p: np.stack([*shield_flat(p)[:2], outline(*shield_flat(p)[:2])], -1))
-carve(SHIELD - .47, SHIELD + .47, .0036, shield_rim, brass)
+carve(SHIELD - .47, SHIELD + .47, .0036, shield_rim, shield_brass)
 
 
 def on_shield(points, lift=.009):
@@ -915,7 +928,7 @@ def on_shield(points, lift=.009):
 
 
 def draw(points, r):
-    brass.tube(on_shield(points), [r, r], sides=12, step=.004, ridge=0, wide=(OUT, .75))
+    shield_brass.tube(on_shield(points), [r, r], sides=12, step=.004, ridge=0, wide=(OUT, .75))
 
 
 a = np.linspace(0, np.pi, 24)
@@ -934,7 +947,7 @@ for side in (-1, 1):
 for v in np.linspace(-.33, .33, 11):
     half = np.sqrt((ARC + WIDE) ** 2 - v * v) - ARC - .026
     for side in (-1, 1):
-        ball(brass, on_shield([(side * half, v)], .008)[0], .0068, sides=12)
+        ball(shield_brass, on_shield([(side * half, v)], .008)[0], .0068, sides=12)
 say("shield")
 
 
@@ -959,7 +972,7 @@ for _ in range(14):  # Lies on whatever is below it.
     p = np.where((d < .03)[..., None], blur(blur(p, 0, 1), 1, 1), p)
 down = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
 edge = np.minimum((down[-1] - down)[:, None], (1 - np.abs(u))[None] * wide[:, None])
-sheet(cloth, p, np.stack([x, np.broadcast_to(down[:, None], x.shape), edge], -1), .005, 1.0)
+sheet(cloak, p, np.stack([x, np.broadcast_to(down[:, None], x.shape), edge], -1), .005, 1.0)
 for side in (-1, 1):  # Clasps.
     lathe(brass, J["neck"] + np.array([side * .118, .062, -.045]), [side * .5, 1, .3],
           [(-.01, .030), (.004, .030), (.010, .024), (.008, .016), (.018, .010), (.022, .002)], 32)
@@ -1130,16 +1143,25 @@ def plain(name, color, rough, metallic=0.):
 
 for name in list(bpy.data.objects.keys()):
     bpy.data.objects.remove(bpy.data.objects[name])
-iron, gold = steel(), steel("Brass", (.70, .43, .145), (.22, .42))
-for part, material in [
-    (coat, horse_coat()), (hoof, plain("Hoof", (.040, .031, .025), .62)), (hair, hairy()), (eyes, plain("Eye", (.012, .006, .004), .06)),
-    (cloth, heraldry()), (plate, iron), (barding, iron), (brass, gold), (trim, gold), (leather, hide()), (mail, rings()),
-    (dark, plain("Dark", (.004, .004, .005), .9)), (feather, feathery()), (wood, shaft()),
-    (blade, steel("Blade", (.74, .76, .78), (.24, .36))), (field, painted()),
+iron, gold, hide_, hairs_ = steel(), steel("Brass", (.70, .43, .145), (.22, .42)), hide(), hairy()
+banner, feathers = heraldry(), feathery()
+for parts, material in [
+    ([coat], horse_coat()), ([hoof], plain("Hoof", (.040, .031, .025), .62)),
+    ([mane, tail, fetlocks], hairs_), ([eyes], plain("Eye", (.012, .006, .004), .06)),
+    ([cloth, cloak, pennon], banner), ([plate, barding, face_plate, guard], iron),
+    ([brass, trim, face_brass, saddle_brass, lance_brass, shield_brass], gold),
+    ([saddle, straps, bridle, reins, grip], hide_), ([mail], rings()),
+    ([dark], plain("Dark", (.004, .004, .005), .9)), ([plumes, crest], feathers), ([wood], shaft()),
+    ([blade], steel("Blade", (.74, .76, .78), (.24, .36))),
+    ([river_blade], steel("RiverSteel", (.42, .72, .92), (.12, .26))), ([field], painted()),
 ]:
-    ob = part.build(material)
-    if part in (plate, brass, trim, blade, barding):
-        ob.data.set_sharp_from_angle(angle=np.radians(38))
+    for part in parts:
+        ob = part.build(material)
+        if material.name in ("Steel", "Brass", "Blade", "RiverSteel"):
+            ob.data.set_sharp_from_angle(angle=np.radians(38))
+        if part is river_blade:  # An upgrade: shown instead of the other.
+            ob.hide_render = True
+            ob.hide_set(True)
 
 if "--" in sys.argv:
     bpy.context.preferences.filepaths.save_version = 0

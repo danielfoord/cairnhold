@@ -13,8 +13,8 @@ use crate::sight::Visibility;
 use crate::training::{Rally, Training};
 use crate::upgrades::Study;
 use crate::{
-    Armour, Battalion, CELL_SIZE, Cell, Faction, Fx, Ground, Map, PlayerId, Sim, TICKS_PER_SECOND,
-    Vec2,
+    Armour, Battalion, BattalionId, CELL_SIZE, Cell, Faction, Fx, Ground, Hold, Lair, Map, Outpost,
+    PlayerId, Sim, TICKS_PER_SECOND, Vec2,
 };
 
 /// Metres that the ground under a building may rise or fall.
@@ -77,6 +77,12 @@ pub struct BuildingStats {
     /// The help that it gives, like a leader.
     #[serde(default)]
     pub leads: Option<Leads>,
+    /// Whether it changes hands, and how.
+    #[serde(default)]
+    pub outpost: Option<Outpost>,
+    /// Whether guards keep a treasure in it.
+    #[serde(default)]
+    pub lair: Option<Lair>,
 }
 
 /// A building's help for its owner's battalions, in percent as a hero's.
@@ -151,6 +157,11 @@ pub struct Building {
     /// For gates: whether its owner's soldiers can pass. For walls and stairs:
     /// whether soldiers can stand on them.
     pub(crate) open: bool,
+    /// For outposts: who is taking it.
+    pub(crate) hold: Option<Hold>,
+    /// For lairs: its guards, and the ticks until one is replaced.
+    pub(crate) guards: Option<BattalionId>,
+    pub(crate) guard_in: u32,
 }
 
 impl fmt::Display for Refusal {
@@ -208,6 +219,16 @@ impl BuildingStats {
                 self.claims >= Fx::ONE && self.claims <= Fx::from_int(60),
                 "claims",
                 "must be from 1 to 60",
+            ),
+            (
+                self.outpost.is_none_or(|outpost| outpost.check()),
+                "outpost",
+                "must have a range and seconds above 0",
+            ),
+            (
+                self.lair.as_ref().is_none_or(Lair::check),
+                "lair",
+                "must replace guards after more than 0 seconds and have at most 8 chests",
             ),
             (
                 self.income.is_none_or(|income| income.ticks() > 0),
@@ -430,12 +451,15 @@ impl Sim {
         kind: &str,
         site: Site,
     ) -> Result<(), Refusal> {
-        let own = self.players.get(&player);
+        let own = match self.players.get(&player) {
+            Some(own) => Some(own.faction),
+            None => (player == PlayerId::NOBODY).then_some(Faction::Neutral),
+        };
         let stats = self.data.buildings.get(kind);
         let (Some(own), Some(stats)) = (own, stats) else {
             return Err(Refusal::NotYours);
         };
-        if own.faction != stats.faction {
+        if own != stats.faction {
             return Err(Refusal::NotYours);
         }
         let size = stats.size;
@@ -457,6 +481,7 @@ impl Sim {
                 // Or walls could be used to keep others from building anywhere.
                 && !building.stats.is_barrier()
                 && !building.stats.raised
+                && building.stats.outpost.is_none()
                 && building.site.distance(building.stats.size, middle) < Fx::from_int(TERRITORY)
         });
         if near_enemy && !stats.raised {
@@ -558,6 +583,9 @@ impl Sim {
             owed: Fx::ZERO,
             locked: false,
             open: false,
+            hold: None,
+            guards: None,
+            guard_in: 0,
         });
         Some(id)
     }

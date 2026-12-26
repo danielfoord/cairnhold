@@ -130,7 +130,9 @@ impl Sim {
                 continue;
             }
             let (from, owner) = (battalion.position, battalion.owner);
-            let building = self.building(id).filter(|b| b.owner != owner);
+            let building = self
+                .building(id)
+                .filter(|b| b.owner != owner && !b.is_free());
             let wall = building.map(|building| building.nearest_point(from));
             let map = self.map.for_battalion(battalion);
             let battalion = &mut self.battalions[index];
@@ -198,21 +200,26 @@ impl Sim {
             return;
         };
         let building = &mut self.buildings[index];
+        if building.is_free() {
+            return;
+        }
         building.health -= self.damage.dealt(attack, building.stats.armour);
         building.unhurt = false;
     }
 
     /// Takes away buildings without health, and opens the ground under them.
     pub(crate) fn remove_fallen(&mut self) {
-        let fallen: Vec<BuildingId> = self
+        let mut fallen: Vec<BuildingId> = self
             .buildings
             .iter()
             .filter(|building| building.health <= Fx::ZERO)
             .map(|building| building.id)
             .collect();
+        self.spare_outposts(&mut fallen);
         if fallen.is_empty() {
             return;
         }
+        let treasures = self.treasures(&fallen);
         let gone = self.buildings.iter().filter(|b| fallen.contains(&b.id));
         let (mut cells, mut rubble) = (Vec::new(), Vec::new());
         for building in gone {
@@ -231,6 +238,9 @@ impl Sim {
             .retain(|haven| haven.building.is_none_or(|id| !fallen.contains(&id)));
         self.share_land();
         self.find_new_routes();
+        for treasure in treasures {
+            self.leave_chests(treasure);
+        }
     }
 
     /// Starts repairing a building, or stops.
@@ -275,7 +285,7 @@ impl Sim {
         building: BuildingId,
     ) {
         let known = self.view(player).building(building);
-        if known.is_none_or(|b| b.owner == player) {
+        if known.is_none_or(|b| b.owner == player || b.is_free()) {
             return;
         }
         for battalion in self.chosen(player, ids) {

@@ -116,7 +116,7 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but Rootstags, which come from a model file: see `stag`.
-const LOOKS: [Look; 11] = [
+const LOOKS: [Look; 12] = [
     (Faction::Valemark, Role::Hero),
     (Faction::HollowCourt, Role::Hero),
     (Faction::Valemark, Role::Foot),
@@ -128,6 +128,7 @@ const LOOKS: [Look; 11] = [
     (Faction::HollowCourt, Role::Shooter),
     (Faction::Valemark, Role::Crew),
     (Faction::HollowCourt, Role::Giant),
+    (Faction::Neutral, Role::Foot),
 ];
 
 const ROOTSTAG: Look = (Faction::HollowCourt, Role::Rider);
@@ -136,6 +137,7 @@ const ROOTSTAG: Look = (Faction::HollowCourt, Role::Rider);
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (Faction::Valemark, Role::Rider) => fordlance(phase, coarse, gear),
+        (Faction::Neutral, _) => reaver(phase, coarse, gear),
         ROOTSTAG => unreachable!("Rootstags come from a model file"),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
@@ -502,6 +504,80 @@ pub fn flame(f: &mut Builder, at: Vec3, size: f32) {
     f.limb(at, at + Vec3::Y * size * 2.6, [size * 0.85, 0.002], glow);
     let front = at - Vec3::Z * size * 0.5;
     f.blob(front, Vec3::splat(size * 0.65), none, heart);
+}
+
+/// A raider in hides and a fur mantle, with a bone mask and an axe in each hand.
+fn reaver(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
+    let hide = Vec3::new(0.200, 0.120, 0.065);
+    let fur = Vec3::new(0.085, 0.070, 0.058);
+    let rust = Vec3::new(0.270, 0.075, 0.030);
+    let skin = Vec3::new(0.390, 0.235, 0.165);
+    let bone = Vec3::new(0.520, 0.460, 0.330);
+    let wood = Vec3::new(0.160, 0.095, 0.050);
+    let iron = Vec3::new(0.210, 0.205, 0.200);
+    let mut f = Builder {
+        coarse,
+        ..default()
+    };
+    let up = bob(phase);
+    let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z) + up;
+    let none = Quat::IDENTITY;
+    legs(
+        &mut f,
+        phase,
+        Vec3::new(0.11, 0.90, 0.0),
+        [0.100, 0.080, 0.070],
+        [hide * 0.6, fur],
+    );
+    let chest = if gear.armour { iron } else { hide };
+    f.limb(at(0.0, 1.06, 0.0), at(0.0, 0.66, 0.0), [0.170, 0.235], hide);
+    f.blob(
+        at(0.0, 1.22, 0.0),
+        Vec3::new(0.225, 0.270, 0.160),
+        none,
+        chest,
+    );
+    f.blob(
+        at(0.0, 1.02, 0.0),
+        Vec3::new(0.200, 0.055, 0.175),
+        none,
+        rust,
+    );
+    // The mantle, and a shaggy hood with the mask under it.
+    f.blob(
+        at(0.0, 1.43, 0.03),
+        Vec3::new(0.310, 0.130, 0.220),
+        none,
+        fur,
+    );
+    f.blob(
+        at(0.0, 1.66, 0.0),
+        Vec3::new(0.130, 0.150, 0.140),
+        none,
+        fur * 1.3,
+    );
+    f.blob(
+        at(0.0, 1.63, -0.085),
+        Vec3::new(0.082, 0.115, 0.070),
+        none,
+        bone,
+    );
+    for side in [-1.0, 1.0] {
+        let eye = at(0.034 * side, 1.655, -0.148);
+        f.blob(eye, Vec3::new(0.020, 0.016, 0.012), none, Vec3::splat(0.01));
+        let elbow = at(0.350 * side, 1.16, -0.02);
+        let hand = at(0.320 * side, 1.08, -0.330);
+        f.limb(at(0.240 * side, 1.40, 0.0), elbow, [0.075, 0.060], skin);
+        f.limb(elbow, hand, [0.060, 0.050], fur);
+        f.blob(hand, Vec3::splat(0.055), none, skin);
+        // An axe, its edge to the front.
+        let top = hand + Vec3::new(0.03 * side, 0.52, -0.22);
+        f.limb(hand - (top - hand) * 0.35, top, [0.022, 0.020], wood);
+        let blade = if gear.weapon { RIVER_STEEL } else { iron * 1.5 };
+        let head = hand.lerp(top, 0.88) + Vec3::new(0.0, 0.0, -0.10);
+        f.blob(head, Vec3::new(0.018, 0.125, 0.115), none, blade);
+    }
+    f.build()
 }
 
 /// The Valemark on foot, in teal and ivory. Swordsmen have a crest, plated shoulders

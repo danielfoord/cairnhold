@@ -705,14 +705,26 @@ fn show_flag(
     }
 }
 
-/// The nearest building along a line of sight: one of the player's, or an enemy's.
+/// The nearest building along a line of sight: one of the player's, or one that they
+/// can attack.
 pub fn building_under(sim: &Sim, ray: Ray3d, ours: bool) -> Option<BuildingId> {
+    building_where(sim, ray, |building| {
+        (building.owner() == PLAYER) == ours && !building.is_free()
+    })
+}
+
+/// The nearest building of some sort along a line of sight.
+pub fn building_where(
+    sim: &Sim,
+    ray: Ray3d,
+    wanted: impl Fn(&Building) -> bool,
+) -> Option<BuildingId> {
     /// Metres above its yard that still count as part of a building.
     const TALL: f32 = 5.0;
     let own: Vec<(&Building, f32)> = sim
         .view(PLAYER)
         .buildings()
-        .filter(|building| (building.owner() == PLAYER) == ours)
+        .filter(|building| wanted(building))
         .map(|building| {
             (
                 building,

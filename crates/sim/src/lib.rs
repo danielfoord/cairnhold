@@ -10,6 +10,7 @@ mod command;
 mod damage;
 mod data;
 mod economy;
+mod ending;
 mod fight;
 mod fixed;
 mod gate;
@@ -44,6 +45,7 @@ pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Venom};
 pub use economy::{Claim, Income};
+pub use ending::{Ending, Tally};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use hero::{Ability, Effect, HeroStats, Led, Return};
@@ -80,6 +82,11 @@ pub struct Player {
     /// The powers they have, with the ticks until each can be used again.
     pub(crate) powers: BTreeMap<String, u32>,
     pub(crate) sight: Sight,
+    pub(crate) tally: Tally,
+    /// Whether they have had a building that keeps them in the match.
+    pub(crate) settled: bool,
+    /// Whether they have lost the last of those.
+    pub(crate) beaten: bool,
 }
 
 /// A running match.
@@ -160,6 +167,9 @@ impl Sim {
                 battle: Fx::ZERO,
                 powers: BTreeMap::new(),
                 sight: Sight::nothing(&self.map),
+                tally: Tally::default(),
+                settled: false,
+                beaten: false,
             },
         );
     }
@@ -208,7 +218,7 @@ impl Sim {
     pub fn step(&mut self) {
         self.tick += 1;
         for (player, command) in self.commands.take_due(self.tick) {
-            if !self.surrendered.contains(&player) {
+            if !self.is_out(player) {
                 self.apply(player, command);
             }
         }
@@ -244,6 +254,7 @@ impl Sim {
         self.run_powers();
         self.remove_dead();
         self.remove_fallen();
+        self.find_beaten();
         self.promote();
         self.feel();
         self.mend();
@@ -296,7 +307,12 @@ impl Sim {
             let (owner, award) = (battalion.owner, battalion.award());
             let bounty = battalion.stats.bounty;
             if let Some(by) = by.filter(|_| fell) {
-                self.teach(self.battalions[by].id, owner, award, bounty);
+                let by = &self.battalions[by];
+                let (id, own) = (by.id, by.owner);
+                self.teach(id, owner, award, bounty);
+                if own != owner {
+                    self.count(own, |tally| tally.killed += 1);
+                }
             }
         }
     }
@@ -309,7 +325,11 @@ impl Sim {
                 *self.graves.entry(cell).or_default() += 1;
             }
             battalion.remove_dead();
-            battalion.mourn(before - battalion.soldiers.len());
+            let fallen = before - battalion.soldiers.len();
+            battalion.mourn(fallen);
+            if let Some(player) = self.players.get_mut(&battalion.owner) {
+                player.tally.fallen += fallen as u32;
+            }
         }
         self.remember_heroes();
         self.battalions.retain(|b| !b.soldiers.is_empty());

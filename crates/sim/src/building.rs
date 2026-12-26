@@ -81,6 +81,9 @@ pub struct BuildingStats {
     /// Whether soldiers get onto a wall by it. Its back is to the wall.
     #[serde(default)]
     pub stairs: bool,
+    /// Whether its owner stays in the match for as long as one stands.
+    #[serde(default)]
+    pub keeps_alive: bool,
     /// Whether only a hero can raise it. It keeps nobody from building near it.
     #[serde(default)]
     pub raised: bool,
@@ -547,9 +550,8 @@ impl Sim {
         if self.can_build(player, kind, site).is_ok()
             && let Some(id) = self.build(player, kind, site)
             && let Some(cost) = self.building(id).map(|building| building.stats.cost)
-            && let Some(player) = self.players.get_mut(&player)
         {
-            player.money -= cost;
+            self.pay(player, cost);
         }
     }
 
@@ -642,6 +644,8 @@ impl Sim {
                 self.buildings[index].grow();
                 if self.buildings[index].is_finished() {
                     self.finish(index);
+                    let owner = self.buildings[index].owner;
+                    self.count(owner, |tally| tally.built += 1);
                 }
             }
         }

@@ -12,7 +12,6 @@ mod loading;
 mod menu;
 mod minimap;
 mod models;
-mod mounts;
 mod neutral;
 mod noise;
 mod options;
@@ -20,12 +19,12 @@ mod options;
 mod play_tests;
 mod powers;
 mod projectiles;
+mod riders;
 mod scenery;
 mod screenshot;
 mod selection;
 mod settings;
 mod soldiers;
-mod stag;
 mod terrain;
 mod training;
 mod walls;
@@ -52,12 +51,12 @@ use neutral::NeutralPlugin;
 use options::{Options, View};
 use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
+use riders::RidersPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::{PLAYER, SelectionPlugin};
 use settings::{Preset, Settings, SettingsPlugin, drawn_size};
 use soldiers::SoldiersPlugin;
-use stag::StagPlugin;
 use terrain::TerrainPlugin;
 use training::TrainingPlugin;
 
@@ -189,7 +188,7 @@ fn main() -> AppExit {
             SettingsPlugin { settings },
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,
-            (SoldiersPlugin, StagPlugin),
+            (SoldiersPlugin, RidersPlugin),
             (ProjectilesPlugin, EnginesPlugin),
             BuildingsPlugin {
                 placing: options.build,

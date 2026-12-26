@@ -27,6 +27,7 @@ mod rules;
 mod shoot;
 mod siege;
 mod sight;
+mod skirmish;
 mod steering;
 mod tops;
 mod training;

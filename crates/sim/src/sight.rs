@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Chest, Fx, Map, Player,
-    PlayerId, PowerEffect, Projectile, Sim, Vec2,
+    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Chest, Claim, CommandPoints,
+    Faction, Forecast, Fx, GameData, Map, Player, PlayerId, PowerEffect, Projectile, Refusal, Sim,
+    Site, Vec2,
 };
 
 /// Ticks between looks around.
@@ -91,6 +92,54 @@ pub struct View<'a> {
 }
 
 impl<'a> View<'a> {
+    /// Whose view it is.
+    pub fn player(&self) -> PlayerId {
+        self.player
+    }
+
+    pub fn faction(&self) -> Option<Faction> {
+        Some(self.sim.player(self.player)?.faction)
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.sim.tick
+    }
+
+    /// The ground. Players know it from the start, but not what was built on it.
+    pub fn map(&self) -> &'a Map {
+        &self.sim.map
+    }
+
+    pub fn data(&self) -> &'a GameData {
+        &self.sim.data
+    }
+
+    pub fn river(&self) -> Forecast {
+        self.sim.river()
+    }
+
+    pub fn money(&self) -> u32 {
+        self.sim.money(self.player)
+    }
+
+    pub fn command_points(&self) -> CommandPoints {
+        self.sim.command_points(self.player)
+    }
+
+    pub fn can_build(&self, kind: &str, site: Site) -> Result<(), Refusal> {
+        self.sim.can_build(self.player, kind, site)
+    }
+
+    /// The land that a new building would get, as far as the player knows.
+    pub fn would_claim(&self, kind: &str, site: Site) -> Option<Claim> {
+        self.sim.claim_among(self.buildings(), kind, site)
+    }
+
+    /// Whether the player has researched an upgrade.
+    pub fn knows(&self, upgrade: &str) -> bool {
+        self.sim.knows(self.player, upgrade)
+    }
+
     fn sight(&self) -> Option<&'a Sight> {
         Some(&self.sim.players.get(&self.player)?.sight)
     }

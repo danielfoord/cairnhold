@@ -135,26 +135,26 @@ fn ground_mesh(map: &Map, corner: IVec2, side: i32) -> Mesh {
             );
         }
     }
-    grid(side as u32, |_| true)
+    grid(side as u32, side as u32, |_| true)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
 }
 
 /// The river's surface, wherever it is above the ground or can rise above it.
 fn water_mesh(map: &Map) -> Mesh {
-    let side = map.size().x.to_f32() as i32 + 2 * SURROUNDINGS;
+    let [wide, deep] = with_surroundings(map);
     let level = WATER_LEVEL.to_f32();
     let mut positions = Vec::new();
     let mut depths = Vec::new();
-    for y in 0..=side {
-        for x in 0..=side {
+    for y in 0..=deep {
+        for x in 0..=wide {
             let (x, y) = ((x - SURROUNDINGS) as f32, (y - SURROUNDINGS) as f32);
             positions.push([x, level, -y]);
             depths.push(level - drawn_height(map, x, y));
         }
     }
-    let row = side as usize + 1;
-    let mesh = grid(side as u32, |i| {
+    let row = wide as usize + 1;
+    let mesh = grid(wide as u32, deep as u32, |i| {
         [i, i + 1, i + row, i + row + 1]
             .iter()
             .any(|&corner| depths[corner] > -RISE)
@@ -166,12 +166,17 @@ fn water_mesh(map: &Map) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }
 
-/// Triangles for a square grid of points, `side` squares each way, rows going
-/// north. Keeps the squares whose first point `keep` accepts.
-fn grid(side: u32, keep: impl Fn(usize) -> bool) -> Mesh {
-    let row = side + 1;
-    let indices = (0..side * side)
-        .map(|i| i / side * row + i % side)
+/// Metres of drawn ground from west to east and from south to north.
+fn with_surroundings(map: &Map) -> [i32; 2] {
+    let size = map.size();
+    [size.x, size.y].map(|side| side.floor() + 2 * SURROUNDINGS)
+}
+
+/// Triangles for a grid of points, `wide` by `deep` squares, rows going north. Keeps the squares whose first point `keep` accepts.
+fn grid(wide: u32, deep: u32, keep: impl Fn(usize) -> bool) -> Mesh {
+    let row = wide + 1;
+    let indices = (0..wide * deep)
+        .map(|i| i / wide * row + i % wide)
         .filter(|&i| keep(i as usize))
         .flat_map(|i| [i, i + 1, i + row + 1, i, i + row + 1, i + row])
         .collect();
@@ -202,11 +207,10 @@ pub fn spawn(
         },
     });
     // In squares, so that those out of view aren't drawn.
-    let total = map.size().x.to_f32() as i32 + 2 * SURROUNDINGS;
-    const PARTS: i32 = 6;
-    let side = total.div_euclid(PARTS);
-    for y in 0..PARTS {
-        for x in 0..PARTS {
+    let side = 64;
+    let [wide, deep] = with_surroundings(map).map(|total| (total + side - 1) / side);
+    for y in 0..deep {
+        for x in 0..wide {
             let corner = IVec2::new(x, y) * side - SURROUNDINGS;
             commands.spawn((
                 Mesh3d(meshes.add(ground_mesh(map, corner, side))),
@@ -293,12 +297,12 @@ mod tests {
 
     #[test]
     fn grid_faces_up_and_skips_unwanted_squares() {
-        let Some(Indices::U32(all)) = grid(2, |_| true).indices().cloned() else {
+        let Some(Indices::U32(all)) = grid(2, 2, |_| true).indices().cloned() else {
             panic!("expected 32-bit indices");
         };
         assert_eq!(all.len(), 24);
         // East then north-east: anticlockwise from above, so it faces up.
         assert_eq!(all[..3], [0, 1, 4]);
-        assert_eq!(grid(2, |i| i == 0).indices().unwrap().len(), 6);
+        assert_eq!(grid(2, 2, |i| i == 0).indices().unwrap().len(), 6);
     }
 }

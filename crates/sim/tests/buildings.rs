@@ -90,13 +90,13 @@ fn says_why_a_building_cannot_stand_there() {
 fn slopes_are_too_steep_somewhere_but_not_everywhere() {
     let sim = on(Map::river_valley(0));
     let count = |wanted| {
-        (0..90)
-            .flat_map(|y| (0..90).map(move |x| site(x, y)))
+        (0..150)
+            .flat_map(|y| (0..180).map(move |x| site(x, y)))
             .filter(|&site| sim.can_build(US, "millstead", site) == wanted)
             .count()
     };
     let (fine, steep) = (count(Ok(())), count(Err(Refusal::TooSteep)));
-    assert!(fine > 1000 && steep > 500, "{fine} fine, {steep} too steep");
+    assert!(fine > 5000 && steep > 500, "{fine} fine, {steep} too steep");
 }
 
 #[test]

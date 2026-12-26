@@ -228,6 +228,19 @@ Ours alone: the warning before a strike lands (4 and 6 seconds), how much is hea
 mended (half), the range and time of Crow Eyes (30 m, 30 s), the tithe (10% of a battalion's price), how many riders come (2), what the moss gives (50% more damage, half the damage taken and twice the
 experience), and that an earthquake doesn't spare fortresses, which take half there.
 
+## The valley
+
+As large as the source's map for two players, Fords of Isen II, and as open:
+
+| | Theirs | Ours |
+| --- | ---: | ---: |
+| Size | 375 m by 313 m | 376 m by 312 m |
+| From one fortress to the other | 287 m | 289 m |
+| From a fortress to the nearest lair | 134 m | 136 m |
+| From a fortress to the nearest place to take | 197 m | 190 m |
+
+The land itself is ours. It is the same from both starts, and flat and open around them.
+
 ## Outposts and lairs
 
 | Here | After | Numbers |
@@ -297,13 +310,13 @@ Ours alone:
 - Repairs take at most the build time and cost at most half the price.
 - A building starts with a tenth of its health and gains the rest as it goes up.
 
+The ground under a building may rise 1 m, as there.
+
 Ours alone, for buildings:
 
 - Sizes are near theirs, rounded to cells of 2 m. The source has no size for the
   farm, the fortresses, the barracks, the archery range, the cave, the fissure or
   the spider pit.
-- The ground under a building may rise 2 m. Theirs is 1 m, which left only a tenth
-  of our open ground for a fortress.
 - Nobody can build where it would cut some open ground off from the rest.
 - Buildings go up by themselves. In BFME2 a builder has to walk there.
 - Water and rock can't be claimed. Where two buildings want the same land, the older

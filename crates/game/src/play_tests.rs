@@ -278,7 +278,7 @@ fn the_small_map_moves_the_view_and_the_selection() {
         let (_, map) = game.places::<Surface>()[0];
         // Three quarters of the way east and north.
         let at = map.min + map.size() * Vec2::new(0.75, 0.25);
-        let near = |at: Vec2| at.distance(Vec2::splat(144.0)) < 2.0;
+        let near = |at: Vec2| at.distance(Vec2::new(282.0, 234.0)) < 2.0;
 
         game.click(at, MouseButton::Left);
         let goal = game.0.world().resource::<Goal>().at();
@@ -290,7 +290,7 @@ fn the_small_map_moves_the_view_and_the_selection() {
         let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
         let to = Vec2::new(to.x.to_f32(), to.y.to_f32());
         // Beside it if it can't be reached.
-        assert!(to.distance(Vec2::splat(144.0)) < 20.0, "{to}");
+        assert!(to.distance(Vec2::new(282.0, 234.0)) < 20.0, "{to}");
     }
 }
 
@@ -400,7 +400,7 @@ fn a_wall_goes_up_along_a_drag() {
 fn a_click_locks_a_gate() {
     use cairnhold_sim::{Cell, Site};
     let mut sim = crate::first_match();
-    let corner = Cell::new(62, 34);
+    let corner = Cell::new(137, 49);
     let gate = sim.found(PLAYER, "gate", Site { corner, turns: 0 });
     let gate = gate.unwrap();
     let mut game = Game::new(sim, SMALLEST);
@@ -416,18 +416,18 @@ fn a_click_locks_a_gate() {
 fn a_right_click_on_a_wall_sends_soldiers_onto_it() {
     use cairnhold_sim::{Cell, Site, WALL_TOP};
     let mut sim = crate::first_match();
-    sim.found_wall(PLAYER, "wall", Cell::new(56, 34), Cell::new(70, 34));
-    let corner = Cell::new(62, 32);
+    sim.found_wall(PLAYER, "wall", Cell::new(131, 49), Cell::new(145, 49));
+    let corner = Cell::new(137, 47);
     sim.found(PLAYER, "stairs", Site { corner, turns: 0 })
         .unwrap();
     let own = sim.battalions()[0].id();
     let mut game = Game::new(sim, SMALLEST);
     game.select(&[own], None);
-    let top = crate::walls::standing_height(game.sim().map(), 121.0, 69.0);
+    let top = crate::walls::standing_height(game.sim().map(), 271.0, 99.0);
     let world = game.0.world_mut();
     let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
     let (camera, eye) = cameras.single(world).unwrap();
-    let at = camera.world_to_viewport(eye, Vec3::new(121.0, top - 0.5, -69.0));
+    let at = camera.world_to_viewport(eye, Vec3::new(271.0, top - 0.5, -99.0));
     game.click(at.unwrap(), MouseButton::Right);
     let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
     assert_eq!(

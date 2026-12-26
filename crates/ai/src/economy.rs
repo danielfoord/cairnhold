@@ -1,20 +1,16 @@
 //! What to build, train and research, and in what order.
 
 use cairnhold_sim::{
-    BattalionStats, Building, BuildingStats, Command, Destination, Fx, Rally, TICKS_PER_SECOND,
-    View,
+    BattalionStats, Building, BuildingStats, Command, Fx, Rally, TICKS_PER_SECOND, View,
 };
 
-use crate::{Ai, sites};
+use crate::{Ai, army::MUSTER, sites};
 
 /// Ticks until it looks for a place again after finding none.
 const LOOK_AGAIN: u64 = 15 * TICKS_PER_SECOND as u64;
-/// Metres in front of the fortress where new battalions gather.
-const MUSTER: Fx = Fx::from_int(24);
 
-/// Battalions side by side where they gather, and metres from one to the next.
-const ROW: i32 = 5;
-const ROOM: Fx = Fx::from_int(14);
+/// Money that it keeps when it buys upgrades for battalions.
+const SPARE: u32 = 400;
 
 /// Something to have so many of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,13 +21,15 @@ enum Goal {
     Halls(usize),
     /// Battalions, with those in training.
     Army(usize),
+    /// Rams, engines and giants, for walls and fortresses.
+    Engines(usize),
     /// Upgrades that are researched.
     Research(usize),
 }
 
 /// The first one that isn't reached yet gets the money. Those after it only get some
 /// if it is waiting for something else.
-const PLAN: [Goal; 18] = [
+const PLAN: [Goal; 20] = [
     Goal::Farms(2),
     Goal::Halls(1),
     Goal::Army(3),
@@ -43,10 +41,12 @@ const PLAN: [Goal; 18] = [
     Goal::Halls(3),
     Goal::Farms(8),
     Goal::Halls(4),
+    Goal::Engines(1),
     Goal::Army(10),
     Goal::Research(1),
     Goal::Farms(10),
     Goal::Research(2),
+    Goal::Engines(2),
     Goal::Army(16),
     Goal::Research(3),
     Goal::Farms(16),
@@ -74,6 +74,10 @@ pub(crate) struct Household<'a> {
 /// Those who fight for the player and are paid for with money.
 fn is_common(stats: &BattalionStats) -> bool {
     stats.hero.is_none() && !stats.crewed && !stats.grounded
+}
+
+fn is_engine(stats: &BattalionStats) -> bool {
+    stats.hero.is_none() && !is_common(stats)
 }
 
 impl<'a> Household<'a> {
@@ -135,13 +139,15 @@ impl Ai {
             let step = match goal {
                 Goal::Farms(count) => self.farm(&mut house, count, orders),
                 Goal::Halls(count) => self.open_hall(&mut house, count, orders),
-                Goal::Army(count) => train(&mut house, count, orders),
+                Goal::Army(count) => train(&mut house, count, is_common, orders),
+                Goal::Engines(count) => train(&mut house, count, is_engine, orders),
                 Goal::Research(count) => research(&mut house, count, orders),
             };
             if matches!(step, Step::Saving) {
                 break;
             }
         }
+        equip(&mut house, orders);
         mend(&house, orders);
         muster(&house, orders);
     }
@@ -203,13 +209,18 @@ impl Ai {
 }
 
 /// Trains whatever kind the army has fewest of, where nobody is in training.
-fn train(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> Step {
+fn train(
+    house: &mut Household,
+    count: usize,
+    wanted: fn(&BattalionStats) -> bool,
+    orders: &mut Vec<Command>,
+) -> Step {
     let me = house.view.player();
     let data = house.view.data();
     let there = house.view.battalions();
-    let there = there.filter(|b| b.owner() == me && is_common(b.stats()));
+    let there = there.filter(|b| b.owner() == me && wanted(b.stats()));
     let queued = house.own.iter().flat_map(|b| b.queue());
-    let queued = queued.filter(|t| data.battalions.get(&t.kind).is_some_and(is_common));
+    let queued = queued.filter(|t| data.battalions.get(&t.kind).is_some_and(wanted));
     let mut size = there.count() + queued.count();
     let mut busy = Vec::new();
     while size < count {
@@ -217,7 +228,7 @@ fn train(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> Step
         let idle = idle.filter(|b| b.queue().is_empty() && !busy.contains(&b.id()));
         let choices = idle.flat_map(|b| b.stats().trains.iter().map(move |kind| (b.id(), kind)));
         let choices = choices.filter_map(|(building, kind)| {
-            let stats = data.battalions.get(kind).filter(|stats| is_common(stats))?;
+            let stats = data.battalions.get(kind).filter(|stats| wanted(stats))?;
             Some((house.fielded(kind), stats.cost, kind, building, stats))
         });
         let choice =
@@ -281,6 +292,28 @@ fn research(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> S
     Step::Waiting
 }
 
+/// Buys what is researched for battalions near home, with money that isn't needed.
+fn equip(house: &mut Household, orders: &mut Vec<Command>) {
+    let view = house.view;
+    let me = view.player();
+    let own = view
+        .battalions()
+        .filter(|b| b.owner() == me && !b.is_routed());
+    for battalion in own {
+        for upgrade in battalion.stats().upgrades.keys() {
+            let price = view.data().upgrades.get(upgrade).map_or(0, |u| u.cost);
+            if house.purse >= price + SPARE && view.can_upgrade(battalion.id(), upgrade).is_ok() {
+                house.purse -= price;
+                let (battalions, upgrade) = (vec![battalion.id()], upgrade.clone());
+                orders.push(Command::Upgrade {
+                    battalions,
+                    upgrade,
+                });
+            }
+        }
+    }
+}
+
 /// Repairs what is damaged and that nobody is tearing down now.
 fn mend(house: &Household, orders: &mut Vec<Command>) {
     let me = house.view.player();
@@ -300,35 +333,15 @@ fn mend(house: &Household, orders: &mut Vec<Command>) {
     }
 }
 
-/// Has battalions without orders stand in rows in front of the fortress.
+/// Has new battalions go to where the army gathers.
 fn muster(house: &Household, orders: &mut Vec<Command>) {
-    let me = house.view.player();
     let home = house.home;
-    let facing = home.site().facing();
-    let front = home.position() + facing * MUSTER;
+    let front = home.position() + home.site().facing() * MUSTER;
     for building in &house.own {
         let trains = !building.stats().trains.is_empty() && building.is_finished();
         if trains && building.rally().is_none() {
             let (building, rally) = (building.id(), Rally::To(front));
             orders.push(Command::SetRally { building, rally });
-        }
-    }
-    let own = house.view.battalions().filter(|b| b.owner() == me);
-    for (index, battalion) in own.enumerate() {
-        // From the middle outwards: 0, 1, -1, 2, -2.
-        let (row, place) = (index as i32 / ROW, index as i32 % ROW);
-        let side = (place + 1) / 2 * if place % 2 == 0 { -1 } else { 1 };
-        let across = facing.right() * (ROOM * Fx::from_int(side));
-        let wanted = front + across + facing * (ROOM * Fx::from_int(row));
-        let at = house.view.map().nearest_open_point(wanted);
-        let is_idle = battalion.destination().is_none() && battalion.target().is_none();
-        if is_idle && (battalion.position() - at).length() > ROOM * Fx::HALF {
-            let to = Destination {
-                at,
-                facing: Some(facing),
-            };
-            let battalions = vec![battalion.id()];
-            orders.push(Command::Move { battalions, to });
         }
     }
 }

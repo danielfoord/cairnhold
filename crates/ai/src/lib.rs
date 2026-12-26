@@ -4,11 +4,13 @@
 //! The rules for `cairnhold-sim` hold here too: the same match must give the same
 //! commands on every machine.
 
+mod army;
 mod economy;
 mod sites;
 
 use std::collections::BTreeMap;
 
+use army::Army;
 use cairnhold_sim::{Command, PlayerId, Sim, TICKS_PER_SECOND, View};
 
 /// Ticks between decisions.
@@ -30,6 +32,7 @@ pub struct Ai {
     player: PlayerId,
     /// Kinds of buildings that found no place, with the tick to look again.
     no_place: BTreeMap<String, u64>,
+    army: Army,
 }
 
 impl Ai {
@@ -37,6 +40,7 @@ impl Ai {
         Self {
             player,
             no_place: BTreeMap::new(),
+            army: Army::default(),
         }
     }
 
@@ -52,6 +56,7 @@ impl Ai {
         let mut orders = Vec::new();
         if turn.is_multiple_of(EVERY) {
             self.run_economy(view, &mut orders);
+            self.run_army(view, &mut orders);
         }
         orders
     }

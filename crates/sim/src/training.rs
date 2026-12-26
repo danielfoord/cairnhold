@@ -19,6 +19,8 @@ pub struct Training {
     done: u32,
     /// How much it takes, in the same.
     ticks: u32,
+    /// What it cost.
+    paid: u32,
 }
 
 /// Where new battalions go.
@@ -37,6 +39,8 @@ pub enum CannotTrain {
     QueueFull,
     TooExpensive,
     ArmyTooLarge,
+    /// The player has this hero already.
+    HeroIsHere,
 }
 
 impl std::fmt::Display for CannotTrain {
@@ -46,6 +50,7 @@ impl std::fmt::Display for CannotTrain {
             Self::QueueFull => "The queue is full",
             Self::TooExpensive => "Not enough money",
             Self::ArmyTooLarge => "Not enough command points",
+            Self::HeroIsHere => "Already with you",
         })
     }
 }
@@ -86,7 +91,10 @@ impl Sim {
         if building.queue.len() >= LONGEST_QUEUE {
             return Err(CannotTrain::QueueFull);
         }
-        if stats.cost > self.money(player) {
+        if self.has_hero(player, kind) {
+            return Err(CannotTrain::HeroIsHere);
+        }
+        if self.price(player, kind) > Some(self.money(player)) {
             return Err(CannotTrain::TooExpensive);
         }
         if !self.command_points(player).fits(stats.command_points) {
@@ -100,10 +108,10 @@ impl Sim {
         if self.can_train(player, building, kind).is_err() {
             return;
         }
-        let Some(stats) = self.data.battalions.get(kind) else {
+        let price = self.price(player, kind);
+        let Some((cost, seconds)) = price.zip(self.train_time(player, kind)) else {
             return;
         };
-        let (cost, seconds) = (stats.cost, stats.train_time);
         if let Some(player) = self.players.get_mut(&player) {
             player.money -= cost;
         }
@@ -112,6 +120,7 @@ impl Sim {
                 kind: kind.into(),
                 done: 0,
                 ticks: 100 * (seconds * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32,
+                paid: cost,
             });
         }
     }
@@ -124,13 +133,8 @@ impl Sim {
         if place >= building.queue.len() {
             return;
         }
-        let kind = building.queue.remove(place).kind;
-        let cost = self
-            .data
-            .battalions
-            .get(&kind)
-            .map_or(0, |stats| stats.cost);
-        self.grant(player, cost);
+        let paid = building.queue.remove(place).paid;
+        self.grant(player, paid);
     }
 
     pub(crate) fn set_rally(&mut self, player: PlayerId, building: BuildingId, rally: Rally) {
@@ -189,6 +193,7 @@ impl Sim {
             );
             let rally = building.rally;
             let id = self.spawn(owner, &stats, door + facing * Fx::from_int(3), facing);
+            self.recall(owner, &kind);
             let at = match rally {
                 Some(Rally::To(at)) => Some(at),
                 Some(Rally::Join(other)) => self.battalion(other).map(|b| b.position),

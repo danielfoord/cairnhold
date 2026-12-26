@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, BuildingStats, Fx, Gain, Rules, Upgrade};
+use crate::{Armour, Attack, BuildingStats, Fx, Gain, HeroStats, Rules, Upgrade};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -66,6 +66,9 @@ pub struct BattalionStats {
     /// For what is too big for stairs and walls.
     #[serde(default)]
     pub grounded: bool,
+    /// For a hero, who is a battalion of one.
+    #[serde(default)]
+    pub hero: Option<HeroStats>,
     /// What each upgrade does for it, by the upgrades' names in the data.
     #[serde(default)]
     pub upgrades: BTreeMap<String, Gain>,
@@ -227,7 +230,17 @@ impl BattalionStats {
                 "must be at least 0.2",
             ),
         ];
-        let morale = [(self.morale > Fx::ZERO, "morale", "must be above 0")];
+        if let Some(hero) = &self.hero {
+            hero.check()?;
+        }
+        let morale = [
+            (
+                self.hero.is_none() || self.soldiers == 1,
+                "soldiers",
+                "must be 1 for a hero",
+            ),
+            (self.morale > Fx::ZERO, "morale", "must be above 0"),
+        ];
         let trample = self.trample.map(|trample| {
             [(
                 trample.damage > Fx::ZERO,

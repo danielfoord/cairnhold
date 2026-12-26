@@ -99,7 +99,8 @@ impl Battalion {
 
     /// Experience for taking this much health from the enemy.
     pub(crate) fn learn(&mut self, enemy_health: Fx, enemy_total: Fx) {
-        self.experience += WHOLE * enemy_health / enemy_total;
+        let fast = Fx::ratio(self.led.map_or(100, |led| led.learning) as i32, 100);
+        self.experience += WHOLE * enemy_health / enemy_total * fast;
     }
 }
 
@@ -122,6 +123,10 @@ impl Sim {
     /// Gives battalions the ranks they have earned.
     pub(crate) fn promote(&mut self) {
         for battalion in &mut self.battalions {
+            if battalion.is_hero() {
+                battalion.level_up();
+                continue;
+            }
             let rank = self.ranks.reached(battalion.experience);
             if rank > battalion.rank {
                 let before = battalion.full_morale();

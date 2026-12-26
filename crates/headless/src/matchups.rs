@@ -117,8 +117,9 @@ pub fn rosters(data: &GameData) -> Vec<Roster<'_>> {
         let mut own = data
             .battalions
             .iter()
-            // Without engines and giants.
-            .filter(|(_, stats)| stats.faction == faction && !stats.grounded);
+            // Without engines, giants and heroes.
+            .filter(|(_, stats)| stats.faction == faction)
+            .filter(|(_, stats)| !stats.grounded && stats.hero.is_none());
         own.find(|(_, stats)| role(stats))
             .map(|(id, _)| id.as_str())
     };
@@ -181,8 +182,9 @@ fn together<T: Sync, R: Send>(
 /// A table of how often each unit beats each other one, in percent, and how many
 /// seconds that takes.
 pub fn table(data: &GameData, rounds: u64) -> Result<String, String> {
-    // Engines are for buildings.
-    let units = data.battalions.iter().filter(|(_, stats)| !stats.crewed);
+    // Engines are for buildings, and heroes aren't alone.
+    let units = data.battalions.iter();
+    let units = units.filter(|(_, stats)| !stats.crewed && stats.hero.is_none());
     let units: Vec<&String> = units.map(|(kind, _)| kind).collect();
     let rows = together(&units, |unit| -> Result<Vec<Matchup>, String> {
         let row = units.iter();
@@ -233,7 +235,8 @@ mod tests {
     fn every_faction_has_all_four_roles() {
         let data = GameData::builtin().unwrap();
         assert_eq!(rosters(&data).len(), 2);
-        let rest = data.battalions.values().filter(|stats| !stats.grounded);
+        let rest = data.battalions.values();
+        let rest = rest.filter(|stats| !stats.grounded && stats.hero.is_none());
         assert_eq!(rest.count(), 8);
     }
 

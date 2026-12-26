@@ -13,6 +13,7 @@
         size: (8, 8),
         command_points: 100,
         haven: true,
+        trains: ["ysolde_fenn"],
     ),
     "millstead": (
         name: "Millstead",
@@ -130,6 +131,7 @@
         size: (8, 8),
         command_points: 100,
         haven: true,
+        trains: ["antler_regent"],
     ),
     "rootdelve": (
         name: "Rootdelve",

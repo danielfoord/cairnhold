@@ -74,6 +74,8 @@ struct BuildingState {
     damaged: bool,
     repairing: bool,
     locked: bool,
+    /// The heroes that can come here, and what they cost.
+    heroes: Vec<(String, u32)>,
     /// What can still be researched here.
     unknown: Vec<String>,
 }
@@ -150,6 +152,7 @@ fn show_panel(
             damaged: building.is_damaged(),
             repairing: building.is_repairing(),
             locked: building.is_locked(),
+            heroes: heroes(sim, building),
             unknown: unknown(sim, building),
         })
     });
@@ -185,16 +188,24 @@ fn show_panel(
     commands.entity(panel).with_children(|panel| {
         panel.spawn(label("Orders", 16.0, TEXT));
         if building.is_finished() {
-            for kind in &building.stats().trains {
-                let cost = sim
-                    .data()
-                    .battalions
-                    .get(kind)
-                    .map_or(0, |stats| stats.cost);
+            for (kind, cost) in heroes(sim, building) {
                 let action = Action::Train(building.id(), kind.clone());
-                let about = sim.data().battalions.get(kind).map(about_battalion);
-                let text = format!("Train {}", name(kind));
-                offer_button(panel, action, &text, cost, about.unwrap_or_default());
+                let about = sim.data().battalions.get(&kind).map(about_hero);
+                let text = match sim.fallen(PLAYER, &kind) {
+                    Some(_) => "Bring back",
+                    None => "Call to battle",
+                };
+                panel.spawn(label(&name(&kind), 13.0, GOLD));
+                offer_button(panel, action, text, cost, about.unwrap_or_default());
+            }
+            for kind in &building.stats().trains {
+                let stats = sim.data().battalions.get(kind);
+                let Some(stats) = stats.filter(|stats| stats.hero.is_none()) else {
+                    continue;
+                };
+                let action = Action::Train(building.id(), kind.clone());
+                let text = format!("Train {}", stats.name);
+                offer_button(panel, action, &text, stats.cost, about_battalion(stats));
             }
             for upgrade in unknown(sim, building) {
                 let Some(stats) = sim.data().upgrades.get(&upgrade) else {
@@ -300,6 +311,31 @@ const STANCES: [(&str, Stance, &str); 3] = [
         "They go after enemies and don't give up.",
     ),
 ];
+
+/// The heroes who aren't with the player yet and can come to a building, with what they
+/// cost now.
+fn heroes(sim: &Sim, building: &Building) -> Vec<(String, u32)> {
+    let kinds = building.stats().trains.iter();
+    kinds
+        .filter(|kind| {
+            let stats = sim.data().battalions.get(*kind);
+            stats.is_some_and(|stats| stats.hero.is_some()) && !sim.has_hero(PLAYER, kind)
+        })
+        .filter_map(|kind| Some((kind.clone(), sim.price(PLAYER, kind)?)))
+        .collect()
+}
+
+fn about_hero(stats: &BattalionStats) -> String {
+    let abilities = stats.hero.iter().flat_map(|hero| &hero.abilities);
+    let abilities: Vec<String> = abilities
+        .map(|ability| format!("{} at level {}", ability.name, ability.level))
+        .collect();
+    format!(
+        "A hero, for {} of the army limit. {}. If they fall, they can come back here",
+        stats.command_points,
+        abilities.join(", ")
+    )
+}
 
 fn about_battalion(stats: &BattalionStats) -> String {
     let time = stats.train_time.to_f32();

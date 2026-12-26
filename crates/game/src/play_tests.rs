@@ -390,7 +390,7 @@ fn a_wall_goes_up_along_a_drag() {
     let walls = game.sim().buildings().iter().filter(|b| b.stats().wall);
     let walls = walls.count() as u32;
     assert!(walls > 3, "{walls} pieces");
-    assert_eq!(money - game.sim().money(PLAYER), walls * 25);
+    assert_eq!(money - game.sim().money(PLAYER), walls * 15);
     let world = game.0.world_mut();
     let mut drawn = world.query::<&DrawnWall>();
     assert_eq!(drawn.iter(world).count() as u32, walls);

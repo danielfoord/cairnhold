@@ -53,6 +53,7 @@ fn teach(sim: &mut Sim, id: BattalionId, level: u32) {
     let mut stats = sim.data().battalions["mossbound"].clone();
     stats.health = Fx::ONE;
     stats.morale = Fx::from_int(10_000);
+    stats.attack.damage = Fx::ratio(1, 100);
     while sim.battalion(id).unwrap().level().unwrap() < level {
         let at = sim.battalion(id).unwrap().position();
         let beside = at + Vec2::from_ints(6, 0);
@@ -69,10 +70,10 @@ fn teach(sim: &mut Sim, id: BattalionId, level: u32) {
 fn a_hero_comes_once_and_costs_their_price() {
     let (mut sim, hold) = town();
     call(&mut sim, hold);
-    assert_eq!(sim.money(US), 10_000 - 1_250);
+    assert_eq!(sim.money(US), 10_000 - 1_100);
     let again = |sim: &Sim| sim.can_train(US, hold, HERO);
     assert_eq!(again(&sim), Err(CannotTrain::HeroIsHere), "on the way");
-    wait(&mut sim, 31);
+    wait(&mut sim, 53);
     let id = hero(&sim).unwrap();
     assert_eq!(sim.battalion(id).unwrap().level(), Some(1));
     assert_eq!(again(&sim), Err(CannotTrain::HeroIsHere), "on the field");
@@ -88,9 +89,9 @@ fn levels_make_a_hero_stronger_and_unlock_abilities() {
         all.map(|ability| ability.name.clone()).collect::<Vec<_>>()
     };
     assert!(abilities(&sim).is_empty());
-    assert_eq!(health(&sim), Fx::from_int(2_800));
+    assert_eq!(health(&sim), Fx::from_int(3_200));
     teach(&mut sim, id, 2);
-    let gain = health(&sim) - Fx::from_int(2_940);
+    let gain = health(&sim) - Fx::from_int(3_264);
     assert!(gain.abs() < Fx::ONE, "{gain:?}");
     assert_eq!(abilities(&sim), ["River Horn"]);
     teach(&mut sim, id, 5);
@@ -101,16 +102,16 @@ fn levels_make_a_hero_stronger_and_unlock_abilities() {
 fn a_fallen_hero_returns_with_all_levels_for_a_rising_cost() {
     let (mut sim, hold) = town();
     call(&mut sim, hold);
-    wait(&mut sim, 31);
+    wait(&mut sim, 53);
     let id = hero(&sim).unwrap();
     hit(&mut sim, id, 0, 100_000);
     sim.step();
     assert_eq!(hero(&sim), None);
     // Half of the price at the first level.
-    assert_eq!(sim.price(US, HERO), Some(625));
+    assert_eq!(sim.price(US, HERO), Some(550));
     let before = sim.money(US);
     call(&mut sim, hold);
-    assert_eq!(before - sim.money(US), 625);
+    assert_eq!(before - sim.money(US), 550);
     // The training is given back at what was paid.
     let building = hold;
     sim.order(US, Command::CancelTraining { building, place: 0 });
@@ -122,17 +123,19 @@ fn a_fallen_hero_returns_with_all_levels_for_a_rising_cost() {
     wait(&mut sim, 3);
 
     let id = hero(&sim).unwrap();
-    teach(&mut sim, id, 3);
+    teach(&mut sim, id, 5);
     let (level, health) = {
         let hero = sim.battalion(id).unwrap();
         (hero.level(), hero.stats().health)
     };
     hit(&mut sim, id, 0, 100_000);
     sim.step();
-    assert!(sim.price(US, HERO) > Some(625), "{:?}", sim.price(US, HERO));
+    assert_eq!(sim.price(US, HERO), Some(715));
     sim.grant(US, 1_000);
     call(&mut sim, hold);
-    wait(&mut sim, 61);
+    wait(&mut sim, 118);
+    assert_eq!(hero(&sim), None, "it takes two minutes now");
+    wait(&mut sim, 3);
     let back = sim.battalion(hero(&sim).unwrap()).unwrap();
     assert_eq!((back.level(), back.stats().health), (level, health));
     assert_eq!(back.soldiers()[0].health, health);
@@ -146,21 +149,24 @@ fn a_leader_helps_those_nearby() {
     let at = sim.battalion(id).unwrap().position();
     let (x, y) = (at.x.floor(), at.y.floor());
     let near = put(&mut sim, US, "bridgeward", x + 10, y);
+    // The regent makes them tougher instead.
+    master_of(&mut sim, "antler_regent", x + 60, y + 6);
     let far = put(&mut sim, US, "bridgeward", x + 60, y);
     sim.step();
     let led = |id| sim.battalion(id).unwrap().led();
     assert_eq!(
         led(near).map(|led| (led.damage, led.taken)),
-        Some((150, 50))
+        Some((150, 100))
     );
-    assert_eq!((led(far), led(id)), (None, None));
+    let tougher = led(far).map(|led| (led.damage, led.taken));
+    assert_eq!((tougher, led(id)), (Some((100, 75)), None));
     let mut harm = |id: BattalionId| {
         let health = |sim: &Sim| sim.battalion(id).unwrap().soldiers()[0].health;
         let before = health(&sim);
         hit(&mut sim, id, 0, 40);
         before - health(&sim)
     };
-    assert_eq!(harm(near) * Fx::from_int(2), harm(far));
+    assert_eq!(harm(far), harm(near) * Fx::ratio(3, 4));
 }
 
 #[test]

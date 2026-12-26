@@ -73,7 +73,8 @@ fn a_match_reaches_a_result() {
 #[test]
 fn it_breaks_through_walls() {
     let mut sim = field_of([Faction::HollowCourt, Faction::Valemark]);
-    army(&mut sim, A, "thornhedge", 8, 100, 60);
+    // Only engines and giants can.
+    army(&mut sim, A, "stonebough", 4, 100, 60);
     // All around the enemy's fortress, without a gate.
     let corners = [(48, 56), (76, 56), (76, 82), (48, 82), (48, 56)];
     let corners = corners.map(|(x, y)| Cell::new(x, y));

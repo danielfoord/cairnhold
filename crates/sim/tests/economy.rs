@@ -90,7 +90,7 @@ fn buildings_cost_money_and_earn_only_once_finished() {
     sim.order(US, order);
     sim.step();
     assert_eq!(sim.money(US), STARTING_MONEY - 300);
-    wait(&mut sim, 15 * TICKS_PER_SECOND);
+    wait(&mut sim, 22 * TICKS_PER_SECOND);
     assert_eq!(sim.money(US), STARTING_MONEY - 300);
     wait(&mut sim, PAYMENT);
     assert_eq!(sim.money(US), STARTING_MONEY - 300 + 25);

@@ -131,3 +131,105 @@ fn the_same_volleys_every_time() {
     };
     assert_eq!(run(), run());
 }
+
+/// What the first arrow to land takes from its target.
+fn first_arrow(shooter: &str, target: &str, upgrade: Option<&str>) -> Fx {
+    let mut sim = field();
+    let mut data = GameData::builtin().unwrap();
+    let stats = data.battalions.get_mut(shooter).unwrap();
+    stats.ranged = stats.ranged.or(stats.stowed.take());
+    if let (Some(upgrade), Some(ranged)) = (upgrade, &mut stats.ranged) {
+        let damage = stats.upgrades[upgrade].fire.unwrap();
+        let kind = cairnhold_sim::DamageType::Flame;
+        ranged.fire = Some(cairnhold_sim::Attack { damage, kind });
+    }
+    let (east, west) = (Vec2::from_ints(1, 0), Vec2::from_ints(-1, 0));
+    sim.spawn(PlayerId(0), stats, Vec2::from_ints(40, 60), east);
+    // They only stand there.
+    let mut stats = data.battalions[target].clone();
+    stats.ranged = None;
+    let target = sim.spawn(PlayerId(1), &stats, Vec2::from_ints(65, 60), west);
+    sim.order(
+        PlayerId(1),
+        Command::SetStance {
+            battalions: vec![target],
+            stance: cairnhold_sim::Stance::Hold,
+        },
+    );
+    for _ in 0..200 {
+        sim.step();
+        let soldiers = sim.battalion(target).unwrap().soldiers().iter();
+        let hurt = soldiers.map(|s| stats.health - s.health);
+        if let Some(least) = hurt.filter(|taken| *taken > Fx::ZERO).min() {
+            return least;
+        }
+    }
+    panic!("nobody was hit");
+}
+
+fn is_about(value: Fx, expected: Fx) -> bool {
+    (value - expected).abs() < Fx::ratio(1, 10)
+}
+
+#[test]
+fn bows_from_the_saddle_do_little_to_pikes() {
+    // 40 damage, of which 125% and 20% get through.
+    let soldiers = first_arrow("rootstag", "bridgeward", None);
+    assert!(is_about(soldiers, Fx::from_int(50)), "{soldiers:?}");
+    let pikes = first_arrow("rootstag", "reedguard", None);
+    assert!(is_about(pikes, Fx::from_int(8)), "{pikes:?}");
+}
+
+#[test]
+fn flames_do_a_quarter_to_soldiers() {
+    let plain = first_arrow("weirbow", "bridgeward", None);
+    let burning = first_arrow("weirbow", "bridgeward", Some("pitch_arrows"));
+    assert!(
+        is_about(burning - plain, Fx::from_int(32 / 4)),
+        "{plain:?} {burning:?}"
+    );
+}
+
+#[test]
+fn riders_change_between_blades_and_bows() {
+    let mut sim = field();
+    let stags = spawn(&mut sim, 0, "rootstag", 40, 60);
+    let archers = spawn(&mut sim, 0, "weirbow", 40, 90);
+    let bow = |sim: &Sim, id| {
+        let battalion = sim.battalion(id).unwrap();
+        (battalion.has_bow_out(), battalion.stats().ranged.is_some())
+    };
+    let swap = |sim: &mut Sim| {
+        let battalions = vec![stags, archers];
+        sim.order(PlayerId(0), Command::SwapWeapons { battalions });
+        sim.step();
+    };
+    assert_eq!(bow(&sim, stags), (false, false), "they start with blades");
+    swap(&mut sim);
+    assert_eq!(bow(&sim, stags), (true, true));
+    assert_eq!(bow(&sim, archers), (false, true), "they have only one");
+    swap(&mut sim);
+    assert_eq!(bow(&sim, stags), (false, false));
+}
+
+#[test]
+fn pikes_go_after_riders_who_shoot() {
+    let moved = |bows: bool| {
+        let mut sim = field();
+        let stags = spawn(&mut sim, 0, "rootstag", 40, 60);
+        let pikes = spawn(&mut sim, 1, "reedguard", 54, 60);
+        let stance = cairnhold_sim::Stance::Hold;
+        let battalions = vec![stags];
+        sim.order(PlayerId(0), Command::SetStance { battalions, stance });
+        if bows {
+            let battalions = vec![stags];
+            sim.order(PlayerId(0), Command::SwapWeapons { battalions });
+        }
+        let at = |sim: &Sim| sim.battalion(pikes).unwrap().position().x;
+        let before = at(&sim);
+        play(&mut sim, 3);
+        before - at(&sim)
+    };
+    assert!(moved(false) < Fx::ONE, "they wait for a charge");
+    assert!(moved(true) > Fx::from_int(5), "{:?}", moved(true));
+}

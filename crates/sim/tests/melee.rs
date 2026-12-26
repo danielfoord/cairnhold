@@ -105,7 +105,7 @@ fn a_second_attack_from_behind_does_more_harm() {
         let helper = spawn(&mut sim, 0, "reedguard", (x + ahead, 40), facing);
         attack(&mut sim, 0, helper, target);
         let before = health(&sim, target);
-        play(&mut sim, 5);
+        play(&mut sim, 3);
         before - health(&sim, target)
     };
     let (front, behind) = (harm(-15, EAST), harm(15, WEST));
@@ -155,4 +155,67 @@ fn the_same_battle_is_the_same_every_time() {
         sim.state_hash()
     };
     assert_eq!(run(), run());
+}
+
+#[test]
+fn poisoned_blades_go_on_hurting_and_wear_off() {
+    let data = cairnhold_sim::GameData::builtin().unwrap();
+    let mut sim = Sim::on_map(3, Map::from_drawing(&vec![".".repeat(90); 60]));
+    let at = Vec2::from_ints;
+    let us = PlayerId(0);
+    let raiders = sim.spawn(us, &data.battalions["mossbound"], at(60, 60), at(1, 0));
+    // They only stand there, whatever is done to them.
+    let mut victim = data.battalions["bridgeward"].clone();
+    victim.health = Fx::from_int(5000);
+    victim.morale = Fx::from_int(10_000);
+    victim.attack.damage = Fx::ratio(1, 100);
+    let victims = sim.spawn(PlayerId(1), &victim, at(66, 60), at(-1, 0));
+    let is_sick = |sim: &Sim| {
+        let soldiers = sim.battalion(victims).unwrap().soldiers();
+        soldiers.iter().any(|s| s.is_poisoned())
+    };
+    let seconds = |sim: &mut Sim, count: u32| (0..count * 20).for_each(|_| sim.step());
+    seconds(&mut sim, 5);
+    assert!(!is_sick(&sim), "nobody told them to");
+    let poison = |sim: &mut Sim| {
+        let battalions = vec![raiders];
+        sim.order(us, cairnhold_sim::Command::PoisonBlades { battalions });
+        sim.step();
+    };
+    let can = |sim: &Sim| sim.battalion(raiders).unwrap().can_poison();
+    assert_eq!(can(&sim), Some(true));
+    poison(&mut sim);
+    assert_eq!(can(&sim), Some(false));
+    let reach = |sim: &Sim| sim.battalion(raiders).unwrap().stats().reach;
+    assert_eq!(reach(&sim), Fx::from_int(3));
+    seconds(&mut sim, 3);
+    assert!(is_sick(&sim));
+    // Away from them, only the poison is left.
+    let to = cairnhold_sim::Destination {
+        at: at(10, 60),
+        facing: None,
+    };
+    let battalions = vec![raiders];
+    sim.order(us, cairnhold_sim::Command::Move { battalions, to });
+    seconds(&mut sim, 5);
+    let health = |sim: &Sim| {
+        let soldiers = sim.battalion(victims).unwrap().soldiers().iter();
+        soldiers.fold(Fx::ZERO, |sum, s| sum + s.health)
+    };
+    let sick = sim.battalion(victims).unwrap().soldiers().iter();
+    let sick = sick.filter(|s| s.is_poisoned()).count() as i32;
+    let before = health(&sim);
+    seconds(&mut sim, 1);
+    let lost = before - health(&sim);
+    assert!(
+        (lost - Fx::from_int(6 * sick)).abs() < Fx::ONE,
+        "{lost:?} from {sick}"
+    );
+    seconds(&mut sim, 14);
+    assert!(!is_sick(&sim), "15 seconds after the last blow");
+    assert_eq!(reach(&sim), Fx::from_int(2), "and off the blades");
+    seconds(&mut sim, 33);
+    assert_eq!(can(&sim), Some(false));
+    seconds(&mut sim, 5);
+    assert_eq!(can(&sim), Some(true), "after a minute");
 }

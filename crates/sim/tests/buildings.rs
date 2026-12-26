@@ -52,7 +52,7 @@ fn a_building_goes_up_in_its_build_time() {
     build(&mut sim, US, "millstead", site(10, 10));
     let id = sim.buildings()[0].id();
     assert_eq!(id, BuildingId(0));
-    for _ in 0..15 * 20 - 2 {
+    for _ in 0..22 * 20 - 2 {
         sim.step();
     }
     assert!(!sim.building(id).unwrap().is_finished());

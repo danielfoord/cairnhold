@@ -1,7 +1,7 @@
 # Balance
 
 The numbers in `data/battalions.ron` and `data/damage.ron` are those of units in
-*The Battle for Middle-earth II*. Names, looks and everything else are ours.
+*The Battle for Middle-earth II*, version 1.06. Names, looks and everything else are ours.
 
 | Unit | Numbers from |
 | --- | --- |
@@ -21,24 +21,33 @@ The numbers in `data/battalions.ron` and `data/damage.ron` are those of units in
 
 ## Source
 
-The rules files in the oldest commit of
-[RotWK Patch 2.02](https://gitlab.com/forlongthefat/rotwk-unofficial-202)
-(`source/data/ini`), a fan patch for the expansion, Rise of the Witch-king. Its
-authors kept the values they changed in comments, marked `;;.;;`, `;;,;;` or
-"RotWK originally". Where there is such a mark, we use the value from before the
-patch. So these are the expansion's numbers as far as the comments show. They
-haven't been compared with the files of BFME2 itself.
+The rules files of version 1.06, the last official patch, as kept in
+[ValheruGR/BFME2](https://github.com/ValheruGR/BFME2) (`1.06/data/ini`, commit
+`b19965c`). A file that the patch doesn't have is the one in `1.00`. Seven files of
+1.00 are the same in
+[a second copy](https://github.com/MetaIdea/sage-ini-xml-source-code). There was no
+second copy of 1.06 to compare with.
+
+`crates/sim/tests/source.rs` has the source's numbers for every battalion, hero, most
+buildings and all armour, and fails if ours differ. Change it only when the source says so.
 
 ## How they were converted
 
 - 10 of its units of distance are 1 metre. Speeds follow from that.
-- Seconds between blows are its delay before a blow plus the delay after it.
-- Slash, specialist, pierce, crush, cavalry and siege damage are our Blade, Pike,
-  Arrow, Crush, Rider and Siege. Each unit has its own armour, as there.
+- Seconds between blows are its delay before a blow plus the longer of the swing and the
+  delay after it. Of a random reload we take the middle.
+- Slash, specialist, pierce, crush, cavalry, ranged cavalry and siege damage are our
+  Blade, Pike, Arrow, Crush, Rider, RiderArrow and Siege. Each unit has its own armour, as there.
 - "Crush revenge", what a rider takes for riding someone down, is `revenge`.
 - Shots hit the soldier they were aimed at, as there.
-- Rocks harm all enemies within 10 m, down to half at the edge. Soldiers take a quarter
-  of the damage, and those within 2 m are knocked down.
+- Rocks harm all enemies within 2 m, and walls within 10 m, or 7 m for a Stonebough's.
+  Theirs hit walls and what stands on them a second time, which ours don't.
+- Flames do a quarter of their damage to all but buildings.
+- Mossbound do 55% to buildings. Better blades do 200% to soldiers on foot, and 150% or,
+  for pikes, 75% to heroes. Those of riders do 200% to buildings instead.
+- Rootstags start with blades, and change to bows and back when told to.
+- Mossbound can put poison on their blades for 20 seconds, once a minute: 6 a second for
+  15 seconds after a blow, or 30 with better blades, and a reach of 3 m.
 - The health of a ram and a trebuchet is shared out among the crew: 10 and 4 of them.
 
 ## What is ours
@@ -47,12 +56,15 @@ haven't been compared with the files of BFME2 itself.
 - The Valemark has rams, though the men there have none, and builds them and
   Spanbreakers at the Hammer Mill. Stoneboughs come from the Ember Hoard.
 - Morale and rout. It has nothing like them, and they end fights sooner.
-- Spider Riders also carry bows. Rootstags don't.
 - Damage from the side and behind, the time a charge takes to build up, veterancy
   and reinforcement don't use its numbers yet.
 - Melee reach of units without pikes is 2 m instead of 1.15 m, because our
-  soldiers don't press as close together. Archers' damage hand to hand is a
-  placeholder.
+  soldiers don't press as close together.
+- Rocks do half at the edge of their range, and knock down those within 2 m.
+- What those run down do back is of the same kind as their blows.
+
+Theirs also have poisoned arrows for Goblin Archers and venom for Spider Riders. Ours
+don't yet.
 
 `task headless -- --matchups 20` fights every pair and whole armies of the same
 cost.
@@ -64,16 +76,16 @@ Cost, build time and health come from these buildings in the same files:
 | Ours | From | Cost | Seconds | Health |
 | --- | --- | ---: | ---: | ---: |
 | Bridgehold | Men fortress | 5000 | 120 | 7500 |
-| Millstead | Gondor farm | 300 | 15 | 2000 |
+| Millstead | Gondor farm | 300 | 22 | 2000 |
 | Muster Hall | Gondor barracks | 300 | 30 | 3000 |
 | Weir Range | Gondor archery range | 300 | 30 | 3000 |
-| Ford Stables | Gondor stable | 600 | 30 | 3000 |
-| Hammer Mill | Gondor forge | 1000 | 60 | 1500 |
+| Ford Stables | Gondor stable | 600 | 45 | 3000 |
+| Hammer Mill | Gondor forge | 1500 | 90 | 1500 |
 | Heartwood | Goblin fortress | 5000 | 120 | 7500 |
-| Rootdelve | Goblin mine shaft | 300 | 15 | 2000 |
+| Rootdelve | Goblin mine shaft | 300 | 15 | 1000 |
 | Moss Warren | Goblin cave | 400 | 30 | 1500 |
-| Thorn Hollow | Goblin fissure | 600 | 30 | 1500 |
-| Stag Ring | Goblin spider pit | 600 | 30 | 1500 |
+| Thorn Hollow | Goblin fissure | 400 | 30 | 1500 |
+| Stag Ring | Goblin spider pit | 600 | 35 | 1500 |
 | Ember Hoard | Goblin treasure trove | 1000 | 45 | 1500 |
 
 Players start with 1,500. A Millstead or a Rootdelve claims the land within 30 m and
@@ -105,8 +117,8 @@ they do is theirs too:
 
 | Ours | From | Does |
 | --- | --- | --- |
-| River Steel, Flint Edges | Forged blades | Damage of Bridgeward 80, Reedguard 100, Fordlance 120, Mossbound 35, Thornhedge 175, Rootstag 240 |
-| Pitch Arrows, Ember Burrs | Fire arrows | 25 flame damage on top of each shot |
+| River Steel, Flint Edges | Forged blades | Damage of Bridgeward 90, Reedguard 115, Fordlance 70, Mossbound 40, Thornhedge 200, Rootstag 200 |
+| Pitch Arrows, Ember Burrs | Fire arrows | Flame damage on top of each shot: Weirbow 32, Burrcaster 20, Rootstag 30 |
 | Ford Plate, Ironbark | Heavy armour | Each unit's heavy armour, as `Heavy...` in `data/damage.ron`. Rootstags have none, as there |
 
 Ours alone: a workshop researches one thing at a time, faster with its rank. Stopping
@@ -116,8 +128,7 @@ gives the whole price back.
 
 Each player may use 100 command points, 100 more for each fortress and 50 more for
 each farm, and never more than 1,000. That is their limit for two players. A
-battalion takes 60, and Thornhedge takes 48. The patch changed several of these, and
-the numbers here are the ones it calls original.
+battalion takes 60, but Mossbound 40, Thornhedge 64, Rootstag 72 and Fordlance 80.
 
 ## Training
 
@@ -126,7 +137,7 @@ the numbers here are the ones it calls original.
 | Bridgeward, Reedguard | 20 | Muster Hall |
 | Weirbow | 20 | Weir Range |
 | Fordlance | 25 | Ford Stables |
-| Mossbound | 33 | Moss Warren |
+| Mossbound | 30 | Moss Warren |
 | Burrcaster | 30 | Moss Warren |
 | Thornhedge | 30 | Thorn Hollow |
 | Rootstag | 30 | Stag Ring |
@@ -138,19 +149,21 @@ of those are ours: the files don't say what theirs are.
 
 | | Cost | Seconds | Health | Damage | Every | Command points |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Marshal Ysolde Fenn | 1250 | 30 | 2800 | 300 | 1.5 s | 50 |
-| The Antler Regent | 1800 | 30 | 3000 | 300 | 1.2 s | 25 |
+| Marshal Ysolde Fenn | 1100 | 50 | 3200 | 175 | 1.8 s | 40 |
+| The Antler Regent | 1100 | 40 | 2200 | 190 | 1.2 s | 40 |
 
-- Hero weapons do 200% to most units, 100% to those with better armour, 50% to buildings
-  and 10% to walls. The heroes' own armour is `Champion` and `Sovereign`.
-- There are ten levels. Each adds 5% health, and 3 to 5% damage on top of the last. The
-  experience they take is doubled, because a battalion of soldiers is worth 49 there and
+- Hero weapons do 120% to pikes, 200% to other units, less to those with better armour,
+  and nothing to walls. Both heroes have the same armour, `Champion`.
+- There are ten levels. Each adds 10 damage, or 20 at the last, and 60 to 100 health. The
+  experience they take is doubled, because a battalion of soldiers is worth 45 there and
   100 here.
 - After 15 seconds without harm, 30 health heals each second.
-- A leader's help reaches 20 m: 50% more damage, half the damage taken, and twice the
-  experience. Theirs takes 50 points off the armour's percentages instead, which would
-  make upgraded soldiers immune to arrows here.
-- A fallen hero comes back at a fortress in 60 seconds with all levels.
+- Leaders help within 20 m. The marshal gives 50% more damage. The regent takes a quarter
+  off the damage taken and gives 25% more experience. Theirs takes 25 points off the
+  armour's percentages instead, which would make some upgraded soldiers immune here.
+- A fallen hero comes back at a fortress with all levels. It costs 50% of the price up to
+  level 4, 65% up to 7 and 80% from 8 on, and takes 60, 120 and 180 seconds for the
+  marshal, or 40, 80 and 120 for the regent.
 
 Marshal Ysolde Fenn's abilities, after Boromir's:
 
@@ -168,7 +181,7 @@ The Antler Regent's abilities, after the Goblin King's:
 
 | Level | Ability | What it does | Ready again after |
 | ---: | --- | --- | ---: |
-| 2 | Raise Barrow | A barrow with 200 health that helps like a leader, within 20 m | 120 s |
+| 2 | Raise Barrow | A barrow with 200 health. Those within 20 m take half the damage | 120 s |
 | 3 | Grave Strength | 1% more damage for each soldier who fell within 20 m, up to 50% | |
 | 4 | Rootbound | A leader's help, as above | |
 | 6 | Grasping Roots | 20 damage to each soldier of the nearest battalion within 10 m | 60 s |
@@ -178,9 +191,6 @@ Ours alone: Grave Strength takes the place of a mount. Grasping Roots hits a who
 battalion and holds it for 3 s, where the source poisons one enemy. The dead who are
 called replace a summoned beast: one battalion for each 20 who fell within 20 m, up to 3.
 
-Ours alone: coming back costs 50% of the price at level 1 and rises evenly to 125% at
-level 10. Boromir costs 50% there and the Goblin King 125%, whatever their level.
-
 ## Powers
 
 Fighting earns points, and points buy powers for the whole side. See `data/powers.ron`.
@@ -189,29 +199,30 @@ Fighting earns points, and points buy powers for the whole side. See `data/power
 | ---: | --- | --- | --- | --- |
 | 5 | Clear Springs | Heal | Moss Tide | Tainted Land |
 | 5 | | | Crow Eyes | Cave Bats |
-| 10 | Rallying Bells | Rallying Call | Barrow Tithe | Scavenger |
-| 10 | Masons' Oath | Rebuild | | |
-| 10 | Arrow Rain | Arrow Volley | Burr Storm | Arrow Volley |
+| 5 | Rallying Bells | Rallying Call | | |
+| 5 | Masons' Oath | Rebuild | | |
+| 10 | Arrow Rain | Arrow Volley | Barrow Tithe | Scavenger |
+| 10 | | | Burr Storm | Arrow Volley |
 | 15 | Ford Riders | Rohan Allies | Stag Herd | a summons of that rank |
 | 25 | Broken Weir | Earthquake | Sinkhole | Earthquake |
 
-- The prices of the four ranks, the times between uses (3, 6, 9 and 12 minutes), the
-  ranges and the damage are from there.
-- A point takes 60 experience there, where a battalion of soldiers is worth 49. Here a
+- The prices, the times between uses, the ranges and the damage are from there. Soldiers
+  take a quarter of an earthquake.
+- The bells give 50% more damage for 60 seconds.
+- A point takes 60 experience there, where a battalion of soldiers is worth 45. Here a
   battalion is worth 100, so a point takes 122. Both sides start with 5 points.
 - Called riders stay for 120 seconds, like the allies there.
 
 Ours alone: the warning before a strike lands (4 and 6 seconds), how much is healed and
-mended (half), the range and time of Crow Eyes (30 m, 30 s), how long the bells help
-(30 s), the tithe (10% of a battalion's price), how many riders come (2), and that the
-bells and the moss help as a leader does.
+mended (half), the range and time of Crow Eyes (30 m, 30 s), the tithe (10% of a battalion's price), how many riders come (2), what the moss gives (50% more damage, half the damage taken and twice the
+experience), and that an earthquake doesn't spare fortresses, which take half there.
 
 ## Outposts and lairs
 
 | Here | After | Numbers |
 | --- | --- | --- |
-| Toll Post | Outpost | 1000 health, 60 money every 10 seconds, 25 more command points, 40 seconds to go up again |
-| Reaver Camp | Spider lair | 2000 health, 7 guards, one replaced every 30 seconds, 4 chests of 50 |
+| Toll Post | Outpost | 1500 health, 60 money every 10 seconds, 25 more command points, 40 seconds to go up again |
+| Reaver Camp | Spider lair | 2000 health, 7 guards, one replaced every 45 seconds, 4 chests of 50 |
 | Fen Reavers | Spiderlings of a lair | 300 health, 100 damage, sight of 17.5 m |
 
 Ours alone: a Toll Post is taken by being alone within 10 m of it for 10 seconds, the
@@ -220,12 +231,12 @@ camp stays gone. There it comes back if nobody builds near it.
 
 ## Walls
 
-A piece of the Valemark's wall is 2 m long. It costs 25 and takes 20 seconds, however
-many are placed at once, and has 1,500 health. That is half the price of theirs, a
+A piece of the Valemark's wall is 2 m long. It costs 15 and takes 25 seconds, however
+many are placed at once, and has 3,500 health. That is half the price of theirs, a
 segment of the men's wall, which is 4 m long. The Hollow Court has no walls, as the
 goblins have none.
 
-A gate costs 500, takes 25 seconds and has 1,500 health and the armour of a wall, like
+A gate costs 300, takes 25 seconds and has 2,200 health and the armour of a wall, like
 the gate of the men's wall.
 
 Soldiers on a wall get their `WallBonus`: 20% less damage taken, 20% more dealt, 10%
@@ -233,7 +244,7 @@ more range and 15% more sight.
 
 Ours alone:
 
-- Theirs start from hubs, which cost 200 each, and ours don't need any.
+- Theirs start from hubs, which cost 130 each, and ours don't need any.
 - Stairs cost and take as much as the 4 m of wall they stand against.
 - The river is calm for 180 seconds, in flood for 45, calm for 180 and frozen for 60,
   over and over. Players see each change coming, and it counts as near 30 seconds
@@ -251,19 +262,20 @@ Ours alone:
 
 | | Theirs | Blade | Pike | Arrow | Crush | Rider | Siege |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Hall (all that train, except two) | `FactoryArmor` | 20% | 20% | 10% | 1% | 20% | 100% |
-| Workshop (Hammer Mill, Ember Hoard) | `TechnologyArmor` | 20% | 20% | 10% | 1% | 10% | 100% |
-| Farm (Millstead, Moss Warren) | `ResourceArmor` | 50% | 50% | 10% | 1% | 50% | 150% |
-| Shelter (Rootdelve, Thorn Hollow) | `StructureArmor` | 40% | 40% | 20% | 1% | 40% | 150% |
-| Fortress | `FortressArmor` | 10% | 10% | 5% | 1% | 10% | 100% |
-| Wall | `MenWallArmor` | 10% | 10% | 1% | 10% | 10% | 100% |
+| Hall (all that train, except Moss Warren) | `UnitProductionStructureArmor` | 35% | 75% | 1% | 1% | 100% | 150% |
+| Farm (Millstead, Toll Post) | `FarmArmor` | 75% | 30% | 1% | 1% | 75% | 150% |
+| Shelter (Rootdelve, Moss Warren, barrow) | `StructureArmor` | 75% | 30% | 1% | 1% | 45% | 150% |
+| Lair | `MonsterLair` | 50% | 50% | 50% | 1% | 50% | 150% |
+| Fortress | `FortressArmor` | 20% | 12% | 1% | 1% | 20% | 200% |
+| Wall | `MenWallArmor` | 0% | 0% | 0% | 100% | 0% | 200% |
 
-Comments there that only say "originally" or "changed from" aren't the patch's marks, so
-we use the values in force.
+So only engines and giants bring a wall down. The armour that their outpost names isn't in
+the files, so a Toll Post has a farm's.
 
 Experience needed for each rank, added health, and faster training or higher income
 are theirs too, in `data/buildings.ron`. The files give no higher income for the mine
-shaft, so Rootdelve gets the farm's.
+shaft, so Rootdelve gets the farm's. The forge's are 120% and then 112%, which looks like
+a mistake, so a Hammer Mill goes on to 125%.
 
 Ours alone:
 

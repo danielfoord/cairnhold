@@ -245,7 +245,7 @@ fn about_river(forecast: Forecast) -> String {
 fn write_river(current: Res<Match>, line: Single<(&mut Text, &mut TextColor), With<RiverLine>>) {
     let (mut text, mut color) = line.into_inner();
     let forecast = current.0.river();
-    let words = if current.0.map().has_river() {
+    let words = if current.0.floods() {
         about_river(forecast)
     } else {
         String::new()
@@ -471,7 +471,10 @@ fn show_cards(panel: &mut ChildSpawnerCommands, sim: &Sim, all: &[BattalionId]) 
                         line.spawn((Measure::Soldiers(id), label("", 13.0, FAINT)));
                     });
                     bar(card, Measure::Health(id), HEALTH, percent(100));
-                    bar(card, Measure::Morale(id), MORALE, percent(100));
+                    let is_hero = sim.battalion(id).is_some_and(|b| b.is_hero());
+                    if is_hero || sim.house_rules().morale {
+                        bar(card, Measure::Morale(id), MORALE, percent(100));
+                    }
                     if large {
                         card.spawn((Measure::Description(id), label("", 12.0, FAINT)));
                     }

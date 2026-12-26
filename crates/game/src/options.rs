@@ -6,10 +6,10 @@ use bevy::math::UVec2;
 
 use crate::settings::Preset;
 use cairnhold_ai::Skill;
-use cairnhold_sim::Place;
+use cairnhold_sim::{HouseRules, Place};
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--morale] [--floods]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -23,10 +23,12 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --select      start with a kind of building selected, such as muster_hall
   --upgraded    start with every upgrade on every battalion
   --reveal      show the whole map, as --fight does
-  --skip        start this many seconds into the match, such as 160 to see a flood come
+  --skip        start this many seconds into the match, such as 160 with --floods to see one come
   --size        the window's size, such as 1920x1080
   --level       how well the opponent plays. Medium if left out
-  --map         where the match is played. The valley if left out";
+  --map         where the match is played. The valley if left out
+  --morale      battalions who lose too many run away for a while
+  --floods      the river floods and freezes";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +57,7 @@ pub struct Options {
     pub size: Option<UVec2>,
     pub level: Option<Skill>,
     pub place: Place,
+    pub rules: HouseRules,
 }
 
 impl Options {
@@ -86,6 +89,8 @@ impl Options {
                     })?;
                 }
                 "--upgraded" => options.upgraded = true,
+                "--morale" => options.rules.morale = true,
+                "--floods" => options.rules.floods = true,
                 "--town" => options.town = true,
                 "--select" => options.select = Some(value()?),
                 "--level" => {
@@ -143,6 +148,22 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Options, String> {
         Options::parse(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn house_rules_have_to_be_asked_for() {
+        let rules = |args: &[&str]| parse(args).unwrap().rules;
+        assert_eq!(rules(&[]), HouseRules::default());
+        let floods = HouseRules {
+            floods: true,
+            ..HouseRules::default()
+        };
+        assert_eq!(rules(&["--floods"]), floods);
+        let both = HouseRules {
+            morale: true,
+            floods: true,
+        };
+        assert_eq!(rules(&["--morale", "--floods"]), both);
     }
 
     #[test]

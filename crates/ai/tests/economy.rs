@@ -191,3 +191,44 @@ fn it_replaces_builders_and_finishes_what_they_began() {
         assert!(sim.building(id).unwrap().is_finished());
     }
 }
+
+/// Plays with plenty of money, against nobody, until everything is researched.
+fn researches_everything(faction: Faction) {
+    let mut sim = Sim::skirmish(1, [faction; 2]);
+    sim.grant(A, 60_000);
+    let mut players = [Ai::new(A, Skill::Hard)];
+    let all = sim.data().upgrades.values();
+    let all = all.filter(|upgrade| upgrade.faction == faction).count();
+    let known = |sim: &Sim| {
+        let upgrades = sim.data().upgrades.keys();
+        upgrades.filter(|upgrade| sim.knows(A, upgrade)).count()
+    };
+    assert!(all > 0);
+    let mut minutes = 0;
+    while known(&sim) < all {
+        play(&mut sim, &mut players, 60);
+        minutes += 1;
+        assert!(minutes < 20, "{} of {all}", known(&sim));
+    }
+}
+
+#[test]
+fn the_valemark_builds_what_it_needs_for_upgrades() {
+    researches_everything(Faction::Valemark);
+}
+
+#[test]
+fn the_court_builds_what_it_needs_for_upgrades() {
+    researches_everything(Faction::HollowCourt);
+}
+
+#[test]
+fn most_of_a_swarming_army_swarms() {
+    let mut sim = Sim::skirmish(1, SIDES);
+    let mut players = [Ai::new(A, Skill::Hard), Ai::new(B, Skill::Hard)];
+    play(&mut sim, &mut players, 240);
+    let own = sim.battalions().iter().filter(|b| b.owner() == B);
+    let army: Vec<_> = own.filter(|b| !b.is_builder() && !b.is_hero()).collect();
+    let swarm = army.iter().filter(|b| b.stats().swarm.is_some()).count();
+    assert!(swarm * 3 >= army.len() * 2, "{swarm} of {}", army.len());
+}

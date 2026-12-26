@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{BattalionId, BuildingId, Cell, Destination, Rally, Site, Stance};
+use crate::{BattalionId, BuildingId, Cell, Destination, Rally, Site, Stance, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
@@ -62,6 +62,10 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         upgrade: String,
     },
+    /// Spend points on a power.
+    ChoosePower { power: String },
+    /// Use a power somewhere. Nothing happens if it isn't ready.
+    UsePower { power: String, at: Vec2 },
     /// Have a hero use an ability. Nothing happens if it isn't ready.
     UseAbility { hero: BattalionId, ability: String },
     /// Say where a building's new battalions go.

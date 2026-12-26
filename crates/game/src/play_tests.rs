@@ -22,6 +22,7 @@ use crate::{
     loading::{Loading, MakeWorld},
     menu::MenuPlugin,
     minimap::{MinimapPlugin, Surface},
+    powers::{Aiming, PowerButton, PowersPlugin, Toggle},
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
     training::{Action, TrainingPlugin},
@@ -72,6 +73,7 @@ impl Game {
                     save: false,
                 },
                 HudPlugin,
+                PowersPlugin,
                 MinimapPlugin,
             ));
         app.finish();
@@ -225,6 +227,9 @@ fn everything_fits_in_small_and_large_windows() {
         selections.extend(buildings.map(|building| (vec![], building)));
         for (battalions, building) in selections {
             game.select(&battalions, building);
+            // The list of powers is open for some of them.
+            let (_, toggle) = game.places::<Toggle>()[0];
+            game.click(toggle.center(), MouseButton::Left);
             let case = format!("{} and {building:?} at {size}", battalions.len());
             let panels = game.places::<Solid>();
             assert!(panels.len() >= 3, "{case}: {}", panels.len());
@@ -430,4 +435,37 @@ fn a_right_click_on_a_wall_sends_soldiers_onto_it() {
         WALL_TOP,
         "{to:?}"
     );
+}
+
+#[test]
+fn a_power_is_chosen_aimed_and_used() {
+    let mut game = Game::new(crate::first_match(), SMALLEST);
+    let power = |game: &mut Game, wanted: &str| {
+        let buttons = game.places::<PowerButton>();
+        let world = game.0.world();
+        let found = buttons
+            .iter()
+            .find(|(button, _)| world.get::<PowerButton>(*button).unwrap().0 == wanted);
+        found.map(|(_, place)| place.center())
+    };
+    assert_eq!(power(&mut game, "clear_springs"), None, "closed");
+    let (_, toggle) = game.places::<Toggle>()[0];
+    game.click(toggle.center(), MouseButton::Left);
+    let springs = power(&mut game, "clear_springs").unwrap();
+    game.click(springs, MouseButton::Left);
+    assert!(game.sim().has_power(PLAYER, "clear_springs"));
+    assert_eq!(game.sim().points(PLAYER), 0);
+    // Another click aims it. A right click gives up.
+    let aims = |game: &Game| game.0.world().resource::<Aiming>().0.is_some();
+    game.click(springs, MouseButton::Left);
+    assert!(aims(&game));
+    let ground = Vec2::new(640.0, 300.0);
+    game.click(ground, MouseButton::Right);
+    assert!(!aims(&game));
+    let ready = |game: &Game| game.sim().power_ready_in(PLAYER, "clear_springs");
+    assert_eq!(ready(&game), cairnhold_sim::Fx::ZERO);
+    game.click(springs, MouseButton::Left);
+    game.click(ground, MouseButton::Left);
+    assert!(ready(&game) > cairnhold_sim::Fx::ZERO);
+    assert!(!aims(&game));
 }

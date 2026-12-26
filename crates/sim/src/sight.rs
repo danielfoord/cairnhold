@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Fx, Map, Player, PlayerId,
-    Projectile, Sim, Vec2,
+    PowerEffect, Projectile, Sim, Vec2,
 };
 
 /// Ticks between looks around.
@@ -191,6 +191,12 @@ impl Sim {
             for building in self.buildings.iter().filter(|b| b.owner == id) {
                 let middle = building.site.middle(building.stats.size);
                 sight.see_around(map, middle, building.stats.sight);
+            }
+            for zone in self.zones.iter().filter(|zone| zone.owner == id) {
+                let power = self.data.powers.get(&zone.power);
+                if power.is_some_and(|p| matches!(p.does, PowerEffect::Reveal { .. })) {
+                    sight.see_around(map, zone.at, zone.range);
+                }
             }
             let mut remembered = std::mem::take(&mut sight.remembered);
             // Those that are gone from a place in sight.

@@ -16,6 +16,7 @@ mod noise;
 mod options;
 #[cfg(test)]
 mod play_tests;
+mod powers;
 mod projectiles;
 mod scenery;
 mod screenshot;
@@ -44,6 +45,7 @@ use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use minimap::MinimapPlugin;
 use options::{Options, View};
+use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
@@ -180,6 +182,7 @@ fn main() -> AppExit {
             },
             TrainingPlugin,
         ))
+        .add_plugins(PowersPlugin)
         .add_systems(Startup, spawn_light)
         .add_systems(FixedUpdate, step_match.run_if(loaded));
     if !windowless {

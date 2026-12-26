@@ -51,7 +51,9 @@ disk. Later builds take seconds.
 - `task headless -- data/scenarios/skirmish.ron --seed 3`: play a battle without a
   window and write the result as JSON. `--out FILE` writes it to a file.
 - `task headless -- --skirmish 10`: have two computer players play for ten minutes, and
-  show how they grow. `--seed 3` picks another valley.
+  show how they grow and who wins. `--seed 3` picks another valley.
+- `task headless -- --matches 10`: play ten whole matches for each pairing of factions,
+  and count who wins.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
 - `task bench:all`: the same, with each graphics preset.
 - `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.

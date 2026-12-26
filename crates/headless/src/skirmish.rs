@@ -1,6 +1,7 @@
 //! Matches between computer players, from an empty valley.
 
 use std::fmt::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cairnhold_ai::Ai;
 use cairnhold_sim::{Faction, PlayerId, Sim, TICKS_PER_SECOND};
@@ -41,6 +42,21 @@ impl Standing {
     }
 }
 
+/// The only player who still has a building that counts, if there is one.
+fn winner(sim: &Sim) -> Option<PlayerId> {
+    let counts = sim.buildings().iter().filter(|b| {
+        let stats = b.stats();
+        !stats.raised && !stats.is_barrier() && stats.faction != Faction::Neutral
+    });
+    let mut owners: Vec<PlayerId> = counts.map(|b| b.owner()).collect();
+    owners.sort_unstable();
+    owners.dedup();
+    match owners[..] {
+        [winner] => Some(winner),
+        _ => None,
+    }
+}
+
 /// How two computer players grow, as a table in Markdown.
 pub fn table(minutes: u64, seed: u64) -> String {
     let factions = [Faction::Valemark, Faction::HollowCourt];
@@ -54,6 +70,17 @@ pub fn table(minutes: u64, seed: u64) -> String {
     let ticks = minutes * 60 * u64::from(TICKS_PER_SECOND);
     for _ in 0..ticks {
         cairnhold_ai::step(&mut sim, &mut players);
+        if let Some(winner) = winner(&sim) {
+            let seconds = sim.tick() / u64::from(TICKS_PER_SECOND);
+            let faction = factions[usize::from(winner.0)];
+            let _ = writeln!(
+                text,
+                "\n{faction:?} won after {}:{:02}.",
+                seconds / 60,
+                seconds % 60
+            );
+            break;
+        }
         let every = ROW * u64::from(TICKS_PER_SECOND);
         if !sim.tick().is_multiple_of(every) {
             continue;
@@ -73,6 +100,97 @@ pub fn table(minutes: u64, seed: u64) -> String {
     text
 }
 
+/// Minutes after which a match counts as a draw.
+const TOO_LONG: u64 = 40;
+
+/// Who plays on which side of a match.
+type Pairing = [Faction; 2];
+
+/// What came of a match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Outcome {
+    /// 0 or 1, or `None` for a draw.
+    winner: Option<usize>,
+    seconds: u64,
+}
+
+fn decide(seed: u64, factions: Pairing) -> Outcome {
+    let mut sim = Sim::skirmish(seed, factions);
+    let mut players = [PlayerId(0), PlayerId(1)].map(Ai::new);
+    let second = u64::from(TICKS_PER_SECOND);
+    while sim.tick() < TOO_LONG * 60 * second {
+        cairnhold_ai::step(&mut sim, &mut players);
+        if let Some(winner) = winner(&sim) {
+            return Outcome {
+                winner: Some(usize::from(winner.0)),
+                seconds: sim.tick() / second,
+            };
+        }
+    }
+    Outcome {
+        winner: None,
+        seconds: TOO_LONG * 60,
+    }
+}
+
+/// Does all the work on half of the computer's cores, and gives the results in order.
+fn share_out<T: Sync, R: Send>(work: &[T], play: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let next = AtomicUsize::new(0);
+    let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let worker = || {
+            let mut done = Vec::new();
+            loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(item) = work.get(index) else {
+                    return done;
+                };
+                done.push((index, play(item)));
+            }
+        };
+        let threads: Vec<_> = (0..cores.div_ceil(2))
+            .map(|_| scope.spawn(worker))
+            .collect();
+        let results = threads.into_iter().filter_map(|thread| thread.join().ok());
+        results.flatten().collect()
+    });
+    results.sort_by_key(|(index, _)| *index);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+/// Many matches for each pairing and start, as a table in Markdown.
+pub fn matches(rounds: u64) -> String {
+    let (a, b) = (Faction::Valemark, Faction::HollowCourt);
+    let pairings: [Pairing; 4] = [[a, b], [b, a], [a, a], [b, b]];
+    let work: Vec<(u64, Pairing)> = pairings
+        .into_iter()
+        .flat_map(|pairing| (0..rounds).map(move |seed| (seed, pairing)))
+        .collect();
+    let outcomes = share_out(&work, |&(seed, pairing)| decide(seed, pairing));
+    let mut text = String::from(
+        "| South | North | South won | North won | Draws | Usual length |\n\
+         | --- | --- | ---: | ---: | ---: | ---: |\n",
+    );
+    for (pairing, outcomes) in pairings.iter().zip(outcomes.chunks(rounds as usize)) {
+        let won = |player| outcomes.iter().filter(|o| o.winner == player).count();
+        let mut lengths: Vec<u64> = outcomes.iter().map(|o| o.seconds).collect();
+        lengths.sort_unstable();
+        let usual = lengths[lengths.len() / 2];
+        let _ = writeln!(
+            text,
+            "| {:?} | {:?} | {} | {} | {} | {}:{:02} |",
+            pairing[0],
+            pairing[1],
+            won(Some(0)),
+            won(Some(1)),
+            won(None),
+            usual / 60,
+            usual % 60
+        );
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +202,12 @@ mod tests {
         assert_eq!(rows.len(), 4);
         assert!(rows[0].starts_with("| 0:30 | Valemark |"), "{}", rows[0]);
         assert!(rows[3].starts_with("| 1:00 | HollowCourt |"), "{}", rows[3]);
+    }
+
+    #[test]
+    fn shared_work_keeps_its_order() {
+        let work: Vec<u64> = (0..100).collect();
+        let doubled: Vec<u64> = work.iter().map(|n| n * 2).collect();
+        assert_eq!(share_out(&work, |n| n * 2), doubled);
     }
 }

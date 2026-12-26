@@ -14,6 +14,12 @@ const NEUTRALS: [(&str, i32, i32, u8); 5] = [
     ("reaver_camp", 172, 70, 3),
 ];
 
+pub(crate) fn starts() -> impl Iterator<Item = Vec2> {
+    STARTS
+        .into_iter()
+        .map(|(east, north, _)| Vec2::from_ints(east, north))
+}
+
 impl Sim {
     /// A match in the river valley. Players 0 and 1 have a fortress each, with the first
     /// two kinds of battalions in front of it.
@@ -43,12 +49,13 @@ impl Sim {
         self.found_near(player, &kind, Vec2::from_ints(east, north), turns);
     }
 
-    /// Adds what belongs to nobody.
+    /// Adds what belongs to nobody. The players there are by then know about it.
     pub fn add_neutrals(&mut self) {
         for (kind, east, north, turns) in NEUTRALS {
             let near = Vec2::from_ints(east, north);
             self.found_near(PlayerId::NOBODY, kind, near, turns);
         }
+        self.show_neutrals();
     }
 
     fn found_near(&mut self, player: PlayerId, kind: &str, near: Vec2, turns: u8) {

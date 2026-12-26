@@ -24,12 +24,13 @@ fn battalions(sim: &Sim, id: PlayerId) -> usize {
 
 #[test]
 fn both_factions_build_farms_and_an_army() {
-    let mut sim = Sim::skirmish(1, SIDES);
-    let mut players = [Ai::new(A), Ai::new(B)];
-    play(&mut sim, &mut players, 90);
-    let early = [A, B].map(|id| (farms(&sim, id), battalions(&sim, id)));
-    play(&mut sim, &mut players, 270);
-    for (id, early) in [A, B].into_iter().zip(early) {
+    // One at a time, as two would fight.
+    for id in [A, B] {
+        let mut sim = Sim::skirmish(1, SIDES);
+        let mut players = [Ai::new(id)];
+        play(&mut sim, &mut players, 90);
+        let early = (farms(&sim, id), battalions(&sim, id));
+        play(&mut sim, &mut players, 270);
         let now = (farms(&sim, id), battalions(&sim, id));
         assert!(early.0 >= 2, "{id:?} has farms soon: {early:?}");
         assert!(now.0 > early.0 && now.1 > early.1, "{early:?} to {now:?}");
@@ -44,7 +45,7 @@ fn both_factions_build_farms_and_an_army() {
 fn a_match_goes_the_same_way_every_time() {
     let hash = || {
         let mut sim = Sim::skirmish(5, SIDES);
-        play(&mut sim, &mut [Ai::new(A), Ai::new(B)], 120);
+        play(&mut sim, &mut [Ai::new(A), Ai::new(B)], 420);
         sim.state_hash()
     };
     assert_eq!(hash(), hash());

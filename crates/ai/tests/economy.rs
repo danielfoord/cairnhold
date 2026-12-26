@@ -19,7 +19,8 @@ fn farms(sim: &Sim, id: PlayerId) -> usize {
 }
 
 fn battalions(sim: &Sim, id: PlayerId) -> usize {
-    sim.battalions().iter().filter(|b| b.owner() == id).count()
+    let own = sim.battalions().iter().filter(|b| b.owner() == id);
+    own.filter(|b| !b.is_builder()).count()
 }
 
 #[test]
@@ -158,4 +159,35 @@ fn it_opens_more_halls_for_those_who_swarm() {
     let dens = own.filter(|b| b.stats().trains.iter().any(|kind| kind == "mossbound"));
     let dens = dens.filter(|b| !b.stats().haven).count();
     assert!(dens >= 2, "{dens} halls train Mossbound");
+}
+
+#[test]
+fn it_replaces_builders_and_finishes_what_they_began() {
+    let mut sim = Sim::skirmish(1, SIDES);
+    let mut players = [Ai::new(A, Skill::Hard)];
+    let builders = |sim: &Sim| {
+        let own = sim.battalions().iter().filter(|b| b.owner() == A);
+        let own = own.filter(|b| b.is_builder());
+        own.map(cairnhold_sim::Battalion::id).collect::<Vec<_>>()
+    };
+    play(&mut sim, &mut players, 15);
+    let first = builders(&sim);
+    let begun = sim.buildings().iter().filter(|b| b.owner() == A);
+    let begun = begun.filter(|b| !b.is_finished()).map(|b| b.id());
+    let begun: Vec<_> = begun.collect();
+    assert_eq!((first.len(), begun.len()), (2, 2));
+    for &id in &first {
+        let attack = cairnhold_sim::Attack {
+            damage: cairnhold_sim::Fx::from_int(10_000),
+            kind: cairnhold_sim::DamageType::Blade,
+        };
+        sim.hurt(id, 0, attack);
+    }
+    play(&mut sim, &mut players, 150);
+    let now = builders(&sim);
+    assert_eq!(now.len(), 2);
+    assert!(first.iter().all(|id| !now.contains(id)));
+    for id in begun {
+        assert!(sim.building(id).unwrap().is_finished());
+    }
 }

@@ -98,7 +98,7 @@ impl Building {
     fn start_again(&mut self) {
         self.owner = PlayerId::NOBODY;
         self.built = 0;
-        self.health = Self::starting_health(self.stats.health);
+        self.health = Self::STARTING_HEALTH;
         self.unhurt = true;
         self.repairing = false;
         self.earned_for = 0;
@@ -117,10 +117,10 @@ impl Sim {
             let Some(outpost) = building.stats.outpost.filter(|_| building.is_finished()) else {
                 continue;
             };
-            // Engines can't take one, nor can those who run away.
+            // Engines and builders can't take one, nor can those who run away.
             let near = self.battalions.iter().filter(|b| {
                 let distance = building.site.distance(building.stats.size, b.position);
-                !b.routed && !b.stats.crewed && distance <= outpost.range
+                !b.routed && !b.stats.crewed && !b.stats.builds && distance <= outpost.range
             });
             let mut there: Vec<PlayerId> = near.map(|b| b.owner).collect();
             there.sort_unstable();

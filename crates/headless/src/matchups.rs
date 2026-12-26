@@ -119,7 +119,7 @@ pub fn rosters(data: &GameData) -> Vec<Roster<'_>> {
             .iter()
             // Without engines, giants and heroes.
             .filter(|(_, stats)| stats.faction == faction)
-            .filter(|(_, stats)| !stats.grounded && stats.hero.is_none());
+            .filter(|(_, stats)| !stats.grounded && !stats.builds && stats.hero.is_none());
         own.find(|(_, stats)| role(stats))
             .map(|(id, _)| id.as_str())
     };
@@ -184,7 +184,7 @@ fn together<T: Sync, R: Send>(
 pub fn table(data: &GameData, rounds: u64) -> Result<String, String> {
     // Engines are for buildings, and heroes aren't alone.
     let units = data.battalions.iter();
-    let units = units.filter(|(_, stats)| !stats.crewed && stats.hero.is_none());
+    let units = units.filter(|(_, stats)| !stats.crewed && !stats.builds && stats.hero.is_none());
     let units: Vec<&String> = units.map(|(kind, _)| kind).collect();
     let rows = together(&units, |unit| -> Result<Vec<Matchup>, String> {
         let row = units.iter();
@@ -236,7 +236,7 @@ mod tests {
         let data = GameData::builtin().unwrap();
         assert_eq!(rosters(&data).len(), 2);
         let rest = data.battalions.values();
-        let rest = rest.filter(|stats| !stats.grounded && stats.hero.is_none());
+        let rest = rest.filter(|stats| !stats.grounded && !stats.builds && stats.hero.is_none());
         let rest = rest.filter(|stats| stats.faction != cairnhold_sim::Faction::Neutral);
         assert_eq!(rest.count(), 8);
     }

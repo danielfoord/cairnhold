@@ -1,9 +1,12 @@
 //! Attacking, repairing and improving buildings, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
     Attack, BattalionId, BuildingId, CannotUpgrade, Cell, Command, DamageType, Destination,
     Faction, Fx, Map, PlayerId, Sim, Site, TICKS_PER_SECOND, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -161,28 +164,6 @@ fn a_fallen_farm_gives_its_land_to_the_next() {
 }
 
 #[test]
-fn repairs_are_free_and_take_time() {
-    let mut sim = open_ground();
-    let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
-    // Half of its 3,000, as 150% gets through.
-    knock(&mut sim, hall, 1000);
-    sim.order(THEM, Command::Repair { building: hall });
-    sim.step();
-    assert!(!sim.building(hall).unwrap().is_repairing(), "not theirs");
-    sim.order(US, Command::Repair { building: hall });
-    // 2% a second, and 0.3% more after three seconds.
-    wait(&mut sim, 20);
-    assert!(sim.building(hall).unwrap().is_repairing());
-    wait(&mut sim, 3);
-    let hall = sim.building(hall).unwrap();
-    assert_eq!(
-        (hall.health(), hall.is_repairing()),
-        (hall.full_health(), false)
-    );
-    assert_eq!(sim.money(US), 1500);
-}
-
-#[test]
 fn a_building_left_alone_heals_by_itself() {
     let mut sim = open_ground();
     let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
@@ -238,26 +219,24 @@ fn the_one_who_brings_a_building_down_learns_from_it() {
 }
 
 #[test]
-fn a_whole_building_is_not_repaired() {
-    let mut sim = open_ground();
-    let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
-    sim.order(US, Command::Repair { building: hall });
-    wait(&mut sim, 5);
-    assert!(!sim.building(hall).unwrap().is_repairing());
-    assert_eq!(sim.money(US), 1500);
-}
-
-#[test]
-fn a_building_has_little_health_until_it_is_finished() {
+fn a_building_gains_its_health_until_it_is_finished() {
     let mut sim = open_ground();
     let kind = "muster_hall".into();
     let site = site(50, 48);
-    sim.order(US, Command::Build { kind, site });
+    let builders = builder(&mut sim, US, site);
+    sim.order(
+        US,
+        Command::Build {
+            builders,
+            kind,
+            site,
+        },
+    );
     sim.step();
     let health = |sim: &Sim| sim.buildings()[0].health().to_f32();
-    assert!((300.0..310.0).contains(&health(&sim)));
+    assert!((1.0..10.0).contains(&health(&sim)));
     wait(&mut sim, 15);
-    assert!((1600.0..1700.0).contains(&health(&sim)), "{}", health(&sim));
+    assert!((1490.0..1520.0).contains(&health(&sim)), "{}", health(&sim));
     wait(&mut sim, 15);
     assert_eq!(health(&sim), 3000.0);
 }

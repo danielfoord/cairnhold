@@ -1,8 +1,8 @@
 //! What to build, train and research, and in what order.
 
 use cairnhold_sim::{
-    BattalionStats, Building, BuildingStats, CannotTrain, Command, Fx, Rally, TICKS_PER_SECOND,
-    View,
+    Battalion, BattalionId, BattalionStats, Building, BuildingStats, CannotTrain, Command, Fx,
+    Rally, TICKS_PER_SECOND, Vec2, View,
 };
 
 use crate::{Ai, Sighting, army::MUSTER, sites};
@@ -23,6 +23,8 @@ const SPARE: u32 = 400;
 /// the money. Those after it only get some if it is waiting for something else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Goal {
+    /// Those who put buildings up. Any that fall are replaced.
+    Builders(usize),
     /// Buildings that earn from the land.
     Farms(usize),
     /// Kinds of buildings that train battalions, from the cheapest.
@@ -61,15 +63,19 @@ pub(crate) struct Household<'a> {
     pub home: &'a Building,
     /// What is left of the player's money.
     pub purse: u32,
+    /// Builders with nothing to do.
+    idle: Vec<&'a Battalion>,
+    /// Whether money is put aside for a building that waits for a builder.
+    saves: bool,
 }
 
 /// Those who fight for the player and are paid for with money.
 fn is_common(stats: &BattalionStats) -> bool {
-    stats.hero.is_none() && !stats.crewed && !stats.grounded
+    stats.hero.is_none() && !stats.crewed && !stats.grounded && !stats.builds
 }
 
 fn is_engine(stats: &BattalionStats) -> bool {
-    stats.hero.is_none() && !is_common(stats)
+    stats.hero.is_none() && !stats.builds && !is_common(stats)
 }
 
 impl<'a> Household<'a> {
@@ -79,12 +85,31 @@ impl<'a> Household<'a> {
         let fortress = own.iter().find(|b| b.stats().haven && b.is_finished());
         let home = *fortress.or(own.first())?;
         let purse = view.money();
+        let idle = view.battalions().filter(|b| b.owner() == me);
+        let idle = idle.filter(|b| b.is_idle_builder()).collect();
         Some(Self {
             view,
             own,
             home,
             purse,
+            idle,
+            saves: false,
         })
+    }
+
+    /// Takes the idle builder who is nearest to a place.
+    fn call_builder(&mut self, at: Vec2) -> Option<BattalionId> {
+        let far = |b: &Battalion| ((b.position() - at).length(), b.id());
+        let nearest = (0..self.idle.len()).min_by_key(|&i| far(self.idle[i]))?;
+        Some(self.idle.remove(nearest).id())
+    }
+
+    /// Whether no enemy is near a building.
+    fn is_quiet(&self, building: &Building) -> bool {
+        let me = self.view.player();
+        let mut enemies = self.view.battalions().filter(|b| b.owner() != me);
+        let near = |at: Vec2| (at - building.position()).length() < Fx::from_int(25);
+        !enemies.any(|enemy| near(enemy.position()))
     }
 
     /// The kinds of buildings that the player's side has, from the cheapest.
@@ -128,8 +153,10 @@ impl Ai {
             return;
         };
         let habits = self.skill.habits();
+        go_on(&mut house, orders);
         for &goal in habits.plan {
             let step = match goal {
+                Goal::Builders(count) => train_builders(&mut house, count, orders),
                 Goal::Farms(count) => self.farm(&mut house, count, orders),
                 Goal::Halls(count) => self.open_hall(&mut house, count, orders),
                 Goal::Dens(count) => self.open_dens(&mut house, count, orders),
@@ -153,7 +180,7 @@ impl Ai {
         if habits.equips {
             equip(&mut house, orders);
         }
-        mend(&house, orders);
+        mend(&mut house, orders);
         muster(&house, orders);
     }
 
@@ -235,13 +262,27 @@ impl Ai {
         if stats.cost > house.purse {
             return Step::Saving;
         }
+        if house.idle.is_empty() {
+            // Keep the money for when one is free, and do something else in the meantime.
+            if !house.saves {
+                house.purse -= stats.cost;
+                house.saves = true;
+            }
+            return Step::Waiting;
+        }
         let Some(site) = sites::find(house, kind, stats) else {
             self.no_place.insert(kind.into(), now + LOOK_AGAIN);
             return Step::Waiting;
         };
+        let Some(builder) = house.call_builder(site.middle(stats.size)) else {
+            return Step::Waiting;
+        };
         house.purse -= stats.cost;
-        let kind = kind.into();
-        orders.push(Command::Build { kind, site });
+        orders.push(Command::Build {
+            builders: vec![builder],
+            kind: kind.into(),
+            site,
+        });
         Step::Placed
     }
 
@@ -446,22 +487,70 @@ fn equip(house: &mut Household, orders: &mut Vec<Command>) {
     }
 }
 
-/// Repairs what is damaged and that nobody is tearing down now.
-fn mend(house: &Household, orders: &mut Vec<Command>) {
-    let me = house.view.player();
-    let enemies: Vec<_> = house
-        .view
-        .battalions()
-        .filter(|b| b.owner() != me)
+/// Trains builders until there are so many.
+fn train_builders(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> Step {
+    let (me, data) = (house.view.player(), house.view.data());
+    let there = house.view.battalions();
+    let there = there.filter(|b| b.owner() == me && b.is_builder()).count();
+    let builds = |kind: &String| data.battalions.get(kind).is_some_and(|stats| stats.builds);
+    let queued = house.own.iter().flat_map(|b| b.queue());
+    let queued = queued.filter(|training| builds(&training.kind)).count();
+    if there + queued >= count {
+        return Step::Done;
+    }
+    let mut halls = house.own.iter().filter(|b| b.is_finished());
+    let found = halls.find_map(|b| {
+        let kind = b.stats().trains.iter().find(|kind| builds(kind))?;
+        Some((b.id(), kind))
+    });
+    let Some((building, kind)) = found else {
+        return Step::Waiting;
+    };
+    let cost = data.battalions.get(kind).map_or(0, |stats| stats.cost);
+    if cost > house.purse {
+        return Step::Saving;
+    }
+    house.purse -= cost;
+    let kind = kind.clone();
+    orders.push(Command::Train { building, kind });
+    Step::Done
+}
+
+/// Sends a builder to what isn't finished and has lost its own.
+fn go_on(house: &mut Household, orders: &mut Vec<Command>) {
+    let left: Vec<_> = house
+        .own
+        .iter()
+        .copied()
+        .filter(|b| !b.is_finished())
         .collect();
-    for building in &house.own {
-        let near = |at: cairnhold_sim::Vec2| (at - building.position()).length() < Fx::from_int(25);
-        let quiet = !enemies.iter().any(|enemy| near(enemy.position()));
-        let half = building.health() + building.health() < building.full_health();
-        if building.is_finished() && half && quiet && !building.is_repairing() {
-            let building = building.id();
-            orders.push(Command::Repair { building });
-        }
+    for building in left {
+        send_builder(house, building, orders);
+    }
+}
+
+/// Sends an idle builder to a building where nobody is at work, unless an enemy is near.
+fn send_builder(house: &mut Household, building: &Building, orders: &mut Vec<Command>) {
+    let id = building.id();
+    let has_one = house.view.battalions().any(|b| b.works_on() == Some(id));
+    if has_one || !building.needs_builder() || !house.is_quiet(building) {
+        return;
+    }
+    if let Some(builder) = house.call_builder(building.position()) {
+        orders.push(Command::Work {
+            builders: vec![builder],
+            building: id,
+        });
+    }
+}
+
+/// Repairs what is damaged and that nobody is tearing down now.
+fn mend(house: &mut Household, orders: &mut Vec<Command>) {
+    let half = |b: &&Building| b.health() + b.health() < b.full_health();
+    let own = house.own.iter().copied();
+    let damaged: Vec<_> = own.filter(|b| b.is_finished()).filter(half).collect();
+    for building in damaged {
+        send_builder(house, building, orders);
     }
 }
 

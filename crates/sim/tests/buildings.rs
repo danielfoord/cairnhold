@@ -1,9 +1,12 @@
 //! Placing buildings, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
-    BuildingId, Cell, Command, Destination, Faction, GameData, Map, PlayerId, Refusal, Sim, Site,
-    Vec2,
+    BattalionId, BuildingId, Cell, Command, Destination, Faction, GameData, Map, PlayerId, Refusal,
+    Sim, Site, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -35,12 +38,18 @@ fn enrich(sim: &mut Sim, player: PlayerId) {
 
 fn build(sim: &mut Sim, player: PlayerId, kind: &str, site: Site) {
     enrich(sim, player);
+    let builders = builder(sim, player, site);
     let kind = kind.into();
-    sim.order(player, Command::Build { kind, site });
+    let order = Command::Build {
+        builders,
+        kind,
+        site,
+    };
+    sim.order(player, order);
     sim.step();
 }
 
-fn spawn(sim: &mut Sim, x: i32, y: i32) -> cairnhold_sim::BattalionId {
+fn spawn(sim: &mut Sim, x: i32, y: i32) -> BattalionId {
     let data = GameData::builtin().unwrap();
     let stats = &data.battalions["bridgeward"];
     sim.spawn(US, stats, Vec2::from_ints(x, y), Vec2::from_ints(1, 0))

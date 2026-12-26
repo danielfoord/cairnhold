@@ -118,7 +118,7 @@ fn is_hopeless(ours: i64, theirs: i64) -> bool {
     theirs * 10 > ours * 15
 }
 
-/// Who and what the player sees, for one round of decisions.
+/// Who and what the player sees, without builders, for one round of decisions.
 pub(crate) struct Field<'a> {
     pub view: View<'a>,
     pub own: Vec<&'a Battalion>,
@@ -131,10 +131,11 @@ impl<'a> Field<'a> {
     fn of(view: View<'a>) -> Self {
         let me = view.player();
         let is_enemy = |owner: PlayerId| owner != me && owner != PlayerId::NOBODY;
+        let fighters = || view.battalions().filter(|b| !b.is_builder());
         Self {
             view,
-            own: view.battalions().filter(|b| b.owner() == me).collect(),
-            enemies: view.battalions().filter(|b| is_enemy(b.owner())).collect(),
+            own: fighters().filter(|b| b.owner() == me).collect(),
+            enemies: fighters().filter(|b| is_enemy(b.owner())).collect(),
             targets: view.buildings().filter(|b| is_enemy(b.owner())).collect(),
         }
     }

@@ -58,7 +58,29 @@ const NOTHING: Source = Source {
     fire: None,
 };
 
-const SOURCE: [Source; 13] = [
+/// Men's and the goblins' Porter, who has no weapon.
+const PORTER: Source = Source {
+    cost: 500,
+    seconds: 30,
+    points: 0,
+    health: 500,
+    speed: 60,
+    sight: 100,
+    armour: Armour::Builder,
+    // Ours is how often they swing the hammer.
+    blow: (0, DamageType::Blade, 1000),
+    ..NOTHING
+};
+
+const SOURCE: [Source; 15] = [
+    Source {
+        unit: "fordwright",
+        ..PORTER
+    },
+    Source {
+        unit: "rootwright",
+        ..PORTER
+    },
     // Gondor Soldiers
     Source {
         unit: "bridgeward",
@@ -401,7 +423,7 @@ fn buildings_have_the_numbers_of_the_source() {
 /// What each armour of the source lets through, in percent: SLASH, SPECIALIST, PIERCE,
 /// CRUSH, CAVALRY, CAVALRY_RANGED, SIEGE, FLAME and HERO. A type it doesn't name is its
 /// DEFAULT.
-const ARMOURS: [(Armour, &str, [i32; 9]); 25] = [
+const ARMOURS: [(Armour, &str, [i32; 9]); 26] = [
     (
         Armour::Soldier,
         "SoldierArmor",
@@ -526,6 +548,11 @@ const ARMOURS: [(Armour, &str, [i32; 9]); 25] = [
         Armour::Champion,
         "HeroArmor",
         [40, 15, 18, 50, 30, 18, 50, 25, 50],
+    ),
+    (
+        Armour::Builder,
+        "PorterArmor",
+        [50, 50, 33, 50, 33, 50, 50, 1, 50],
     ),
 ];
 
@@ -673,8 +700,13 @@ fn ranks_are_those_of_the_source() {
             .collect();
         assert_eq!(ours, theirs, "{unit}");
     }
-    // A whole engine is worth 15 and 10, and never learns.
-    for (unit, worth) in [("oak_ram", 15), ("spanbreaker", 10)] {
+    // A whole engine is worth 15 and 10, a builder 10, and they never learn.
+    for (unit, worth) in [
+        ("oak_ram", 15),
+        ("spanbreaker", 10),
+        ("fordwright", 10),
+        ("rootwright", 10),
+    ] {
         let stats = &data.battalions[unit];
         assert_eq!(stats.levels.len(), 1);
         let whole = stats.levels[0].award * Fx::from_int(stats.soldiers as i32);
@@ -728,7 +760,7 @@ fn halls_have_the_levels_of_the_source() {
 }
 
 /// What each soldier, or building, pays to those who take a tithe.
-const BOUNTIES: [(&str, u32); 23] = [
+const BOUNTIES: [(&str, u32); 25] = [
     ("bridgeward", 4),
     ("reedguard", 5),
     ("weirbow", 4),
@@ -738,6 +770,8 @@ const BOUNTIES: [(&str, u32); 23] = [
     ("burrcaster", 3),
     ("rootstag", 20),
     ("stonebough", 250),
+    ("fordwright", 125),
+    ("rootwright", 125),
     ("ysolde_fenn", 175),
     ("antler_regent", 625),
     ("bridgehold", 1250),
@@ -811,6 +845,7 @@ fn blows_from_behind_do_what_the_source_says() {
         (Armour::HeavySwarmArcher, 50),
         (Armour::BeastRider, 50),
         (Armour::Champion, 0),
+        (Armour::Builder, 0),
         (Armour::Ram, 0),
         (Armour::Thrower, 0),
         (Armour::Giant, 0),

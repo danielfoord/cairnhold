@@ -41,12 +41,23 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         building: BuildingId,
     },
-    /// Give a building up for part of its price.
+    /// Give a building up for part of its price, or for all of it if it isn't finished.
     Sell { building: BuildingId },
-    /// Start repairing a building, or stop.
+    /// Have a piece of a wall start repairing itself, or stop.
     Repair { building: BuildingId },
-    /// Start a building. Nothing happens if it can't stand there.
-    Build { kind: String, site: Site },
+    /// Start a building, and send the nearest of some builders to put it up. Nothing
+    /// happens if it can't stand there or none of them is the player's. Gates and stairs
+    /// need no builder.
+    Build {
+        builders: Vec<BattalionId>,
+        kind: String,
+        site: Site,
+    },
+    /// Send the nearest of some builders to finish or repair a building of the player's.
+    Work {
+        builders: Vec<BattalionId>,
+        building: BuildingId,
+    },
     /// Start the pieces of a wall between two cells. Nothing happens if the player
     /// can't pay for all that can stand.
     BuildWall { kind: String, from: Cell, to: Cell },

@@ -74,17 +74,23 @@ disk. Later builds take seconds.
 - Zoom: scroll
 - Rotate: Q and E, or drag with the middle mouse button
 - Select: click, or drag a box. Shift adds or takes out. Escape clears.
-- Repair: click a damaged building, then Repair
+- Builders: B selects the next one with nothing to do. A match starts with two, and the
+  fortress trains more. Right click a building with one selected to repair it, or to go
+  on with it if its builder has left. Nobody can help another. After five seconds with
+  nothing to do they repair what is near
+- Repair a wall: click the damaged piece, then Repair
 - Better halls: click one, then Raise to level 2. Some battalions and research need it
-- Sell: click a building, then Sell, for half its price
+- Sell: click a building, then Sell, for half its price. One that isn't finished gives all
+  of it back
 - Attack: right click an enemy or an enemy building
 - Move: right click. Drag to choose which way to face.
 - Graphics settings: F10, or the button in the corner
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
 - V changes between blades and bows, for those who carry both
-- Build: with nothing selected, pick from the list at the bottom right, then click. R turns the building,
-  Shift places another, and Escape or a right click cancels.
+- Build: select a builder, pick from the list at the bottom right, then click. They walk
+  there, and the building goes up while they are at it. R turns the building, Shift places
+  another, and Escape or a right click cancels. Walls, gates and stairs need no builder.
 - Walls: pick Wall from the same list, then drag from one end to the other
 - Gates: pick Gate, then click a wall. Click a gate to lock it
 - The river, in matches with `--floods`: the line at the top tells when the fords flood

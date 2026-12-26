@@ -105,6 +105,9 @@ pub struct BattalionStats {
     /// For what is too big for stairs and walls.
     #[serde(default)]
     pub grounded: bool,
+    /// For builders, who put buildings up and mend them, and don't fight.
+    #[serde(default)]
+    pub builds: bool,
     /// For a hero, who is a battalion of one.
     #[serde(default)]
     pub hero: Option<HeroStats>,
@@ -352,9 +355,9 @@ impl BattalionStats {
             ),
             (self.health > Fx::ZERO, "health", "must be above 0"),
             (
-                self.attack.damage > Fx::ZERO,
+                (self.attack.damage > Fx::ZERO) != self.builds,
                 "attack.damage",
-                "must be above 0",
+                "must be above 0, or 0 for builders",
             ),
             (
                 self.reach >= Fx::ONE && self.reach <= Fx::from_int(4),
@@ -372,9 +375,9 @@ impl BattalionStats {
         }
         let morale = [
             (
-                self.hero.is_none() || self.soldiers == 1,
+                self.hero.is_none() && !self.builds || self.soldiers == 1,
                 "soldiers",
-                "must be 1 for a hero",
+                "must be 1 for a hero or a builder",
             ),
             (self.morale > Fx::ZERO, "morale", "must be above 0"),
         ];

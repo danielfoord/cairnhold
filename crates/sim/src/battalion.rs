@@ -98,6 +98,11 @@ pub struct Battalion {
     pub(crate) fittings: Vec<Fitting>,
     /// The enemy building that it was told to attack.
     pub(crate) siege: Option<BuildingId>,
+    /// For builders: what they were told to put up or repair, the way to it while they
+    /// are at it, and the ticks that they have had nothing to do.
+    pub(crate) work: Option<BuildingId>,
+    pub(crate) at_work: Option<Vec2>,
+    pub(crate) idle: u32,
     pub(crate) morale: Fx,
     /// Morale lost in this tick, until it is settled.
     pub(crate) shock: Fx,
@@ -185,6 +190,9 @@ impl Battalion {
             post: position,
             march: None,
             siege: None,
+            work: None,
+            at_work: None,
+            idle: 0,
             upgrades: BTreeSet::new(),
             fittings: Vec::new(),
             morale: stats.morale,
@@ -279,6 +287,7 @@ impl Battalion {
 
     pub(crate) fn order(&mut self, destination: Destination, route: Arc<FlowField>) {
         self.siege = None;
+        self.work = None;
         self.destination = Some(destination);
         self.route = Some(route);
         self.target = None;
@@ -346,7 +355,10 @@ impl Battalion {
 
     /// Whether its soldiers may leave their slots to fight.
     pub(crate) fn may_fight(&self) -> bool {
-        !self.stats.crewed && !self.routed && (self.target.is_some() || self.destination.is_none())
+        !self.stats.crewed
+            && !self.stats.builds
+            && !self.routed
+            && (self.target.is_some() || self.destination.is_none())
     }
 
     /// Metres walked in a tick.
@@ -487,6 +499,7 @@ mod tests {
             revenge: Fx::ZERO,
             crewed: false,
             grounded: false,
+            builds: false,
             hero: None,
             upgrades: Default::default(),
         };

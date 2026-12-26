@@ -1,9 +1,12 @@
 //! How matches end and what is counted in them, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
     Attack, BuildingId, Cell, Command, DamageType, Ending, Faction, Fx, GameData, Map, PlayerId,
     Sim, Site, TICKS_PER_SECOND, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -147,7 +150,15 @@ fn money_and_buildings_are_counted() {
     };
     let kind = "muster_hall".to_string();
     let cost = sim.data().buildings[&kind].cost;
-    sim.order(US, Command::Build { kind, site });
+    let builders = builder(&mut sim, US, site);
+    sim.order(
+        US,
+        Command::Build {
+            builders,
+            kind,
+            site,
+        },
+    );
     sim.step();
     assert_eq!((tally(&sim).spent, tally(&sim).built), (cost, 0));
     wait(&mut sim, 60);

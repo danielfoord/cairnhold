@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use crate::build::REPAIRS;
 use crate::fight::route;
 use crate::{
     Attack, Battalion, BattalionId, Building, BuildingId, Destination, Fx, PlayerId, Sim,
@@ -12,14 +13,11 @@ use crate::{
 const AT_THE_WALL: Fx = Fx::from_int(4);
 /// Metres from a building within which soldiers of such a battalion go for it.
 const STORM: Fx = Fx::from_int(12);
-/// The part of its health that a building starts with.
-const FOUNDATIONS: Fx = Fx::ratio(1, 10);
 /// The part of its price that a player gets for selling a building, in percent.
 const SOLD: u32 = 50;
-/// The part of its full health that a building gets back each second: by itself, once
-/// nothing has harmed it for a while, and in repair.
+/// The part of its full health that a building gets back each second by itself, once
+/// nothing has harmed it for a while.
 const HEALS: Fx = Fx::ratio(3, 1000);
-const REPAIRS: Fx = Fx::ratio(2, 100);
 /// Ticks without harm after which it heals.
 const HEALS_AFTER: u32 = 3 * TICKS_PER_SECOND;
 /// Ticks between looks for a new way to a building.
@@ -142,15 +140,14 @@ impl Building {
         self.is_finished() && self.health < self.full_health()
     }
 
-    pub(crate) fn starting_health(full: Fx) -> Fx {
-        full * FOUNDATIONS
-    }
+    /// What a building has when it is started.
+    pub(crate) const STARTING_HEALTH: Fx = Fx::ONE;
 
     /// Goes up by one tick.
     pub(crate) fn grow(&mut self) {
         self.built += 1;
-        let rest = self.stats.health * (Fx::ONE - FOUNDATIONS);
-        let grown = self.health + rest / Fx::from_int(self.stats.build_ticks().max(1) as i32);
+        let ticks = Fx::from_int(self.stats.build_ticks().max(1) as i32);
+        let grown = self.health + self.stats.health / ticks;
         // What is left over from rounding comes at the end.
         self.health = grown.min(self.stats.health);
         if self.is_finished() && self.unhurt {
@@ -335,18 +332,22 @@ impl Sim {
         }
     }
 
-    /// Starts repairing a building, or stops.
+    /// Has a piece of a wall start repairing itself, or stop. Other buildings need a
+    /// builder.
     pub(crate) fn toggle_repair(&mut self, player: PlayerId, id: BuildingId) {
-        if let Some(building) = self.own_building(player, id) {
+        let building = self.own_building(player, id);
+        if let Some(building) = building.filter(|b| !b.needs_builder()) {
             building.repairing = !building.repairing && building.is_damaged();
         }
     }
 
-    /// What a player would get for selling a building, if they can.
+    /// What a player would get for selling a building, if they can. One that isn't
+    /// finished gives all of its price back.
     pub fn sale_price(&self, player: PlayerId, id: BuildingId) -> Option<u32> {
         let building = self.building(id).filter(|b| b.owner == player)?;
-        let is_bought = building.is_finished() && building.stats.cost > 0;
-        is_bought.then_some(building.stats.cost * SOLD / 100)
+        let cost = building.stats.cost;
+        let part = if building.is_finished() { SOLD } else { 100 };
+        (cost > 0).then_some(cost * part / 100)
     }
 
     /// Takes a building away at the end of the tick, for part of its price.
@@ -362,7 +363,11 @@ impl Sim {
         }
         building.sold = true;
         building.health = Fx::ZERO;
-        self.reward(player, price);
+        if building.is_finished() {
+            self.reward(player, price);
+        } else {
+            self.refund(player, price);
+        }
     }
 
     /// Continues repairs, and heals buildings that are left alone.
@@ -396,7 +401,7 @@ impl Sim {
         if known.is_none_or(|b| b.owner == player || b.is_free()) {
             return;
         }
-        for battalion in self.chosen(player, ids) {
+        for battalion in self.fighters(player, ids) {
             battalion.stop();
             battalion.march = None;
             battalion.siege = Some(building);

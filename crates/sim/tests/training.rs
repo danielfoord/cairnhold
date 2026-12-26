@@ -1,9 +1,12 @@
 //! Training battalions, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
     BuildingId, CannotTrain, Cell, Command, Destination, Faction, LONGEST_QUEUE, Map, PlayerId,
     Rally, Sim, Site, TICKS_PER_SECOND, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -130,7 +133,15 @@ fn says_why_a_battalion_cannot_be_trained() {
     let kind = "millstead".to_string();
     for x in 0..5 {
         let (kind, site) = (kind.clone(), site(5 + 8 * x, 10));
-        poor.order(US, Command::Build { kind, site });
+        let builders = builder(&mut poor, US, site);
+        poor.order(
+            US,
+            Command::Build {
+                builders,
+                kind,
+                site,
+            },
+        );
     }
     poor.step();
     let refusal = poor.can_train(US, hall, "bridgeward");

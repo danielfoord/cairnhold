@@ -159,10 +159,11 @@ fn show_panel(
     let stances: Vec<Stance> = selection
         .battalions()
         .iter()
-        .filter_map(|&id| Some(sim.battalion(id)?.stance()))
+        .filter_map(|&id| sim.battalion(id))
+        .filter(|battalion| !battalion.is_builder())
+        .map(|battalion| battalion.stance())
         .collect();
-    let next = building.filter(|b| b.is_finished() || b.is_damaged());
-    let next = next.map(|building| {
+    let next = building.map(|building| {
         Shown::Building(BuildingState {
             building: building.id(),
             finished: building.is_finished(),
@@ -264,7 +265,7 @@ fn show_panel(
                 children![label(text, 14.0, TEXT)],
             ));
         }
-        if building.is_damaged() {
+        if building.is_damaged() && !building.needs_builder() {
             let text = if building.is_repairing() {
                 "Stop repairs"
             } else {
@@ -277,14 +278,27 @@ fn show_panel(
             ));
         }
         if let Some(price) = sim.sale_price(PLAYER, building.id()) {
+            let (text, about) = if building.is_finished() {
+                let about = "It is gone at once, with all that is in training.";
+                (format!("Sell for {price}"), about)
+            } else {
+                (
+                    format!("Cancel, {price} back"),
+                    "You get all of its price back.",
+                )
+            };
             panel.spawn((
                 Action::Sell(building.id()),
-                About("It is gone at once, with all that is in training.".into()),
+                About(about.into()),
                 button_look(percent(100), JustifyContent::Center),
-                children![label(&format!("Sell for {price}"), 14.0, FAINT)],
+                children![label(&text, 14.0, FAINT)],
             ));
         }
-        if building.is_finished() && !building.stats().trains.is_empty() {
+        if building.needs_builder() && (!building.is_finished() || building.is_damaged()) {
+            panel.spawn(tip_line(
+                "Select a builder, then right click it to work on it.",
+            ));
+        } else if building.is_finished() && !building.stats().trains.is_empty() {
             panel.spawn(tip_line("Right click the ground to set where they go."));
         } else {
             panel.spawn(tip_line(""));
@@ -492,6 +506,9 @@ fn about_hero(stats: &BattalionStats) -> String {
 
 fn about_battalion(stats: &BattalionStats) -> String {
     let time = stats.train_time.to_f32();
+    if stats.builds {
+        return format!("In {time} s. They put buildings up and repair them, and don't fight.");
+    }
     let who = if stats.crewed { "crew" } else { "soldiers" };
     let who = if stats.soldiers == 1 { "giant" } else { who };
     let mut about = format!(
@@ -676,7 +693,14 @@ fn write_panel(
 pub fn status(sim: &Sim, building: &Building) -> String {
     let percent = |progress: f32| (progress * 100.0).floor();
     if !building.is_finished() {
-        return format!("Building: {}%", percent(building.progress().to_f32()));
+        let done = percent(building.progress().to_f32());
+        let id = Some(building.id());
+        let has_builder = sim.battalions().iter().any(|b| b.works_on() == id);
+        return if has_builder || !building.needs_builder() {
+            format!("Building: {done}%")
+        } else {
+            format!("Building: {done}%, needs a builder")
+        };
     }
     let rank = match building.rank() {
         0 => String::new(),

@@ -91,6 +91,7 @@ enum Role {
     Crew,
     Giant,
     Hero,
+    Builder,
 }
 
 /// Which figure someone is drawn as.
@@ -99,6 +100,8 @@ type Look = (Faction, Role);
 fn look(stats: &BattalionStats) -> Look {
     let role = if stats.hero.is_some() {
         Role::Hero
+    } else if stats.builds {
+        Role::Builder
     } else if stats.crewed {
         Role::Crew
     } else if stats.grounded {
@@ -116,7 +119,9 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but Rootstags, which come from a model file: see `stag`.
-const LOOKS: [Look; 12] = [
+const LOOKS: [Look; 14] = [
+    (Faction::Valemark, Role::Builder),
+    (Faction::HollowCourt, Role::Builder),
     (Faction::Valemark, Role::Hero),
     (Faction::HollowCourt, Role::Hero),
     (Faction::Valemark, Role::Foot),
@@ -754,6 +759,65 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         none,
         skin,
     );
+    if role == Role::Builder {
+        // A straw hat instead, a long apron, and planks across the back.
+        let straw = Vec3::new(0.520, 0.390, 0.150);
+        f.limb(
+            at(0.0, 1.70, 0.0),
+            at(0.0, 1.74, 0.0),
+            [0.270, 0.130],
+            straw,
+        );
+        f.blob(
+            at(0.0, 1.76, 0.0),
+            Vec3::new(0.120, 0.080, 0.125),
+            none,
+            straw,
+        );
+        f.blob(
+            at(0.0, 1.20, -0.055),
+            Vec3::new(0.180, 0.220, 0.125),
+            none,
+            leather * 1.8,
+        );
+        f.limb(
+            at(0.0, 1.05, -0.045),
+            at(0.0, 0.50, -0.070),
+            [0.160, 0.235],
+            leather * 1.8,
+        );
+        for (i, shade) in [1.5, 2.0, 1.7].into_iter().enumerate() {
+            let out = 0.185 + i as f32 * 0.052;
+            let (low, high) = (at(0.42, 0.92, out), at(-0.46, 1.52, out));
+            f.limb(low, high, [0.050, 0.050], wood * shade);
+        }
+        f.limb(
+            at(0.215, 1.40, 0.0),
+            at(-0.12, 1.02, -0.17),
+            [0.026, 0.026],
+            leather,
+        );
+        // A long mallet in both hands.
+        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.05);
+        let along = Vec3::new(-0.10, 0.80, -0.58).normalize();
+        let low = at(0.20, 0.98, -0.24 + swing);
+        for (side, hand) in [(1.0, low), (-1.0, low + along * 0.30)] {
+            let elbow = at(0.30 * side, 1.12, -0.05);
+            let shoulder = at(0.215 * side, 1.40, 0.0);
+            f.limb(shoulder, elbow, [0.070, 0.055], ivory * 0.85);
+            f.limb(elbow, hand, [0.052, 0.044], skin);
+            f.blob(hand, Vec3::splat(0.052), none, skin);
+        }
+        let head = low + along * 0.86;
+        f.limb(low - along * 0.18, head, [0.024, 0.022], wood);
+        let across = Vec3::new(0.0, 0.58, 0.80).normalize() * 0.17;
+        f.limb(head - across, head + across, [0.090, 0.090], wood * 1.6);
+        for end in [-0.75, 0.75] {
+            let (from, to) = (head + across * (end - 0.1), head + across * (end + 0.1));
+            f.limb(from, to, [0.098, 0.098], steel * 0.7);
+        }
+        return f.build();
+    }
     f.blob(
         at(0.0, 1.705, 0.0),
         Vec3::new(0.205, 0.022, 0.215),
@@ -1037,6 +1101,42 @@ fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mes
         }
         return f.build();
     }
+    if role == Role::Builder {
+        // A bundle of branches high on the back, and a maul of stone in both hands.
+        for i in 0..7 {
+            let (up, out) = ((i % 3) as f32 * 0.075, (i / 3) as f32 * 0.080);
+            let (low, high) = (
+                at(0.52, 1.22 + up, 0.24 + out),
+                at(-0.52, 1.36 + up, 0.26 + out),
+            );
+            let color = root * (1.5 + (i % 4) as f32 * 0.4);
+            f.limb(low, high, [0.040, 0.026], color);
+        }
+        for x in [-0.20, 0.20] {
+            f.limb(
+                at(x, 1.16, 0.30),
+                at(x, 1.56, 0.32),
+                [0.165, 0.165],
+                bright_moss * 0.7,
+            );
+        }
+        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.05);
+        let along = Vec3::new(-0.10, 0.74, -0.66).normalize();
+        let low = at(0.22, 0.84, -0.26 + swing);
+        for (side, hand) in [(1.0, low), (-1.0, low + along * 0.32)] {
+            let elbow = at(0.38 * side, 1.02, -0.06);
+            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.075, 0.050], root);
+            f.limb(elbow, hand, [0.050, 0.036], bone);
+            f.blob(hand, Vec3::splat(0.052), none, root);
+        }
+        let head = low + along * 0.84;
+        f.limb(low - along * 0.20, head, [0.028, 0.026], root * 1.7);
+        let stone = Vec3::new(0.200, 0.195, 0.180);
+        let turn = Quat::from_rotation_x(0.72);
+        f.blob(head, Vec3::new(0.105, 0.110, 0.190), turn, stone);
+        f.blob(head, Vec3::new(0.118, 0.040, 0.075), turn, bright_moss);
+        return f.build();
+    }
     if role == Role::Pike {
         // Thorns stand out of the moss, all along the back.
         for i in 0..11 {
@@ -1230,7 +1330,7 @@ mod tests {
         };
         for (look, gear) in every_figure().filter(|&(_, gear)| gear != Gear::default()) {
             // There is nothing better for these.
-            if matches!(look.1, Role::Crew | Role::Giant) {
+            if matches!(look.1, Role::Crew | Role::Giant | Role::Builder) {
                 continue;
             }
             assert_ne!(

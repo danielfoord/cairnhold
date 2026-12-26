@@ -4,6 +4,7 @@
 //! the same state. It therefore doesn't depend on Bevy.
 
 mod battalion;
+mod build;
 mod building;
 mod charge;
 mod command;
@@ -245,6 +246,7 @@ impl Sim {
         self.flee();
         self.chase();
         self.besiege();
+        self.work();
         for battalion in &mut self.battalions {
             let map = self.map.for_battalion(battalion);
             battalion.step(map);
@@ -354,7 +356,7 @@ impl Sim {
             Command::Move { battalions, to } => self.move_battalions(player, &battalions, to),
             Command::AttackMove { battalions, to } => {
                 self.move_battalions(player, &battalions, to);
-                for battalion in self.chosen(player, &battalions) {
+                for battalion in self.fighters(player, &battalions) {
                     battalion.engage_on_the_way();
                 }
             }
@@ -384,7 +386,7 @@ impl Sim {
                 {
                     return;
                 }
-                for battalion in self.chosen(player, &battalions) {
+                for battalion in self.fighters(player, &battalions) {
                     battalion.attack(target);
                 }
             }
@@ -392,9 +394,12 @@ impl Sim {
                 self.buy_wall(player, &kind, from, to);
             }
             Command::ToggleGate { building } => self.toggle_gate(player, building),
-            Command::Build { kind, site } => {
-                self.buy_building(player, &kind, site);
-            }
+            Command::Build {
+                builders,
+                kind,
+                site,
+            } => self.order_building(player, &builders, &kind, site),
+            Command::Work { builders, building } => self.order_work(player, &builders, building),
             Command::AttackBuilding {
                 battalions,
                 building,
@@ -425,6 +430,15 @@ impl Sim {
         self.battalions
             .iter_mut()
             .filter(move |b| b.owner == player && !b.routed && ids.contains(&b.id))
+    }
+
+    /// The same, without builders.
+    pub(crate) fn fighters(
+        &mut self,
+        player: PlayerId,
+        ids: &[BattalionId],
+    ) -> impl Iterator<Item = &mut Battalion> {
+        self.chosen(player, ids).filter(|b| !b.stats.builds)
     }
 
     pub fn seed(&self) -> u64 {

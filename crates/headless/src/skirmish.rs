@@ -44,6 +44,7 @@ impl Standing {
             Some(b.earns() as f32 * 60.0 / every)
         });
         let battalions = sim.battalions().iter().filter(|b| b.owner() == id);
+        let battalions = battalions.filter(|b| !b.is_builder());
         Self {
             money: sim.money(id),
             income: income.sum::<f32>() as u32,

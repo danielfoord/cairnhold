@@ -182,10 +182,10 @@ impl Sim {
             .collect();
         let (map, tick, players) = (&self.map, self.tick, &self.players);
         for battalion in &mut self.battalions {
-            // Rams are only for buildings, and other engines go on with one they were told
-            // to attack.
+            // Builders don't fight, rams are only for buildings, and other engines go on with
+            // one they were told to attack.
             let is_busy = battalion.stats.ranged.is_none() || battalion.siege.is_some();
-            if battalion.stats.crewed && is_busy {
+            if battalion.stats.builds || battalion.stats.crewed && is_busy {
                 battalion.target = None;
                 continue;
             }
@@ -284,6 +284,15 @@ impl Sim {
                 let wall = walls.next().copied().flatten();
                 if soldier.down > 0 {
                     soldier.down -= 1;
+                    continue;
+                }
+                if stats.builds {
+                    // The blows of a hammer.
+                    soldier.foe = battalion.at_work;
+                    if soldier.foe.is_some() && soldier.ready_in == 0 {
+                        soldier.struck = true;
+                        soldier.ready_in = wait;
+                    }
                     continue;
                 }
                 let Some(foe) = foe.filter(|_| !battalion.routed && !stats.crewed) else {

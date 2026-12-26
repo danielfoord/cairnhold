@@ -118,6 +118,39 @@ read it, as the total then always grows):
 All of these are theirs. Nothing is built within 3 m of the edge of the map, as there,
 except walls, which could otherwise not close anything off.
 
+## Builders
+
+A Fordwright is the men's Porter and a Rootwright that of the goblins. They have the same
+numbers: 500, 30 seconds, no command points, 500 health, 6 m a second and 10 m of sight.
+Their armour is `PorterArmor`, a player with a tithe gets 125 for one, and who brings one
+down learns 10. They have no weapon and gain no ranks.
+
+- A match starts with two for each player, 13 m and 20 m in front of the fortress, or 12 m
+  and 21.5 m for the goblins (`StartingUnitOffset`; that it is the front is how we read
+  it). The fortress trains more.
+- Repairs add 2% a second and are free. After 5 seconds with nothing to do, a builder
+  repairs the nearest damaged building within 15 m.
+- Riders can't run one down, as a Porter's `CrushableLevel` isn't below their
+  `CrusherLevel`.
+
+How they work isn't in those files. It is from the code that the publisher released for
+the same engine, in Command & Conquer Generals: Zero Hour (`DozerAIUpdate.cpp` and
+`ActionManager.cpp`). BFME2 may have changed some of it:
+
+- A building is paid for and stands there, with 1 health, as soon as it is ordered. It goes
+  up, and gains its health, only while a builder is at it.
+- One builder works on a building at a time. Others don't make it faster, and can only go
+  on with it once the first has left or fallen.
+- A builder with nothing to do repairs, but doesn't go on with what isn't finished.
+- Stopping a building before it is finished gives all of its price back.
+- A builder walks out of a building that is put where they stand.
+
+Ours alone:
+
+- Of several selected builders the nearest free one goes.
+- They work from 2 m away.
+- They can't take a Toll Post. We found no way for theirs to capture anything.
+
 ## Sight
 
 How far everyone sees is their range for clearing the shroud, which hills and trees
@@ -131,9 +164,9 @@ don't block:
 | Fortresses | 80 |
 | Millstead, Rootdelve | 30 |
 | Other buildings | 16 |
+| Fordwright, Rootwright | 10 |
 
-Ours alone: new buildings can only be placed in sight, because no builder has to walk
-there.
+New buildings can only be placed in sight, as in the code of that engine.
 
 ## Upgrades
 
@@ -324,7 +357,8 @@ more range and 15% more sight.
 
 Ours alone:
 
-- Theirs start from hubs, which cost 130 each, and ours don't need any.
+- Theirs start from hubs, which cost 130 each and which a builder puts up. Ours need
+  neither.
 - Stairs cost and take as much as the 4 m of wall they stand against.
 - The river stays calm unless a match has `--floods`. Then it is calm for 180 seconds, in flood for 45, calm for 180 and frozen for 60,
   over and over. Players see each change coming, and it counts as near 30 seconds
@@ -379,13 +413,10 @@ goes on. Each adds 1,500 health.
   3,000, and pay 125% and then 150%. A Rootdelve then takes half the damage.
 - A Hammer Mill gets slower at level 3. It looks like a mistake there, and we keep it.
 - A building heals 0.3% of its health a second once nothing has harmed it for 3 seconds.
-  Repairs add 2% a second and are free, as a porter's are. Ours need no porter.
+  Repairs are the work of builders. Only walls, gates and stairs repair themselves, when
+  told to.
 - Selling a building gives half its price back. What was in training is lost, which is
   ours: the files don't say.
-
-Ours alone:
-
-- A building starts with a tenth of its health and gains the rest as it goes up.
 
 The ground under a building may rise 1 m, as there.
 
@@ -395,6 +426,5 @@ Ours alone, for buildings:
   farm, the fortresses, the barracks, the archery range, the cave, the fissure or
   the spider pit.
 - Nobody can build where it would cut some open ground off from the rest.
-- Buildings go up by themselves. In BFME2 a builder has to walk there.
 - Water and rock can't be claimed. Where two buildings want the same land, the older
   one has it.

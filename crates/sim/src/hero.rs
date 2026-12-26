@@ -318,7 +318,8 @@ impl Sim {
             }
             Effect::Drill { range, experience } => {
                 let own = self.battalions.iter_mut().filter(|b| b.owner == player);
-                for battalion in own.filter(|b| !b.is_hero() && !b.stats.crewed) {
+                for battalion in own.filter(|b| !b.is_hero() && !b.stats.crewed && !b.stats.builds)
+                {
                     if (battalion.position - at).length() <= range {
                         battalion.experience += experience;
                     }
@@ -481,7 +482,7 @@ impl Sim {
                 near.filter(|(at, range, _)| (*at - battalion.position).length() <= *range);
             battalion.led = near
                 .next()
-                .filter(|_| !battalion.is_hero())
+                .filter(|_| !battalion.is_hero() && !battalion.stats.builds)
                 .map(|(_, _, gives)| *gives);
         }
     }

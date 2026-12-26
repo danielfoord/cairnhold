@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use bevy::{
     camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*, window::PrimaryWindow,
 };
-use cairnhold_sim::{BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Stance};
+use cairnhold_sim::{
+    Battalion, BattalionId, BuildingId, Command, Destination, Map, PlayerId, Rally, Sim, Stance,
+};
 
 use crate::{
     Match,
@@ -35,7 +37,7 @@ const MARK_SIZE: f32 = 3.4;
 pub struct SelectionPlugin {
     /// Start with all of the player's battalions selected.
     pub all: bool,
-    /// Start with the first building of this kind selected.
+    /// Start with the first building, or all battalions, of this kind selected.
     pub building: Option<String>,
 }
 
@@ -81,12 +83,19 @@ impl Plugin for SelectionPlugin {
         if self.all {
             let battalions = app.world().resource::<Match>().0.battalions();
             let own = battalions.iter().filter(|b| b.owner() == PLAYER);
+            // Builders aren't part of the army.
+            let own = own.filter(|b| !b.is_builder());
             selection.chosen = own.map(|b| b.id()).collect();
         }
         if let Some(kind) = &self.building {
-            let buildings = app.world().resource::<Match>().0.buildings();
-            let mut own = buildings.iter().filter(|b| b.owner() == PLAYER);
+            let sim = &app.world().resource::<Match>().0;
+            let mut own = sim.buildings().iter().filter(|b| b.owner() == PLAYER);
             selection.building = own.find(|b| b.kind() == kind).map(|b| b.id());
+            if let Some(stats) = sim.data().battalions.get(kind) {
+                let own = sim.battalions().iter().filter(|b| b.owner() == PLAYER);
+                let own = own.filter(|b| b.stats().name == stats.name);
+                selection.chosen = own.map(|b| b.id()).collect();
+            }
         }
         app.insert_resource(selection)
             .init_resource::<Presses>()
@@ -94,7 +103,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(
                 Update,
                 (
-                    (clear, select, use_groups, order, set_stance)
+                    (clear, select, use_groups, find_idle, order, set_stance)
                         .chain()
                         .run_if(
                             resource_exists::<Menu>
@@ -141,6 +150,27 @@ impl Selection {
         self.building
     }
 
+    /// The selected battalions, if all of them are builders.
+    pub fn builders(&self, sim: &Sim) -> Vec<BattalionId> {
+        let there = self.chosen.iter().filter_map(|&id| sim.battalion(id));
+        if there.clone().all(Battalion::is_builder) {
+            there.map(Battalion::id).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Selects the player's next builder with nothing to do.
+    pub fn next_idle(&mut self, sim: &Sim) {
+        let now = self.chosen.first().copied();
+        let idle = || idle_builders(sim).map(Battalion::id);
+        let next = idle().find(|&id| Some(id) > now).or_else(|| idle().next());
+        if let Some(next) = next {
+            self.building = None;
+            self.chosen = [next].into();
+        }
+    }
+
     /// Replaces the selection. When adding, picks what isn't chosen yet; if all of
     /// it is, takes it out instead.
     pub fn pick(&mut self, picked: BTreeSet<BattalionId>, adding: bool) {
@@ -178,6 +208,22 @@ impl Selection {
             self.building = None;
             self.chosen = self.groups[number].clone();
         }
+    }
+}
+
+/// The player's builders with nothing to do.
+pub fn idle_builders(sim: &Sim) -> impl Iterator<Item = &Battalion> {
+    let own = sim.battalions().iter().filter(|b| b.owner() == PLAYER);
+    own.filter(|b| b.is_idle_builder())
+}
+
+fn find_idle(
+    keys: Res<ButtonInput<KeyCode>>,
+    current: Res<Match>,
+    mut selection: ResMut<Selection>,
+) {
+    if keys.just_pressed(KeyCode::KeyB) {
+        selection.next_idle(&current.0);
     }
 }
 
@@ -396,6 +442,19 @@ fn order(
         );
         return;
     }
+    // Builders finish and repair the player's own.
+    let builders = selection.builders(&current.0);
+    let own = camera.viewport_to_world(eye, pointer).ok();
+    let own = own.and_then(|ray| building_under(&current.0, ray, true));
+    if start.distance(pointer) < DRAG
+        && let Some(building) = own
+        && builders.iter().any(|&id| current.0.can_work(id, building))
+    {
+        current
+            .0
+            .order(PLAYER, Command::Work { builders, building });
+        return;
+    }
     let ground = |at: Vec2| {
         let ray = camera.viewport_to_world(eye, at).ok()?;
         ground_under(current.0.map(), ray)
@@ -462,7 +521,7 @@ fn set_stance(
 }
 
 /// The middle of the piece of the player's wall that a line of sight meets.
-fn own_wall_under(sim: &cairnhold_sim::Sim, ray: Ray3d) -> Option<Vec2> {
+fn own_wall_under(sim: &Sim, ray: Ray3d) -> Option<Vec2> {
     let wall = sim.building(building_under(sim, ray, true)?)?;
     let middle = wall.site().middle(wall.stats().size);
     let is_top = wall.stats().wall && wall.is_open();

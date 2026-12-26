@@ -51,6 +51,10 @@ pub struct BuildingStats {
     /// The upgrades that can be researched in it, by their names in the data.
     #[serde(default)]
     pub researches: Vec<String>,
+    /// Where a player's builders stand at the start of a match, in metres to the right
+    /// of its middle and in front of it.
+    #[serde(default)]
+    pub builders: Vec<(Fx, Fx)>,
     /// What it gets for its use, from the first rank up.
     #[serde(default)]
     pub ranks: Vec<BuildingRank>,
@@ -382,6 +386,21 @@ impl Building {
         )
     }
 
+    /// The nearest point beside it to one inside, a metre from the edge.
+    pub(crate) fn way_out(&self, point: Vec2) -> Vec2 {
+        let (east, north) = self.site.extent(self.stats.size);
+        let side = |cell: i32| Fx::from_int(cell * CELL_SIZE);
+        let Cell { x, y } = self.site.corner;
+        let ways = [
+            Vec2::new(side(x) - Fx::ONE, point.y),
+            Vec2::new(side(x + east) + Fx::ONE, point.y),
+            Vec2::new(point.x, side(y) - Fx::ONE),
+            Vec2::new(point.x, side(y + north) + Fx::ONE),
+        ];
+        let nearest = ways.into_iter().min_by_key(|way| (*way - point).length());
+        nearest.unwrap_or(point)
+    }
+
     /// Whether a point is inside it.
     pub fn covers(&self, point: Vec2) -> bool {
         self.site.distance(self.stats.size, point) == Fx::ZERO
@@ -507,8 +526,11 @@ impl Sim {
             return Err(Refusal::NoWall);
         }
         let inside = |point: Vec2| site.distance(size, point) == Fx::ZERO;
-        let stands_there =
-            |b: &Battalion| inside(b.position) || b.soldiers.iter().any(|s| inside(s.position));
+        let stands_there = |b: &Battalion| {
+            // The player's builders get out of the way.
+            let leaves = b.stats.builds && b.owner == player && !stats.is_barrier();
+            !leaves && (inside(b.position) || b.soldiers.iter().any(|s| inside(s.position)))
+        };
         if self.battalions.iter().any(stands_there) {
             return Err(Refusal::SoldiersInTheWay);
         }
@@ -546,13 +568,17 @@ impl Sim {
     }
 
     /// Starts a building that a player pays for, if it may stand there.
-    pub(crate) fn buy_building(&mut self, player: PlayerId, kind: &str, site: Site) {
-        if self.can_build(player, kind, site).is_ok()
-            && let Some(id) = self.build(player, kind, site)
-            && let Some(cost) = self.building(id).map(|building| building.stats.cost)
-        {
-            self.pay(player, cost);
-        }
+    pub(crate) fn buy_building(
+        &mut self,
+        player: PlayerId,
+        kind: &str,
+        site: Site,
+    ) -> Option<BuildingId> {
+        self.can_build(player, kind, site).ok()?;
+        let id = self.build(player, kind, site)?;
+        let cost = self.building(id)?.stats.cost;
+        self.pay(player, cost);
+        Some(id)
     }
 
     fn build(&mut self, player: PlayerId, kind: &str, site: Site) -> Option<BuildingId> {
@@ -581,7 +607,6 @@ impl Sim {
         self.replace_walls(player, &stats, site);
         let cells: Vec<Cell> = site.cells(stats.size).collect();
         self.map.build_on(&cells);
-        let health = stats.health;
         self.buildings.push(Building {
             id,
             owner: player,
@@ -595,7 +620,7 @@ impl Sim {
             queue: Vec::new(),
             rally: None,
             study: None,
-            health: Building::starting_health(health),
+            health: Building::STARTING_HEALTH,
             unhurt: true,
             experience: 0,
             rank: 0,
@@ -637,17 +662,23 @@ impl Sim {
         }
     }
 
-    /// Continues the buildings that are going up.
+    /// Continues the buildings that go up without a builder.
     pub(crate) fn raise(&mut self) {
         for index in 0..self.buildings.len() {
-            if !self.buildings[index].is_finished() {
-                self.buildings[index].grow();
-                if self.buildings[index].is_finished() {
-                    self.finish(index);
-                    let owner = self.buildings[index].owner;
-                    self.count(owner, |tally| tally.built += 1);
-                }
+            let building = &self.buildings[index];
+            if !building.is_finished() && !building.needs_builder() {
+                self.raise_one(index);
             }
+        }
+    }
+
+    /// Continues a building by one tick.
+    pub(crate) fn raise_one(&mut self, index: usize) {
+        self.buildings[index].grow();
+        if self.buildings[index].is_finished() {
+            self.finish(index);
+            let owner = self.buildings[index].owner;
+            self.count(owner, |tally| tally.built += 1);
         }
     }
 

@@ -166,6 +166,8 @@ fn main() -> AppExit {
                 all.into_iter().for_each(|id| sim.fit_out(id));
             }
             if options.town {
+                // First, as the town spends the money.
+                begin_farm(&mut sim);
                 found_town(&mut sim);
             }
             for _ in 0..options.skip * TICKS_PER_SECOND {
@@ -231,8 +233,8 @@ fn main() -> AppExit {
     app.run()
 }
 
-/// How a match begins, until matches can be set up: a fortress and two battalions
-/// each, which leaves room to train more.
+/// How a match begins, until matches can be set up: a fortress, two battalions and a
+/// builder each, which leaves room to train more.
 fn first_match() -> Sim {
     set_up(false)
 }
@@ -274,6 +276,11 @@ fn set_up(full: bool) -> Sim {
         let at = Vec2::from_ints(east + 23, north) - facing * Fx::from_int(4);
         let riders = ["fordlance", "rootstag"][usize::from(player.0)];
         sim.spawn(player, &data.battalions[riders], at, facing);
+    }
+    for (player, kind, east, north) in [(0, "fordwright", 284, 74), (1, "rootwright", 286, 152)] {
+        let at = Vec2::from_ints(east, north);
+        let facing = Vec2::from_ints(0, 1);
+        sim.spawn(PlayerId(player), &data.battalions[kind], at, facing);
     }
     // Gives out the orders, so the camera can start where the army is going.
     sim.step();
@@ -322,6 +329,23 @@ fn found_town(sim: &mut Sim) {
         sim.order(player, Command::Train { building, kind });
         let rally = Rally::To(Vec2::from_ints(278, 108));
         sim.order(player, Command::SetRally { building, rally });
+    }
+}
+
+/// Has the player's builders start a farm.
+fn begin_farm(sim: &mut Sim) {
+    let player = PlayerId(0);
+    let own = sim.battalions().iter().filter(|b| b.owner() == player);
+    let builders: Vec<_> = own.filter(|b| b.is_builder()).map(|b| b.id()).collect();
+    let near = Vec2::from_ints(292, 84);
+    if let Some(site) = sim.nearest_site(player, "millstead", near, 0) {
+        let kind = "millstead".into();
+        let order = Command::Build {
+            builders,
+            kind,
+            site,
+        };
+        sim.order(player, order);
     }
 }
 

@@ -365,7 +365,17 @@ fn nobody_can_buy_a_barrow() {
     let (mut sim, _) = court();
     let corner = Cell::new(48, 52);
     let (kind, site) = ("barrow".into(), Site { corner, turns: 0 });
-    sim.order(US, Command::Build { kind, site });
+    let rootwright = sim.data().battalions["rootwright"].clone();
+    let at = Vec2::from_ints(90, 104);
+    let builders = vec![sim.spawn(US, &rootwright, at, Vec2::from_ints(1, 0))];
+    sim.order(
+        US,
+        Command::Build {
+            builders,
+            kind,
+            site,
+        },
+    );
     sim.step();
     assert!(sim.buildings().is_empty());
 }

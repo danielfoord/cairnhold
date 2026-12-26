@@ -2,7 +2,7 @@
 
 use cairnhold_sim::{
     Attack, BattalionId, BuildingId, CannotTrain, Cell, Command, DamageType, Faction, Fx, Map,
-    PlayerId, Sim, Site, TICKS_PER_SECOND, Vec2,
+    PlayerId, Sim, Site, Stance, TICKS_PER_SECOND, Vec2,
 };
 
 const US: PlayerId = PlayerId(0);
@@ -83,14 +83,18 @@ fn levels_make_a_hero_stronger_and_unlock_abilities() {
     let (mut sim, _) = town();
     let id = put(&mut sim, US, HERO, 150, 150);
     let health = |sim: &Sim| sim.battalion(id).unwrap().stats().health;
-    let abilities = |sim: &Sim| sim.battalion(id).unwrap().abilities().count();
+    let abilities = |sim: &Sim| {
+        let all = sim.battalion(id).unwrap().abilities();
+        all.map(|ability| ability.name.clone()).collect::<Vec<_>>()
+    };
+    assert!(abilities(&sim).is_empty());
     assert_eq!(health(&sim), Fx::from_int(2_800));
     teach(&mut sim, id, 2);
     let gain = health(&sim) - Fx::from_int(2_940);
     assert!(gain.abs() < Fx::ONE, "{gain:?}");
-    assert_eq!(abilities(&sim), 0);
+    assert_eq!(abilities(&sim), ["River Horn"]);
     teach(&mut sim, id, 5);
-    assert_eq!(abilities(&sim), 1);
+    assert_eq!(abilities(&sim), ["River Horn", "Hold the Line"]);
 }
 
 #[test]
@@ -174,4 +178,105 @@ fn a_hero_heals_when_left_alone() {
         healed > Fx::from_int(280) && healed < Fx::from_int(320),
         "{healed:?}"
     );
+}
+
+/// A hero with every ability, whatever their level.
+fn master(sim: &mut Sim, x: i32, y: i32) -> BattalionId {
+    let mut stats = sim.data().battalions[HERO].clone();
+    let all = stats.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
+    all.for_each(|ability| ability.level = 1);
+    sim.spawn(US, &stats, Vec2::from_ints(x, y), Vec2::from_ints(0, 1))
+}
+
+fn use_ability(sim: &mut Sim, hero: BattalionId, ability: &str) {
+    let ability = ability.into();
+    sim.order(US, Command::UseAbility { hero, ability });
+    sim.step();
+}
+
+#[test]
+fn the_river_horn_makes_enemies_cower_and_longer_in_the_river() {
+    // A river that one can wade through, from south to north.
+    let row = ".".repeat(28) + &"=".repeat(6) + &".".repeat(66);
+    let mut sim = Sim::on_map(0, Map::from_drawing(&vec![row; 100]));
+    let hero = master(&mut sim, 70, 100);
+    let mut stats = sim.data().battalions["mossbound"].clone();
+    // One soldier in each place, who can't reach anyone.
+    (stats.soldiers, stats.files) = (1, 1);
+    stats.speed = Fx::ratio(1, 1000);
+    let north = Vec2::from_ints(0, 1);
+    let mut put = |x, y| sim.spawn(THEM, &stats, Vec2::from_ints(x, y), north);
+    let (wading, ashore, far) = (put(63, 100), put(74, 106), put(90, 100));
+    // The marshal stays, so that they live.
+    let hold = Command::SetStance {
+        battalions: vec![hero],
+        stance: Stance::Hold,
+    };
+    sim.order(US, hold);
+    let down = |sim: &Sim, id| sim.battalion(id).unwrap().soldiers()[0].is_down();
+    use_ability(&mut sim, hero, "River Horn");
+    let all = [wading, ashore, far];
+    assert_eq!(all.map(|id| down(&sim, id)), [true, true, false]);
+    wait(&mut sim, 6);
+    assert_eq!(all.map(|id| down(&sim, id)), [true, false, false]);
+    wait(&mut sim, 5);
+    assert_eq!(all.map(|id| down(&sim, id)), [false; 3]);
+    // It isn't ready yet.
+    use_ability(&mut sim, hero, "River Horn");
+    assert!(!down(&sim, ashore));
+    let left = sim.battalion(hero).unwrap().ready_in("River Horn");
+    assert!(
+        left > Fx::from_int(75) && left < Fx::from_int(80),
+        "{left:?}"
+    );
+    wait(&mut sim, 80);
+    use_ability(&mut sim, hero, "River Horn");
+    assert!(down(&sim, ashore));
+}
+
+#[test]
+fn a_locked_ability_does_nothing() {
+    let (mut sim, _) = town();
+    let hero = put(&mut sim, US, HERO, 150, 150);
+    use_ability(&mut sim, hero, "River Horn");
+    assert_eq!(
+        sim.battalion(hero).unwrap().ready_in("River Horn"),
+        Fx::ZERO
+    );
+}
+
+#[test]
+fn held_battalions_near_the_marshal_keep_their_morale() {
+    let (mut sim, _) = town();
+    master(&mut sim, 100, 100);
+    let [holds, roams] = [92, 108].map(|x| put(&mut sim, US, "bridgeward", x, 100));
+    let (battalions, stance) = (vec![holds], Stance::Hold);
+    sim.order(US, Command::SetStance { battalions, stance });
+    sim.step();
+    for id in [holds, roams] {
+        for slot in 0..5 {
+            hit(&mut sim, id, slot, 10_000);
+        }
+    }
+    sim.step();
+    let share = |id| {
+        let battalion = sim.battalion(id).unwrap();
+        assert_eq!(battalion.soldiers().len(), 10);
+        battalion.morale() / battalion.full_morale()
+    };
+    assert_eq!(share(holds), Fx::ONE);
+    assert!(share(roams) < Fx::ratio(7, 10), "{:?}", share(roams));
+}
+
+#[test]
+fn drill_teaches_battalions_nearby() {
+    let (mut sim, _) = town();
+    let hero = master(&mut sim, 100, 100);
+    let near = put(&mut sim, US, "bridgeward", 110, 100);
+    let far = put(&mut sim, US, "bridgeward", 130, 100);
+    use_ability(&mut sim, hero, "Drill");
+    let learned = |id| sim.battalion(id).unwrap().experience();
+    assert_eq!(learned(near), Fx::from_int(100));
+    assert_eq!([learned(far), learned(hero)], [Fx::ZERO; 2]);
+    assert!(sim.battalion(near).unwrap().rank() > 0);
 }

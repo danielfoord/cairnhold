@@ -62,6 +62,8 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         upgrade: String,
     },
+    /// Have a hero use an ability. Nothing happens if it isn't ready.
+    UseAbility { hero: BattalionId, ability: String },
     /// Say where a building's new battalions go.
     SetRally { building: BuildingId, rally: Rally },
 }

@@ -1,7 +1,8 @@
 //! Floods and ice, through the public interface.
 
 use cairnhold_sim::{
-    BattalionId, Cell, Command, Destination, Faction, Fx, Map, PlayerId, River, Sim, Vec2,
+    BattalionId, Cell, Command, Destination, Faction, Fx, HouseRules, Map, PlayerId, River, Sim,
+    Vec2,
 };
 
 const US: PlayerId = PlayerId(0);
@@ -9,6 +10,13 @@ const US: PlayerId = PlayerId(0);
 /// 80 m each way, with a river 8 m wide from north to south and a ford at 12 to 36 m
 /// north. The banks are at 36 and 44 m.
 fn by_the_river() -> Sim {
+    by_a_calm_river().with(HouseRules {
+        floods: true,
+        ..HouseRules::default()
+    })
+}
+
+fn by_a_calm_river() -> Sim {
     let row = |river: &str| format!("{}{river}{}", ".".repeat(18), ".".repeat(18));
     let mut rows = vec![row("~~~~"); 40];
     rows[22..34].fill(row("===="));
@@ -145,4 +153,19 @@ fn the_same_commands_give_the_same_river() {
         sim.state_hash()
     };
     assert_eq!(run(), run());
+}
+
+#[test]
+fn the_river_stays_calm_in_a_usual_match() {
+    let mut sim = by_a_calm_river();
+    let id = put(&mut sim, 40, 24);
+    // Longer than it takes to flood and freeze with the rule.
+    for _ in 0..500 * cairnhold_sim::TICKS_PER_SECOND {
+        sim.step();
+        assert_eq!(sim.map().river(), River::Calm);
+    }
+    assert!(!sim.floods());
+    let battalion = sim.battalion(id).unwrap();
+    let full = battalion.stats().health;
+    assert!(battalion.soldiers().iter().all(|s| s.health == full));
 }

@@ -5,12 +5,17 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, BuildingStats, Fx, Gain, Rules, Upgrade};
+use crate::{
+    Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Power, Rank, Rules, Upgrade,
+    powers, veterans,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
     Valemark,
     HollowCourt,
+    /// Those who belong to no side.
+    Neutral,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -37,18 +42,51 @@ pub struct BattalionStats {
     pub health: Fx,
     pub armour: Armour,
     pub attack: Attack,
+    /// Who takes more or less of a blow.
+    #[serde(default)]
+    pub against: Against,
+    /// What a blow leaves in the one it hits.
+    #[serde(default)]
+    pub poison: Option<Poison>,
+    /// How much more its blows do from behind, in percent.
+    #[serde(default)]
+    pub from_behind: u32,
+    /// Whether its back is all of the half behind it, instead of a quarter.
+    #[serde(default)]
+    pub wide_back: bool,
+    #[serde(default)]
+    pub swarm: Option<Swarm>,
+    /// Poison that they can put on their blades for a while.
+    #[serde(default)]
+    pub venom: Option<Venom>,
+    /// Poison that they can shoot at someone.
+    #[serde(default)]
+    pub volley: Option<Volley>,
     /// Metres at which a blow lands.
     pub reach: Fx,
     /// Seconds between blows.
     pub attack_every: Fx,
     /// How much it can take before it breaks. Most have about 100.
     pub morale: Fx,
+    /// The ladder of ranks that it climbs, by its name in the data. Without one it learns
+    /// nothing.
+    #[serde(default)]
+    pub ranks: String,
+    /// What a player with a tithe gets for each soldier who falls to them.
+    #[serde(default)]
+    pub bounty: u32,
+    /// Those ranks. The first is where it starts.
+    #[serde(skip)]
+    pub levels: Vec<Rank>,
     /// Metres within which it steadies battalions on its side.
     #[serde(default)]
     pub inspires: Option<Fx>,
     /// For riders: what they do to those on foot whom they run down at full speed.
     #[serde(default)]
     pub trample: Option<Attack>,
+    /// How much more that does from behind, in percent.
+    #[serde(default)]
+    pub trample_behind: u32,
     /// What a rider takes for running one of them down, or for meeting their set
     /// pikes. It is of the same kind as their attack.
     #[serde(default)]
@@ -59,6 +97,10 @@ pub struct BattalionStats {
     /// For archers and the like, who fight hand to hand only when they have to.
     #[serde(default)]
     pub ranged: Option<Ranged>,
+    /// What they can take in hand instead of what they fight with now: a bow, or blades
+    /// if they are shooting.
+    #[serde(default)]
+    pub stowed: Option<Ranged>,
     /// Whether the soldiers are the crew of an engine, which strikes or shoots once for
     /// all of them. With fewer hands it is slower.
     #[serde(default)]
@@ -66,9 +108,104 @@ pub struct BattalionStats {
     /// For what is too big for stairs and walls.
     #[serde(default)]
     pub grounded: bool,
+    /// For builders, who put buildings up and mend them, and don't fight.
+    #[serde(default)]
+    pub builds: bool,
+    /// For a hero, who is a battalion of one.
+    #[serde(default)]
+    pub hero: Option<HeroStats>,
     /// What each upgrade does for it, by the upgrades' names in the data.
     #[serde(default)]
     pub upgrades: BTreeMap<String, Gain>,
+}
+
+/// What soldiers gain while many of them are together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Swarm {
+    /// Soldiers on their side who can swarm, with their own.
+    pub count: u32,
+    /// Metres from the middle of the battalion within which they are.
+    pub range: Fx,
+    /// In percent.
+    pub damage: u32,
+    pub speed: u32,
+}
+
+/// Poison for the blades of a battalion, which its player can have it use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Venom {
+    pub poison: Poison,
+    /// Seconds that the poison goes on for once they have better blades.
+    pub longer: Fx,
+    /// Their reach in the meantime.
+    pub reach: Fx,
+    /// Seconds that it stays on the blades.
+    pub lasts: Fx,
+    /// Seconds between uses.
+    pub reload: Fx,
+}
+
+/// One poisoned shot from each of a battalion, at an enemy that its player picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Volley {
+    pub poison: Poison,
+    /// Metres from which they shoot it.
+    pub range: Fx,
+    /// Seconds that they take aim.
+    pub aim: Fx,
+    /// Seconds until they do something else.
+    pub lasts: Fx,
+    /// Seconds between uses.
+    pub reload: Fx,
+}
+
+/// The percentage of a blow's damage that it does to some, on top of what their armour
+/// makes of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Against {
+    /// Soldiers on foot who aren't heroes.
+    pub foot: u32,
+    pub heroes: u32,
+    pub buildings: u32,
+}
+
+impl Default for Against {
+    fn default() -> Self {
+        Self {
+            foot: 100,
+            heroes: 100,
+            buildings: 100,
+        }
+    }
+}
+
+impl Against {
+    /// The part that someone of a battalion takes.
+    pub(crate) fn part(self, stats: &BattalionStats) -> Fx {
+        let is_foot = stats.trample.is_none() && !stats.crewed && !stats.grounded;
+        let percent = match &stats.hero {
+            Some(_) => self.heroes,
+            None if is_foot => self.foot,
+            None => 100,
+        };
+        Fx::ratio(percent as i32, 100)
+    }
+}
+
+/// Harm that goes on after a blow. Another blow starts it again, and doesn't add to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Poison {
+    /// Health taken each second when all of it gets through.
+    pub damage: Fx,
+    pub seconds: Fx,
+    /// Metres around the one who was hit within which it gets into others too.
+    #[serde(default)]
+    pub spread: Fx,
 }
 
 /// Shooting. Distances are in metres.
@@ -90,6 +227,9 @@ pub struct Ranged {
     /// one it was shot at.
     #[serde(default)]
     pub splash: Fx,
+    /// The same for walls and gates, if it is more.
+    #[serde(default)]
+    pub on_walls: Fx,
 }
 
 /// What is wrong with a data file, and where.
@@ -112,6 +252,7 @@ pub struct GameData {
     pub battalions: BTreeMap<String, BattalionStats>,
     pub buildings: BTreeMap<String, BuildingStats>,
     pub upgrades: BTreeMap<String, Upgrade>,
+    pub powers: BTreeMap<String, Power>,
     pub rules: Rules,
 }
 
@@ -131,9 +272,16 @@ impl GameData {
             file: file.into(),
             problem,
         };
-        let battalions: BTreeMap<String, BattalionStats> =
+        let mut battalions: BTreeMap<String, BattalionStats> =
             ron::from_str(text).map_err(|e| error(e.to_string()))?;
-        for (id, stats) in &battalions {
+        let ladders = veterans::parse("ranks.ron", include_str!("../../../data/ranks.ron"))?;
+        for (id, stats) in &mut battalions {
+            if !stats.ranks.is_empty() {
+                let Some(levels) = ladders.get(&stats.ranks) else {
+                    return Err(error(format!("{id}: no ranks {:?}", stats.ranks)));
+                };
+                stats.levels = levels.clone();
+            }
             stats
                 .check()
                 .map_err(|(field, rule)| error(format!("{id}: {field} {rule}")))?;
@@ -148,10 +296,26 @@ impl GameData {
                 }
             }
         }
+        for (id, stats) in &battalions {
+            for ability in stats.hero.iter().flat_map(|hero| &hero.abilities) {
+                let raises = &ability.raises;
+                let is_known = match ability.does {
+                    Effect::Raise { .. } => buildings.get(raises).is_some_and(|b| b.raised),
+                    Effect::Call { .. } => battalions.contains_key(raises),
+                    _ => raises.is_empty(),
+                };
+                if !is_known {
+                    let name = &ability.name;
+                    return Err(error(format!("{id}: {name} can't raise {raises:?}")));
+                }
+            }
+        }
+        let powers = powers::parse("powers.ron", include_str!("../../../data/powers.ron"))?;
         Ok(Self {
             battalions,
             buildings,
             upgrades,
+            powers,
             rules: Rules::builtin()?,
         })
     }
@@ -212,9 +376,9 @@ impl BattalionStats {
             ),
             (self.health > Fx::ZERO, "health", "must be above 0"),
             (
-                self.attack.damage > Fx::ZERO,
+                (self.attack.damage > Fx::ZERO) != self.builds,
                 "attack.damage",
-                "must be above 0",
+                "must be above 0, or 0 for builders",
             ),
             (
                 self.reach >= Fx::ONE && self.reach <= Fx::from_int(4),
@@ -227,7 +391,17 @@ impl BattalionStats {
                 "must be at least 0.2",
             ),
         ];
-        let morale = [(self.morale > Fx::ZERO, "morale", "must be above 0")];
+        if let Some(hero) = &self.hero {
+            hero.check(self.levels.len() as u32)?;
+        }
+        let morale = [
+            (
+                self.hero.is_none() && !self.builds || self.soldiers == 1,
+                "soldiers",
+                "must be 1 for a hero or a builder",
+            ),
+            (self.morale > Fx::ZERO, "morale", "must be above 0"),
+        ];
         let trample = self.trample.map(|trample| {
             [(
                 trample.damage > Fx::ZERO,
@@ -235,7 +409,15 @@ impl BattalionStats {
                 "must be above 0",
             )]
         });
-        let ranged = self.ranged.map(|ranged| {
+        let coated = self.poison.or(self.venom.map(|v| v.poison));
+        let poison = coated.or(self.volley.map(|v| v.poison)).map(|poison| {
+            [(
+                poison.damage > Fx::ZERO && poison.seconds >= Fx::ONE,
+                "poison",
+                "must do some damage for at least a second",
+            )]
+        });
+        let ranged = self.ranged.or(self.stowed).map(|ranged| {
             [
                 (
                     ranged.attack.damage > Fx::ZERO,
@@ -268,6 +450,7 @@ impl BattalionStats {
             .into_iter()
             .chain(ranged.into_iter().flatten())
             .chain(morale)
+            .chain(poison.into_iter().flatten())
             .chain(trample.into_iter().flatten());
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),
@@ -402,11 +585,20 @@ mod tests {
                 .filter(|building| building.trains.contains(kind))
                 .map(|building| building.faction)
                 .collect();
+            if stats.faction == Faction::Neutral {
+                let mut lairs = data.buildings.values().filter_map(|b| b.lair.as_ref());
+                assert!(lairs.any(|lair| lair.guards == *kind), "{kind}");
+                assert!(trainers.is_empty(), "{kind}");
+                continue;
+            }
             assert_eq!(trainers, [stats.faction], "{kind}");
         }
         for building in data.buildings.values() {
             for kind in &building.trains {
                 assert!(data.battalions.contains_key(kind), "no {kind}");
+            }
+            if let Some(lair) = &building.lair {
+                assert!(data.battalions.contains_key(&lair.guards), "no guards");
             }
         }
     }
@@ -414,9 +606,21 @@ mod tests {
     #[test]
     fn every_faction_has_one_kind_of_fortress() {
         let data = GameData::builtin().unwrap();
-        for faction in data.buildings.values().map(|b| b.faction) {
+        let factions = data.buildings.values().map(|b| b.faction);
+        for faction in factions.filter(|&faction| faction != Faction::Neutral) {
             let own = data.buildings.values().filter(|b| b.faction == faction);
             assert_eq!(own.filter(|b| b.haven).count(), 1, "{faction:?}");
+        }
+    }
+
+    #[test]
+    fn powers_bring_battalions_that_there_are() {
+        let data = GameData::builtin().unwrap();
+        for (id, power) in &data.powers {
+            if let crate::PowerEffect::Summon { kind, .. } = &power.does {
+                let stats = &data.battalions[kind];
+                assert_eq!(stats.faction, power.faction, "{id}");
+            }
         }
     }
 }

@@ -14,9 +14,10 @@ use crate::{
     builder::Builder,
     hud::{About, GAP, Interface, RIGHT, about_building, panel, tip_line},
     loading::{MakeWorld, loaded},
-    menu::{FAINT, Menu, TEXT, button_look, label},
+    menu::{FAINT, Menu, TEXT, button_in, button_look, label},
     models,
-    selection::{PLAYER, Selection, ground_under},
+    powers::Aiming,
+    selection::{PLAYER, Selection, ground_under, idle_builders},
     terrain::{drawn_height, point},
     walls::{add_piece, draw_rubble, draw_walls, links, wall_cells},
 };
@@ -58,6 +59,14 @@ struct Price(u32);
 #[derive(Component)]
 struct BuildList;
 
+/// Selects the next builder with nothing to do.
+#[derive(Component)]
+pub struct IdleButton;
+
+/// How many of them there are.
+#[derive(Component)]
+struct IdleCount;
+
 #[derive(Component)]
 pub struct Choice(pub String);
 
@@ -81,6 +90,7 @@ impl Plugin for BuildingsPlugin {
         });
         app.insert_resource(Placing(plan))
             .add_observer(choose)
+            .add_observer(pick_idle)
             .add_systems(
                 MakeWorld,
                 (make_looks, (draw_buildings, draw_walls)).chain(),
@@ -107,9 +117,15 @@ impl Plugin for BuildingsPlugin {
     }
 }
 
-/// A run condition: clicks and keys are for placing a building.
-pub fn placing(placing: Res<Placing>) -> bool {
-    placing.0.is_some()
+/// A run condition: clicks and keys are for placing a building or aiming a power.
+pub fn placing(placing: Res<Placing>, aiming: Res<Aiming>) -> bool {
+    placing.0.is_some() || aiming.0.is_some()
+}
+
+impl Placing {
+    pub fn stop(&mut self) {
+        self.0 = None;
+    }
 }
 
 impl Looks {
@@ -217,7 +233,7 @@ fn move_grilles(
     }
 }
 
-fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
+pub fn stand(map: &Map, stats: &BuildingStats, site: Site) -> Transform {
     let height = height_of(map, stats, site);
     let middle = site.middle(stats.size);
     Transform::from_xyz(middle.x.to_f32(), height, -middle.y.to_f32())
@@ -313,7 +329,7 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
         .data()
         .buildings
         .iter()
-        .filter(|(_, stats)| Some(stats.faction) == faction)
+        .filter(|(_, stats)| Some(stats.faction) == faction && !stats.raised)
         .collect();
     own.sort_by_key(|(_, stats)| (stats.cost, &stats.name));
     let list = (
@@ -326,6 +342,21 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
             ..default()
         }),
     );
+    commands.spawn((
+        IdleButton,
+        About("Selects the next one, who can then build. Key: B.".into()),
+        button_in(Node {
+            position_type: PositionType::Absolute,
+            bottom: px(GAP),
+            right: px(GAP),
+            width: px(RIGHT),
+            height: px(34),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        }),
+        children![(IdleCount, label("", 14.0, TEXT))],
+    ));
     commands.spawn(list).with_children(|list| {
         list.spawn(label("Build", 16.0, TEXT));
         for (kind, stats) in own {
@@ -357,18 +388,43 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     ));
 }
 
-/// The build list shows when nothing is selected.
+/// The build list shows when builders are selected, and the way to them when nothing is.
 fn show_list(
+    current: Res<Match>,
     selection: Res<Selection>,
     placing: Res<Placing>,
-    mut lists: Query<&mut Visibility, With<BuildList>>,
+    mut lists: Query<&mut Visibility, (With<BuildList>, Without<IdleButton>)>,
+    mut buttons: Query<&mut Visibility, With<IdleButton>>,
+    mut counts: Query<&mut Text, With<IdleCount>>,
 ) {
-    for mut visibility in &mut lists {
-        visibility.set_if_neq(if selection.is_empty() || placing.0.is_some() {
+    let shown = |shows: bool| {
+        if shows {
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        });
+        }
+    };
+    let builds = placing.0.is_some() || !selection.builders(&current.0).is_empty();
+    for mut visibility in &mut lists {
+        visibility.set_if_neq(shown(builds));
+    }
+    for mut visibility in &mut buttons {
+        visibility.set_if_neq(shown(selection.is_empty() && !builds));
+    }
+    let idle = idle_builders(&current.0).count();
+    for mut text in &mut counts {
+        text.set_if_neq(Text(format!("Idle builders: {idle}")));
+    }
+}
+
+fn pick_idle(
+    click: On<Activate>,
+    buttons: Query<&IdleButton>,
+    current: Res<Match>,
+    mut selection: ResMut<Selection>,
+) {
+    if buttons.contains(click.entity) {
+        selection.next_idle(&current.0);
     }
 }
 
@@ -380,8 +436,14 @@ fn color_prices(current: Res<Match>, mut prices: Query<(&Price, &mut TextColor)>
     }
 }
 
-fn choose(click: On<Activate>, choices: Query<&Choice>, mut placing: ResMut<Placing>) {
+fn choose(
+    click: On<Activate>,
+    choices: Query<&Choice>,
+    mut placing: ResMut<Placing>,
+    mut aiming: ResMut<Aiming>,
+) {
     if let Ok(Choice(kind)) = choices.get(click.entity) {
+        aiming.0 = None;
         let turns = placing.0.as_ref().map_or(0, |plan| plan.turns);
         let kind = kind.clone();
         placing.0 = Some(Plan {
@@ -408,6 +470,7 @@ fn place(
     reason: Single<(&mut Text, &mut TextColor, &mut Node), With<Reason>>,
     mut current: ResMut<Match>,
     mut placing: ResMut<Placing>,
+    selection: Res<Selection>,
 ) {
     for preview in &previews {
         commands.entity(preview).despawn();
@@ -486,7 +549,10 @@ fn place(
     let earns = stats.income.zip(current.0.would_claim(&plan.kind, site));
     (text.0, color.0) = match (answer, earns) {
         (Err(refusal), _) => (refusal.to_string(), WARNING),
-        (Ok(()), Some((income, claim))) => (earning(income, claim), GOLD),
+        (Ok(()), Some((income, claim))) => {
+            let share = current.0.share_with_another(PLAYER);
+            (earning(income, claim, share), GOLD)
+        }
         (Ok(()), None) => (String::new(), GOLD),
     };
     if let Some(shape) = looks.shapes.get(&plan.kind) {
@@ -504,8 +570,12 @@ fn place(
         ));
     }
     if answer.is_ok() && buttons.just_pressed(MouseButton::Left) {
-        let kind = plan.kind.clone();
-        current.0.order(PLAYER, Command::Build { kind, site });
+        let order = Command::Build {
+            builders: selection.builders(&current.0),
+            kind: plan.kind.clone(),
+            site,
+        };
+        current.0.order(PLAYER, order);
         // With Shift, more of the same.
         if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
             placing.0 = None;
@@ -550,11 +620,12 @@ fn wall_preview(sim: &Sim, wall: &WallPlan, wanted: impl Fn(bool) -> bool) -> Op
     (!f.positions.is_empty()).then(|| f.build())
 }
 
-/// What a building would earn on the land it gets.
-fn earning(income: Income, claim: Claim) -> String {
+/// What a farm would earn on the land it gets. Each earns a smaller share, in percent,
+/// if there are many.
+fn earning(income: Income, claim: Claim, share: u32) -> String {
     format!(
         "+{} every {} s, from {}% of its land",
-        claim.of(income.amount),
+        claim.of(income.amount * share) / 100,
         income.every.to_f32(),
         claim.percent()
     )
@@ -573,9 +644,10 @@ mod tests {
             wanted: 80,
         };
         assert_eq!(
-            earning(income, claim),
+            earning(income, claim, 100),
             "+18 every 6 s, from 75% of its land"
         );
+        assert!(earning(income, claim, 66).starts_with("+12 every 6 s"));
     }
 
     #[test]

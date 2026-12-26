@@ -1,14 +1,21 @@
 //! Battalions lose heart, run, and may come back.
 
 use cairnhold_sim::{
-    Attack, BattalionId, Command, DamageType, Destination, Fx, GameData, Map, PlayerId, Sim,
-    Stance, TICKS_PER_SECOND, Vec2,
+    Attack, BattalionId, Command, DamageType, Destination, Fx, GameData, HouseRules, Map, PlayerId,
+    Sim, Stance, TICKS_PER_SECOND, Vec2,
 };
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
 
 fn field() -> Sim {
+    usual_field().with(HouseRules {
+        morale: true,
+        ..HouseRules::default()
+    })
+}
+
+fn usual_field() -> Sim {
     Sim::on_map(4, Map::from_drawing(&vec![".".repeat(100); 60]))
 }
 
@@ -147,6 +154,21 @@ fn a_routed_battalion_against_the_edge_stays_on_the_map() {
         for soldier in sim.battalion(ours).map_or(&[][..], |b| b.soldiers()) {
             let at = soldier.position;
             assert!(at.x >= Fx::ZERO && at.y >= Fx::ZERO && at.x <= size.x && at.y <= size.y);
+        }
+    }
+}
+
+#[test]
+fn nobody_runs_in_a_usual_match() {
+    let mut sim = usual_field();
+    let id = spawn(&mut sim, US, "bridgeward", 60, 1);
+    spawn(&mut sim, THEM, "bridgeward", 80, -1);
+    kill(&mut sim, id, 14);
+    for _ in 0..5 * TICKS_PER_SECOND {
+        sim.step();
+        if let Some(battalion) = sim.battalion(id) {
+            assert!(!battalion.is_routed());
+            assert_eq!(battalion.morale(), battalion.full_morale());
         }
     }
 }

@@ -3,17 +3,18 @@
 
 use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate};
 use cairnhold_sim::{
-    BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command, Gain, GameData, Map,
-    Rally, Sim, Stance,
+    Ability, Battalion, BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command,
+    Effect, Gain, GameData, Map, Rally, Sim, Stance,
 };
 
 use crate::{
     Match,
     builder::Builder,
     buildings::{GOLD, WARNING, height_of},
-    hud::{About, GAP, RIGHT, panel, tip_line},
+    hud::{About, GAP, RIGHT, panel, study_name, tip_line},
     menu::{FAINT, Menu, TEXT, button_in, button_look, label},
     models,
+    powers::{Aim, Aiming},
     selection::{MarkLook, PLAYER, Selection},
     terrain::drawn_height,
 };
@@ -29,13 +30,23 @@ pub enum Action {
     Train(BuildingId, String),
     Cancel(BuildingId, usize),
     Repair(BuildingId),
+    Sell(BuildingId),
     /// Locks a gate, or unlocks it.
     Gate(BuildingId),
     Research(BuildingId, String),
     StopResearch(BuildingId),
+    /// Buys its next level.
+    Improve(BuildingId),
     /// For all selected battalions that can have it.
     Upgrade(String),
     Stance(Stance),
+    /// Change between blades and bows.
+    Swap,
+    Poison,
+    /// Has the next click pick an enemy to shoot poison at.
+    Volley,
+    /// Of a hero, by its name.
+    Ability(BattalionId, String),
 }
 
 /// Why something can't be bought.
@@ -56,7 +67,15 @@ enum Shown {
     Battalions {
         /// If they all have the same.
         stance: Option<Stance>,
+        /// For those who carry both, whether the first has a bow in hand.
+        bows: Option<bool>,
+        /// For those with poison for their blades, whether anyone can use it now.
+        poison: Option<bool>,
+        /// The same for those who can shoot poison.
+        volley: Option<bool>,
         offers: Vec<Offer>,
+        /// What the selected heroes can use.
+        abilities: Vec<(BattalionId, Ability)>,
     },
 }
 
@@ -74,8 +93,13 @@ struct BuildingState {
     damaged: bool,
     repairing: bool,
     locked: bool,
+    /// The heroes that can come here, and what they cost.
+    heroes: Vec<(String, u32)>,
     /// What can still be researched here.
     unknown: Vec<String>,
+    /// How many levels it has gained, and whether it is working on something.
+    rank: usize,
+    busy: bool,
 }
 
 impl Plugin for TrainingPlugin {
@@ -140,24 +164,32 @@ fn show_panel(
     let stances: Vec<Stance> = selection
         .battalions()
         .iter()
-        .filter_map(|&id| Some(sim.battalion(id)?.stance()))
+        .filter_map(|&id| sim.battalion(id))
+        .filter(|battalion| !battalion.is_builder())
+        .map(|battalion| battalion.stance())
         .collect();
-    let next = building.filter(|b| b.is_finished() || b.is_damaged());
-    let next = next.map(|building| {
+    let next = building.map(|building| {
         Shown::Building(BuildingState {
             building: building.id(),
             finished: building.is_finished(),
             damaged: building.is_damaged(),
             repairing: building.is_repairing(),
             locked: building.is_locked(),
+            heroes: heroes(sim, building),
             unknown: unknown(sim, building),
+            rank: building.rank(),
+            busy: building.study().is_some(),
         })
     });
     let next = next.or_else(|| {
         let first = *stances.first()?;
         Some(Shown::Battalions {
             stance: stances.iter().all(|&s| s == first).then_some(first),
+            bows: bows(sim, &selection),
+            poison: any_ready(sim, &selection, Battalion::can_poison),
+            volley: any_ready(sim, &selection, Battalion::can_shoot_poison),
             offers: offers(sim, &selection),
+            abilities: abilities(sim, &selection),
         })
     });
     if *shown == next {
@@ -170,9 +202,24 @@ fn show_panel(
         None => Visibility::Hidden,
     };
     *shown = next;
-    if let Some(Shown::Battalions { stance, offers }) = &*shown {
+    if let Some(Shown::Battalions {
+        stance,
+        bows,
+        poison,
+        volley,
+        offers,
+        abilities,
+    }) = &*shown
+    {
         commands.entity(panel).with_children(|panel| {
-            battalion_buttons(panel, sim, *stance, offers);
+            battalion_buttons(
+                panel,
+                sim,
+                (*stance, *bows),
+                (*poison, *volley),
+                offers,
+                abilities,
+            );
         });
     }
     let Some(building) = building.filter(|_| matches!(*shown, Some(Shown::Building(_)))) else {
@@ -185,16 +232,24 @@ fn show_panel(
     commands.entity(panel).with_children(|panel| {
         panel.spawn(label("Orders", 16.0, TEXT));
         if building.is_finished() {
-            for kind in &building.stats().trains {
-                let cost = sim
-                    .data()
-                    .battalions
-                    .get(kind)
-                    .map_or(0, |stats| stats.cost);
+            for (kind, cost) in heroes(sim, building) {
                 let action = Action::Train(building.id(), kind.clone());
-                let about = sim.data().battalions.get(kind).map(about_battalion);
-                let text = format!("Train {}", name(kind));
-                offer_button(panel, action, &text, cost, about.unwrap_or_default());
+                let about = sim.data().battalions.get(&kind).map(about_hero);
+                let text = match sim.fallen(PLAYER, &kind) {
+                    Some(_) => "Bring back",
+                    None => "Call to battle",
+                };
+                panel.spawn(label(&name(&kind), 13.0, GOLD));
+                offer_button(panel, action, text, cost, about.unwrap_or_default());
+            }
+            for kind in &building.stats().trains {
+                let stats = sim.data().battalions.get(kind);
+                let Some(stats) = stats.filter(|stats| stats.hero.is_none()) else {
+                    continue;
+                };
+                let action = Action::Train(building.id(), kind.clone());
+                let text = format!("Train {}", stats.name);
+                offer_button(panel, action, &text, stats.cost, about_battalion(stats));
             }
             for upgrade in unknown(sim, building) {
                 let Some(stats) = sim.data().upgrades.get(&upgrade) else {
@@ -204,6 +259,12 @@ fn show_panel(
                 let text = format!("Research {}", stats.name);
                 let about = about_upgrade(sim.data(), &upgrade);
                 offer_button(panel, action, &text, stats.research_cost, about);
+            }
+            let next = building.next_rank().filter(|next| next.cost > 0);
+            if let Some(next) = next.filter(|_| building.study().is_none()) {
+                let action = Action::Improve(building.id());
+                let text = format!("Raise to level {}", building.rank() + 2);
+                offer_button(panel, action, &text, next.cost, about_level(sim, building));
             }
         }
         if building.is_finished() && building.stats().gate {
@@ -218,7 +279,7 @@ fn show_panel(
                 children![label(text, 14.0, TEXT)],
             ));
         }
-        if building.is_damaged() {
+        if building.is_damaged() && !building.needs_builder() {
             let text = if building.is_repairing() {
                 "Stop repairs"
             } else {
@@ -230,7 +291,28 @@ fn show_panel(
                 children![label(text, 14.0, TEXT)],
             ));
         }
-        if building.is_finished() && !building.stats().trains.is_empty() {
+        if let Some(price) = sim.sale_price(PLAYER, building.id()) {
+            let (text, about) = if building.is_finished() {
+                let about = "It is gone at once, with all that is in training.";
+                (format!("Sell for {price}"), about)
+            } else {
+                (
+                    format!("Cancel, {price} back"),
+                    "You get all of its price back.",
+                )
+            };
+            panel.spawn((
+                Action::Sell(building.id()),
+                About(about.into()),
+                button_look(percent(100), JustifyContent::Center),
+                children![label(&text, 14.0, FAINT)],
+            ));
+        }
+        if building.needs_builder() && (!building.is_finished() || building.is_damaged()) {
+            panel.spawn(tip_line(
+                "Select a builder, then right click it to work on it.",
+            ));
+        } else if building.is_finished() && !building.stats().trains.is_empty() {
             panel.spawn(tip_line("Right click the ground to set where they go."));
         } else {
             panel.spawn(tip_line(""));
@@ -241,8 +323,10 @@ fn show_panel(
 fn battalion_buttons(
     panel: &mut ChildSpawnerCommands,
     sim: &Sim,
-    current: Option<Stance>,
+    (current, bows): (Option<Stance>, Option<bool>),
+    (poison, volley): (Option<bool>, Option<bool>),
     offers: &[Offer],
+    abilities: &[(BattalionId, Ability)],
 ) {
     panel.spawn(label("Orders", 16.0, TEXT));
     let row = Node {
@@ -266,6 +350,55 @@ fn battalion_buttons(
             ));
         }
     });
+    if let Some(ready) = poison {
+        let (text, color) = if ready {
+            ("Poison blades", TEXT)
+        } else {
+            ("Poison blades (soon)", WARNING)
+        };
+        panel.spawn((
+            Action::Poison,
+            About("For 20 seconds their blows go on hurting. Once a minute.".into()),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(text, 14.0, color)],
+        ));
+    }
+    if let Some(ready) = volley {
+        let (text, color) = if ready {
+            ("Poison arrows", TEXT)
+        } else {
+            ("Poison arrows (soon)", WARNING)
+        };
+        panel.spawn((
+            Action::Volley,
+            About("Then click an enemy: one volley that goes on hurting. Every 45 seconds.".into()),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(text, 14.0, color)],
+        ));
+    }
+    if let Some(bows) = bows {
+        let text = if bows {
+            "Take up blades"
+        } else {
+            "Take up bows"
+        };
+        panel.spawn((
+            Action::Swap,
+            About("Bows reach far, but blades do much more. Key: V.".into()),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(text, 14.0, TEXT)],
+        ));
+    }
+    for (hero, ability) in abilities {
+        let action = Action::Ability(*hero, ability.name.clone());
+        panel.spawn((
+            action.clone(),
+            About(about_ability(ability)),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(&ability.name, 14.0, GOLD)],
+        ));
+        panel.spawn((Obstacle, action, label("", 12.0, WARNING)));
+    }
     for offer in offers {
         let Some(stats) = sim.data().upgrades.get(&offer.upgrade) else {
             continue;
@@ -281,6 +414,26 @@ fn battalion_buttons(
     }
     let tip = "Right click to move or attack. With Alt they fight whoever they meet.";
     panel.spawn(tip_line(tip));
+}
+
+/// Whether any of the chosen who can do something can do it now.
+fn any_ready(
+    sim: &Sim,
+    selection: &Selection,
+    can: fn(&Battalion) -> Option<bool>,
+) -> Option<bool> {
+    let chosen = selection.battalions().iter();
+    let ready = chosen.filter_map(|&id| can(sim.battalion(id)?));
+    ready.reduce(|a, b| a || b)
+}
+
+/// Whether the first of the chosen who carry blades and bows has the bow in hand.
+fn bows(sim: &Sim, selection: &Selection) -> Option<bool> {
+    let chosen = selection.battalions().iter();
+    let mut both = chosen
+        .filter_map(|&id| sim.battalion(id))
+        .filter(|b| b.can_swap());
+    both.next().map(|b| b.has_bow_out())
 }
 
 const STANCES: [(&str, Stance, &str); 3] = [
@@ -301,8 +454,93 @@ const STANCES: [(&str, Stance, &str); 3] = [
     ),
 ];
 
+/// The heroes who aren't with the player yet and can come to a building, with what they
+/// cost now.
+fn heroes(sim: &Sim, building: &Building) -> Vec<(String, u32)> {
+    let kinds = building.stats().trains.iter();
+    kinds
+        .filter(|kind| {
+            let stats = sim.data().battalions.get(*kind);
+            stats.is_some_and(|stats| stats.hero.is_some()) && !sim.has_hero(PLAYER, kind)
+        })
+        .filter_map(|kind| Some((kind.clone(), sim.price(PLAYER, kind)?)))
+        .collect()
+}
+
+/// What the player's selected heroes can use, now or once it is ready.
+fn abilities(sim: &Sim, selection: &Selection) -> Vec<(BattalionId, Ability)> {
+    let chosen = selection.battalions().iter();
+    let heroes = chosen.filter_map(|&id| sim.battalion(id));
+    heroes
+        .filter(|hero| hero.owner() == PLAYER)
+        .flat_map(|hero| hero.abilities().map(|ability| (hero.id(), ability.clone())))
+        .filter(|(_, ability)| ability.does.is_used())
+        .collect()
+}
+
+fn about_ability(ability: &Ability) -> String {
+    let what = match ability.does {
+        Effect::Horn {
+            range,
+            seconds,
+            in_river,
+        } => format!(
+            "Enemies within {} m cower for {} s, or {} s in the river.",
+            range.to_f32(),
+            seconds.to_f32(),
+            in_river.to_f32()
+        ),
+        Effect::Drill { range, experience } => format!(
+            "Gives {} experience to each battalion within {} m.",
+            experience.to_f32(),
+            range.to_f32()
+        ),
+        Effect::Lead { range, .. } => format!("Helps battalions within {} m.", range.to_f32()),
+        Effect::Raise { .. } => "Raises a barrow, which helps battalions near it.".into(),
+        Effect::Feed { range, .. } => {
+            format!("Stronger where many fell within {} m.", range.to_f32())
+        }
+        Effect::Grasp {
+            range,
+            damage,
+            seconds,
+        } => format!(
+            "Hurts the nearest battalion within {} m by {} each and holds it for {} s.",
+            range.to_f32(),
+            damage.to_f32(),
+            seconds.to_f32()
+        ),
+        Effect::Call {
+            range,
+            each,
+            most,
+            seconds,
+        } => format!(
+            "For each {each} who fell within {} m, a battalion rises for {} s. At most {most}.",
+            range.to_f32(),
+            seconds.to_f32()
+        ),
+    };
+    format!("{what} Ready again after {} s.", ability.reload.to_f32())
+}
+
+fn about_hero(stats: &BattalionStats) -> String {
+    let abilities = stats.hero.iter().flat_map(|hero| &hero.abilities);
+    let abilities: Vec<String> = abilities
+        .map(|ability| format!("{} at level {}", ability.name, ability.level))
+        .collect();
+    format!(
+        "A hero, for {} of the army limit. {}. If they fall, they can come back here",
+        stats.command_points,
+        abilities.join(", ")
+    )
+}
+
 fn about_battalion(stats: &BattalionStats) -> String {
     let time = stats.train_time.to_f32();
+    if stats.builds {
+        return format!("In {time} s. They put buildings up and repair them, and don't fight.");
+    }
     let who = if stats.crewed { "crew" } else { "soldiers" };
     let who = if stats.soldiers == 1 { "giant" } else { who };
     let mut about = format!(
@@ -338,6 +576,9 @@ fn about_upgrade(data: &GameData, upgrade: &str) -> String {
                 armour: Some(_), ..
             } => "Better armour",
             Gain { fire: Some(_), .. } => "Burning shots",
+            Gain {
+                poison: Some(_), ..
+            } => "Poisoned blows",
             _ => "Stronger blows",
         };
     }
@@ -362,6 +603,32 @@ fn offer_button(
         ],
     ));
     panel.spawn((Obstacle, action, label("", 12.0, WARNING)));
+}
+
+/// What the next level of a building brings.
+fn about_level(sim: &Sim, building: &Building) -> String {
+    let Some(next) = building.next_rank() else {
+        return String::new();
+    };
+    let level = building.rank() + 2;
+    let mut brings = vec![format!("{} more health", next.health)];
+    let speed = building.rank().checked_sub(1);
+    let speed = speed.map_or(100, |rank| building.stats().ranks[rank].speed);
+    if next.speed > speed {
+        brings.push(format!("works at {}% of its first speed", next.speed));
+    }
+    let data = sim.data();
+    let opened = building.stats().needs.iter();
+    for (thing, _) in opened.filter(|(_, needs)| **needs == level) {
+        let battalion = data.battalions.get(thing).map(|b| &b.name);
+        let upgrade = data.upgrades.get(thing).map(|u| &u.name);
+        brings.extend(battalion.or(upgrade).map(|name| format!("opens {name}")));
+    }
+    format!(
+        "Level {level}: {}. Takes {} s.",
+        brings.join(", "),
+        next.time.to_f32()
+    )
 }
 
 /// What can still be researched in a building.
@@ -409,6 +676,24 @@ fn obstacle(sim: &Sim, action: &Action) -> String {
             .can_research(PLAYER, *id, upgrade)
             .err()
             .map(|reason| reason.to_string()),
+        Action::Improve(id) => sim
+            .can_improve(PLAYER, *id)
+            .err()
+            .map(|reason| reason.to_string()),
+        Action::Ability(hero, ability) => sim.battalion(*hero).and_then(|hero| {
+            let left = hero.ready_in(ability).to_f32().ceil();
+            if left > 0.0 {
+                return Some(format!("Ready in {left} s"));
+            }
+            let does = hero.abilities().find(|a| a.name == *ability)?.does;
+            match does {
+                Effect::Call { range, each, .. } => {
+                    let fallen = sim.fallen_near(hero.position(), range);
+                    (fallen < each).then(|| format!("Only {fallen} of {each} fell near here"))
+                }
+                _ => None,
+            }
+        }),
         Action::Upgrade(upgrade) => {
             let cost = sim
                 .data()
@@ -443,22 +728,25 @@ fn write_panel(
 pub fn status(sim: &Sim, building: &Building) -> String {
     let percent = |progress: f32| (progress * 100.0).floor();
     if !building.is_finished() {
-        return format!("Building: {}%", percent(building.progress().to_f32()));
+        let done = percent(building.progress().to_f32());
+        let id = Some(building.id());
+        let has_builder = sim.battalions().iter().any(|b| b.works_on() == id);
+        return if has_builder || !building.needs_builder() {
+            format!("Building: {done}%")
+        } else {
+            format!("Building: {done}%, needs a builder")
+        };
     }
     let rank = match building.rank() {
         0 => String::new(),
-        rank => format!("  rank {rank}"),
+        rank => format!("  level {}", rank + 1),
     };
     let (health, full) = (building.health().to_f32(), building.full_health().to_f32());
     let mut state = format!("{health:.0}/{full:.0} health{rank}");
     if let Some(study) = building.study() {
-        let name = sim
-            .data()
-            .upgrades
-            .get(&study.upgrade)
-            .map_or("", |u| &u.name);
+        let name = study_name(sim, study);
         let done = percent(study.progress().to_f32());
-        state += &format!("\nResearching {name}: {done}%");
+        state += &format!("\n{name}: {done}%");
     }
     match building.queue() {
         [] => state,
@@ -473,14 +761,17 @@ fn act(
     click: On<Activate>,
     actions: Query<&Action>,
     selection: Res<Selection>,
+    mut aiming: Option<ResMut<Aiming>>,
     mut current: ResMut<Match>,
 ) {
     let command = match actions.get(click.entity).cloned() {
         Ok(Action::Train(building, kind)) => Command::Train { building, kind },
         Ok(Action::Cancel(building, place)) => Command::CancelTraining { building, place },
+        Ok(Action::Sell(building)) => Command::Sell { building },
         Ok(Action::Repair(building)) => Command::Repair { building },
         Ok(Action::Gate(building)) => Command::ToggleGate { building },
         Ok(Action::Research(building, upgrade)) => Command::Research { building, upgrade },
+        Ok(Action::Improve(building)) => Command::Improve { building },
         Ok(Action::StopResearch(building)) => Command::CancelResearch { building },
         Ok(Action::Upgrade(upgrade)) => Command::Upgrade {
             battalions: selection.battalions().iter().copied().collect(),
@@ -490,6 +781,20 @@ fn act(
             battalions: selection.battalions().iter().copied().collect(),
             stance,
         },
+        Ok(Action::Poison) => Command::PoisonBlades {
+            battalions: selection.battalions().iter().copied().collect(),
+        },
+        Ok(Action::Volley) => {
+            let ready = any_ready(&current.0, &selection, Battalion::can_shoot_poison);
+            if let Some(aiming) = aiming.as_mut().filter(|_| ready == Some(true)) {
+                aiming.0 = Some(Aim::Poison);
+            }
+            return;
+        }
+        Ok(Action::Swap) => Command::SwapWeapons {
+            battalions: selection.battalions().iter().copied().collect(),
+        },
+        Ok(Action::Ability(hero, ability)) => Command::UseAbility { hero, ability },
         Err(_) => return,
     };
     current.0.order(PLAYER, command);
@@ -576,14 +881,26 @@ fn show_flag(
     }
 }
 
-/// The nearest building along a line of sight: one of the player's, or an enemy's.
+/// The nearest building along a line of sight: one of the player's, or one that they
+/// can attack.
 pub fn building_under(sim: &Sim, ray: Ray3d, ours: bool) -> Option<BuildingId> {
+    building_where(sim, ray, |building| {
+        (building.owner() == PLAYER) == ours && !building.is_free()
+    })
+}
+
+/// The nearest building of some sort along a line of sight.
+pub fn building_where(
+    sim: &Sim,
+    ray: Ray3d,
+    wanted: impl Fn(&Building) -> bool,
+) -> Option<BuildingId> {
     /// Metres above its yard that still count as part of a building.
     const TALL: f32 = 5.0;
     let own: Vec<(&Building, f32)> = sim
         .view(PLAYER)
         .buildings()
-        .filter(|building| (building.owner() == PLAYER) == ours)
+        .filter(|building| wanted(building))
         .map(|building| {
             (
                 building,
@@ -640,7 +957,14 @@ mod tests {
         let all: Vec<_> = sim.battalions().iter().map(|b| b.id()).collect();
         let selection = Selection::of(all.clone());
         assert_eq!(offers(&sim, &selection), []);
-        assert_eq!(unknown(&sim, sim.building(building).unwrap()).len(), 3);
+        assert_eq!(unknown(&sim, sim.building(building).unwrap()).len(), 2);
+        // Plates need the second level.
+        let needs = CannotUpgrade::NeedsLevel(2);
+        assert_eq!(sim.can_research(PLAYER, building, "ford_plate"), Err(needs));
+        sim.order(PLAYER, Command::Improve { building });
+        for _ in 0..620 {
+            sim.step();
+        }
         for upgrade in ["ford_plate", "river_steel"] {
             let upgrade = upgrade.into();
             sim.order(PLAYER, Command::Research { building, upgrade });
@@ -720,6 +1044,24 @@ mod tests {
         press(&mut app, &Action::Train(hall, "bridgeward".into()));
         let sim = &app.world().resource::<Match>().0;
         assert_eq!(sim.building(hall).unwrap().queue().len(), 1);
+    }
+
+    #[test]
+    fn those_who_can_change_weapons_have_buttons_for_it() {
+        let mut sim = crate::first_match();
+        let data = GameData::builtin().unwrap();
+        let mut put = |kind: &str, east| {
+            let at = cairnhold_sim::Vec2::from_ints(east, 60);
+            let north = cairnhold_sim::Vec2::from_ints(0, 1);
+            sim.spawn(PLAYER, &data.battalions[kind], at, north)
+        };
+        let (stags, moss) = (put("rootstag", 110), put("mossbound", 130));
+        let mut app = panel_of(sim, Selection::of([stags, moss]));
+        press(&mut app, &Action::Swap);
+        press(&mut app, &Action::Poison);
+        let sim = &app.world().resource::<Match>().0;
+        assert!(sim.battalion(stags).unwrap().has_bow_out());
+        assert_eq!(sim.battalion(moss).unwrap().can_poison(), Some(false));
     }
 
     #[test]

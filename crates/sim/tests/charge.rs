@@ -16,7 +16,10 @@ struct Clash {
 impl Clash {
     /// Riders to the west of a battalion that stands and faces `facing`.
     fn new(foot: &str, distance: i32, facing: i32) -> Self {
-        let data = GameData::builtin().unwrap();
+        Self::with(&GameData::builtin().unwrap(), foot, distance, facing)
+    }
+
+    fn with(data: &GameData, foot: &str, distance: i32, facing: i32) -> Self {
         let mut sim = Sim::on_map(9, Map::from_drawing(&vec![".".repeat(90); 40]));
         let mut spawn = |player, kind: &str, x, facing| {
             let (at, facing) = (Vec2::from_ints(x, 40), Vec2::from_ints(facing, 0));
@@ -97,4 +100,39 @@ fn riders_beat_loose_infantry_and_lose_to_pikes() {
         assert_eq!(beaten(&clash, clash.foot), riders_win, "against {foot}");
         assert_eq!(beaten(&clash, clash.riders), !riders_win, "against {foot}");
     }
+}
+
+#[test]
+fn those_who_do_not_see_riders_coming_are_hurt_most() {
+    // What the first one to be run down loses by it. Others may be struck before.
+    let mut data = GameData::builtin().unwrap();
+    // Enough to survive it, so that all of the harm shows.
+    data.battalions.get_mut("bridgeward").unwrap().health = Fx::from_int(2000);
+    let harm = |facing| {
+        let mut clash = Clash::with(&data, "bridgeward", 50, facing);
+        loop {
+            let soldiers = |clash: &Clash| {
+                let foot = clash.sim.battalion(clash.foot).unwrap().soldiers();
+                foot.iter()
+                    .map(|s| (s.health, s.is_down()))
+                    .collect::<Vec<_>>()
+            };
+            let before = soldiers(&clash);
+            clash.sim.step();
+            let after = soldiers(&clash);
+            assert_eq!(
+                before.len(),
+                after.len(),
+                "one fell before any was run down"
+            );
+            if let Some(hit) = after.iter().position(|&(_, is_down)| is_down) {
+                return (before[hit].0 - after[hit].0).to_f32();
+            }
+            assert!(clash.sim.tick() < 600, "they never meet");
+        }
+    };
+    let (front, behind) = (harm(-1), harm(1));
+    // 200% more for the riders, and 33% more for the armour.
+    let more = behind / front;
+    assert!((3.9..4.1).contains(&more), "{behind} instead of {front}");
 }

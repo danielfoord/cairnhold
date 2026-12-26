@@ -2,7 +2,7 @@
 
 An original fantasy real-time strategy game, written in Rust with Bevy.
 
-Five powers fight over a river country. The river floods and freezes during a
+Five powers fight over a river country. The river can flood and freeze during a
 match, opening and closing the routes across it, and each faction wants it in a
 different state.
 
@@ -38,6 +38,10 @@ cd cairnhold
 task run
 ```
 
+This starts a match against a computer player. `task run -- --level hard` picks how well it
+plays: `easy`, `medium` or `hard`. It gets no help at any level, and only decides better.
+`--map highland` plays in the highland instead of the valley.
+
 The first build compiles Bevy, which takes several minutes and about 2 GB of
 disk. Later builds take seconds.
 
@@ -48,6 +52,15 @@ disk. Later builds take seconds.
   `--view 96,96,30,45` starts the camera at a place, in metres and degrees.
 - `task headless -- data/scenarios/skirmish.ron --seed 3`: play a battle without a
   window and write the result as JSON. `--out FILE` writes it to a file.
+- `task headless -- --skirmish 10`: have two computer players play for ten minutes, and
+  show how they grow and who wins. `--seed 3` picks another valley.
+- `task headless -- --matches 10`: play ten whole matches for each pairing of factions,
+  and count who wins.
+- `task headless -- --levels 3`: the same between the levels of computer players.
+  Whole matches take `--map highland` too.
+- `--morale` and `--floods`, for `task run --` and whole matches: battalions who lose too
+  many run away for a while, and the river floods and freezes. BFME2 has neither, so
+  matches don't either without these.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
 - `task bench:all`: the same, with each graphics preset.
 - `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.
@@ -61,28 +74,41 @@ disk. Later builds take seconds.
 - Zoom: scroll
 - Rotate: Q and E, or drag with the middle mouse button
 - Select: click, or drag a box. Shift adds or takes out. Escape clears.
-- Repair: click a damaged building, then Repair
+- Builders: B selects the next one with nothing to do. A match starts with two, and the
+  fortress trains more. Right click a building with one selected to repair it, or to go
+  on with it if its builder has left. Nobody can help another. After five seconds with
+  nothing to do they repair what is near
+- Repair a wall: click the damaged piece, then Repair
+- Better halls: click one, then Raise to level 2. Some battalions and research need it
+- Sell: click a building, then Sell, for half its price. One that isn't finished gives all
+  of it back
 - Attack: right click an enemy or an enemy building
 - Move: right click. Drag to choose which way to face.
 - Graphics settings: F10, or the button in the corner
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
-- Build: with nothing selected, pick from the list at the bottom right, then click. R turns the building,
-  Shift places another, and Escape or a right click cancels.
+- V changes between blades and bows, for those who carry both
+- Build: select a builder, pick from the list at the bottom right, then click. They walk
+  there, and the building goes up while they are at it. R turns the building, Shift places
+  another, and Escape or a right click cancels. Walls, gates and stairs need no builder.
 - Walls: pick Wall from the same list, then drag from one end to the other
 - Gates: pick Gate, then click a wall. Click a gate to lock it
-- The river: the line at the top tells when the fords flood and when the river freezes.
-  Get off the ice before it breaks
+- The river, in matches with `--floods`: the line at the top tells when the fords flood
+  and when the river freezes. Get off the ice before it breaks
 - Soldiers on walls: build Stairs against the wall, then right click its top
 - Train: click a building, then pick from the list at the bottom right. Right click
   the ground or a battalion to say where new ones go.
 - Upgrades: research them in a Hammer Mill, then select battalions and buy them at the
   bottom right
+- Powers: P opens the list. Click one to choose it, click it again to aim, then click
+  the ground
+- Toll Posts: keep a battalion beside one until the ring is full. It pays its owner
 - Groups: Ctrl or Cmd with a number saves one, the number selects it
 
 ## Layout
 
 - `crates/sim`: the rules of the game. Deterministic, and doesn't use Bevy.
+- `crates/ai`: computer players. They see and command what a player does.
 - `crates/game`: the window: rendering, input and interface.
 - `crates/headless`: plays battles from `data/scenarios` without a window.
 - `crates/game/assets`: model files that the game loads.
@@ -109,5 +135,7 @@ on a Mac, here for the Fordlance:
 blender -b fordlance.blend -P art/fordlance/derive.py -- \
   "$PWD/crates/game/assets/models/fordlance.glb"
 ```
+
+The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).
 
 Working rules are in [AGENTS.md](AGENTS.md).

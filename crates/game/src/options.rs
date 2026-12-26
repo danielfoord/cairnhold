@@ -5,9 +5,11 @@ use std::path::PathBuf;
 use bevy::math::UVec2;
 
 use crate::settings::Preset;
+use cairnhold_ai::Skill;
+use cairnhold_sim::{HouseRules, Place};
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--morale] [--floods]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -21,8 +23,12 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --select      start with a kind of building selected, such as muster_hall
   --upgraded    start with every upgrade on every battalion
   --reveal      show the whole map, as --fight does
-  --skip        start this many seconds into the match, such as 160 to see a flood come
-  --size        the window's size, such as 1920x1080";
+  --skip        start this many seconds into the match, such as 160 with --floods to see one come
+  --size        the window's size, such as 1920x1080
+  --level       how well the opponent plays. Medium if left out
+  --map         where the match is played. The valley if left out
+  --morale      battalions who lose too many run away for a while
+  --floods      the river floods and freezes";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,9 +55,18 @@ pub struct Options {
     pub reveal: bool,
     pub skip: u32,
     pub size: Option<UVec2>,
+    pub level: Option<Skill>,
+    pub place: Place,
+    pub rules: HouseRules,
 }
 
 impl Options {
+    /// Whether the match is set up to look at something, without an opponent who acts.
+    pub fn is_scene(&self) -> bool {
+        let in_valley = self.place == Place::Valley;
+        self.bench || self.fight || self.town || self.upgraded || self.reveal && in_valley
+    }
+
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         let mut args = args.into_iter();
@@ -74,8 +89,19 @@ impl Options {
                     })?;
                 }
                 "--upgraded" => options.upgraded = true,
+                "--morale" => options.rules.morale = true,
+                "--floods" => options.rules.floods = true,
                 "--town" => options.town = true,
                 "--select" => options.select = Some(value()?),
+                "--level" => {
+                    let name = value()?;
+                    let skill = Skill::parse(&name);
+                    options.level = Some(skill.ok_or(format!("unknown level: {name}"))?);
+                }
+                "--map" => {
+                    let name = value()?;
+                    options.place = Place::parse(&name).ok_or(format!("unknown map: {name}"))?;
+                }
                 "--quality" => {
                     let name = value()?;
                     let preset = Preset::parse(&name);
@@ -83,6 +109,11 @@ impl Options {
                 }
                 _ => return Err(format!("unknown argument: {flag}")),
             }
+        }
+        let scene = options.bench || options.fight || options.town || options.upgraded;
+        if scene && options.place != Place::Valley {
+            let scenes = "--bench, --fight, --town and --upgraded";
+            return Err(format!("{scenes} are only in the valley"));
         }
         Ok(options)
     }
@@ -120,6 +151,22 @@ mod tests {
     }
 
     #[test]
+    fn house_rules_have_to_be_asked_for() {
+        let rules = |args: &[&str]| parse(args).unwrap().rules;
+        assert_eq!(rules(&[]), HouseRules::default());
+        let floods = HouseRules {
+            floods: true,
+            ..HouseRules::default()
+        };
+        assert_eq!(rules(&["--floods"]), floods);
+        let both = HouseRules {
+            morale: true,
+            floods: true,
+        };
+        assert_eq!(rules(&["--morale", "--floods"]), both);
+    }
+
+    #[test]
     fn reads_options() {
         assert_eq!(parse(&[]), Ok(Options::default()));
         let options = parse(&["--screenshot", "a.png", "--view", "1,2,3.5,-4"]).unwrap();
@@ -129,6 +176,19 @@ mod tests {
         assert_eq!(size, Some(UVec2::new(1920, 1080)));
         assert_eq!(parse(&["--skip", "160"]).unwrap().skip, 160);
         assert!(parse(&["--select-all"]).unwrap().select_all);
+        let level = parse(&["--level", "hard"]).unwrap().level;
+        assert_eq!(level, Some(Skill::Hard));
+        assert!(parse(&["--level", "unfair"]).is_err());
+        assert_eq!(parse(&[]).unwrap().place, Place::Valley);
+        let place = parse(&["--map", "highland"]).unwrap().place;
+        assert_eq!(place, Place::Highland);
+        assert!(parse(&["--map", "moon"]).is_err());
+        assert!(parse(&["--map", "highland", "--town"]).is_err());
+        assert!(
+            !parse(&["--map", "highland", "--reveal"])
+                .unwrap()
+                .is_scene()
+        );
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
         let view = options.view.unwrap();

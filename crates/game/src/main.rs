@@ -4,6 +4,7 @@ mod bench;
 mod builder;
 mod buildings;
 mod camera;
+mod ending;
 mod engines;
 mod fog;
 mod hud;
@@ -11,10 +12,12 @@ mod loading;
 mod menu;
 mod minimap;
 mod models;
+mod neutral;
 mod noise;
 mod options;
 #[cfg(test)]
 mod play_tests;
+mod powers;
 mod projectiles;
 mod riders;
 mod scenery;
@@ -30,6 +33,7 @@ mod walls;
 use std::time::Duration;
 
 use bevy::{camera::visibility::RenderLayers, prelude::*, window::WindowResizeConstraints};
+use cairnhold_ai::Ai;
 use cairnhold_sim::{
     Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
 };
@@ -37,13 +41,16 @@ use cairnhold_sim::{
 use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
+use ending::EndingPlugin;
 use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
 use menu::MenuPlugin;
 use minimap::MinimapPlugin;
+use neutral::NeutralPlugin;
 use options::{Options, View};
+use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
 use riders::RidersPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
@@ -64,6 +71,10 @@ const SUN: Vec3 = Vec3::new(-8.0, 6.5, -3.0);
 #[derive(Resource)]
 struct Match(Sim);
 
+/// The players run by the computer.
+#[derive(Resource)]
+struct Opponents(Vec<Ai>);
+
 impl Match {
     /// What the player at this computer may see. Everything drawn comes from here.
     fn view(&self) -> cairnhold_sim::View<'_> {
@@ -80,6 +91,7 @@ fn main() -> AppExit {
         }
     };
 
+    let is_scene = options.is_scene();
     let windowless = options.bench || options.screenshot.is_some();
     let mut settings = if windowless {
         // The same picture on every computer.
@@ -123,6 +135,11 @@ fn main() -> AppExit {
             ..default()
         }));
     }
+    let mut opponents = if is_scene {
+        Vec::new()
+    } else {
+        vec![Ai::new(PlayerId(1), options.level.unwrap_or_default())]
+    };
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
         .insert_resource(Match(if options.bench {
@@ -130,9 +147,15 @@ fn main() -> AppExit {
         } else {
             let mut sim = if options.fight {
                 full_armies()
-            } else {
+            } else if is_scene {
                 first_match()
+            } else {
+                Sim::skirmish_in(options.place, 0, [Faction::Valemark, Faction::HollowCourt])
             };
+            sim = sim.with(options.rules);
+            if is_scene {
+                sim.add_neutrals();
+            }
             if options.fight {
                 start_fight(&mut sim);
             }
@@ -146,13 +169,19 @@ fn main() -> AppExit {
                 all.into_iter().for_each(|id| sim.fit_out(id));
             }
             if options.town {
+                // First, as the town spends the money.
+                begin_farm(&mut sim);
                 found_town(&mut sim);
             }
             for _ in 0..options.skip * TICKS_PER_SECOND {
-                sim.step();
+                if sim.ending().is_some() {
+                    break;
+                }
+                cairnhold_ai::step(&mut sim, &mut opponents);
             }
             sim
         }))
+        .insert_resource(Opponents(opponents))
         .add_plugins((
             LoadingPlugin,
             SettingsPlugin { settings },
@@ -166,8 +195,8 @@ fn main() -> AppExit {
             CameraPlugin {
                 // The benchmark's view must not depend on where armies start.
                 start: options.view.or(options.bench.then_some(View {
-                    east: 96.0,
-                    north: 96.0,
+                    east: 188.0,
+                    north: 156.0,
                     distance: 62.0,
                     turn: 0.0,
                 })),
@@ -178,8 +207,12 @@ fn main() -> AppExit {
             },
             TrainingPlugin,
         ))
+        .add_plugins((PowersPlugin, NeutralPlugin))
         .add_systems(Startup, spawn_light)
-        .add_systems(FixedUpdate, step_match.run_if(loaded));
+        .add_systems(
+            FixedUpdate,
+            step_match.run_if(loaded).run_if(ending::goes_on),
+        );
     if !windowless {
         app.add_plugins((
             MenuPlugin {
@@ -188,6 +221,7 @@ fn main() -> AppExit {
                 save: options.quality.is_none(),
             },
             HudPlugin,
+            EndingPlugin,
             MinimapPlugin,
         ));
     }
@@ -197,8 +231,8 @@ fn main() -> AppExit {
     app.run()
 }
 
-/// How a match begins, until matches can be set up: a fortress and two battalions
-/// each, which leaves room to train more.
+/// How a match begins, until matches can be set up: a fortress, two battalions and a
+/// builder each, which leaves room to train more.
 fn first_match() -> Sim {
     set_up(false)
 }
@@ -212,8 +246,8 @@ fn set_up(full: bool) -> Sim {
     let data = GameData::builtin().unwrap_or_else(|error| panic!("{error}"));
     let mut sim = Sim::new(0);
     for (player, [infantry, pikes], east, north, facing) in [
-        (0, ["bridgeward", "reedguard"], 133, 62, 1),
-        (1, ["mossbound", "thornhedge"], 122, 100, -1),
+        (0, ["bridgeward", "reedguard"], 283, 92, 1),
+        (1, ["mossbound", "thornhedge"], 272, 130, -1),
     ] {
         let (player, facing) = (PlayerId(player), Vec2::from_ints(0, facing));
         found_fortress(&mut sim, player);
@@ -241,6 +275,11 @@ fn set_up(full: bool) -> Sim {
         let riders = ["fordlance", "rootstag"][usize::from(player.0)];
         sim.spawn(player, &data.battalions[riders], at, facing);
     }
+    for (player, kind, east, north) in [(0, "fordwright", 284, 74), (1, "rootwright", 286, 152)] {
+        let at = Vec2::from_ints(east, north);
+        let facing = Vec2::from_ints(0, 1);
+        sim.spawn(PlayerId(player), &data.battalions[kind], at, facing);
+    }
     // Gives out the orders, so the camera can start where the army is going.
     sim.step();
     sim
@@ -249,9 +288,9 @@ fn set_up(full: bool) -> Sim {
 /// Puts a player's fortress behind where their army starts.
 fn found_fortress(sim: &mut Sim, player: PlayerId) {
     let (faction, kind, east, north, turns) = if player == PlayerId(0) {
-        (Faction::Valemark, "bridgehold", 146, 30, 2)
+        (Faction::Valemark, "bridgehold", 296, 60, 2)
     } else {
-        (Faction::HollowCourt, "heartwood", 124, 138, 0)
+        (Faction::HollowCourt, "heartwood", 274, 168, 0)
     };
     sim.join(player, faction);
     if let Some(site) = sim.nearest_site(player, kind, Vec2::from_ints(east, north), turns) {
@@ -269,10 +308,10 @@ fn found_town(sim: &mut Sim) {
     let buildings = &sim.data().buildings;
     let kinds: Vec<String> = buildings
         .iter()
-        .filter(|(_, stats)| stats.faction == faction && !stats.haven)
+        .filter(|(_, stats)| stats.faction == faction && !stats.haven && !stats.raised)
         .map(|(kind, _)| kind.clone())
         .collect();
-    let place = Vec2::from_ints(122, 66);
+    let place = Vec2::from_ints(272, 96);
     for kind in kinds {
         if let Some(site) = sim.nearest_site(player, &kind, place, 0) {
             let _ = sim.found(player, &kind, site);
@@ -286,8 +325,25 @@ fn found_town(sim: &mut Sim) {
         .collect();
     for (building, kind) in training {
         sim.order(player, Command::Train { building, kind });
-        let rally = Rally::To(Vec2::from_ints(128, 78));
+        let rally = Rally::To(Vec2::from_ints(278, 108));
         sim.order(player, Command::SetRally { building, rally });
+    }
+}
+
+/// Has the player's builders start a farm.
+fn begin_farm(sim: &mut Sim) {
+    let player = PlayerId(0);
+    let own = sim.battalions().iter().filter(|b| b.owner() == player);
+    let builders: Vec<_> = own.filter(|b| b.is_builder()).map(|b| b.id()).collect();
+    let near = Vec2::from_ints(292, 84);
+    if let Some(site) = sim.nearest_site(player, "millstead", near, 0) {
+        let kind = "millstead".into();
+        let order = Command::Build {
+            builders,
+            kind,
+            site,
+        };
+        sim.order(player, order);
     }
 }
 
@@ -306,8 +362,8 @@ fn start_fight(sim: &mut Sim) {
     }
 }
 
-fn step_match(mut current: ResMut<Match>) {
-    current.0.step();
+fn step_match(mut current: ResMut<Match>, mut opponents: ResMut<Opponents>) {
+    cairnhold_ai::step(&mut current.0, &mut opponents.0);
 }
 
 fn spawn_light(mut commands: Commands) {

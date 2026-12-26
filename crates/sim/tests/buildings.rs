@@ -1,9 +1,12 @@
 //! Placing buildings, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
-    BuildingId, Cell, Command, Destination, Faction, GameData, Map, PlayerId, Refusal, Sim, Site,
-    Vec2,
+    BattalionId, BuildingId, Cell, Command, Destination, Faction, GameData, Map, PlayerId, Refusal,
+    Sim, Site, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -35,12 +38,18 @@ fn enrich(sim: &mut Sim, player: PlayerId) {
 
 fn build(sim: &mut Sim, player: PlayerId, kind: &str, site: Site) {
     enrich(sim, player);
+    let builders = builder(sim, player, site);
     let kind = kind.into();
-    sim.order(player, Command::Build { kind, site });
+    let order = Command::Build {
+        builders,
+        kind,
+        site,
+    };
+    sim.order(player, order);
     sim.step();
 }
 
-fn spawn(sim: &mut Sim, x: i32, y: i32) -> cairnhold_sim::BattalionId {
+fn spawn(sim: &mut Sim, x: i32, y: i32) -> BattalionId {
     let data = GameData::builtin().unwrap();
     let stats = &data.battalions["bridgeward"];
     sim.spawn(US, stats, Vec2::from_ints(x, y), Vec2::from_ints(1, 0))
@@ -52,7 +61,7 @@ fn a_building_goes_up_in_its_build_time() {
     build(&mut sim, US, "millstead", site(10, 10));
     let id = sim.buildings()[0].id();
     assert_eq!(id, BuildingId(0));
-    for _ in 0..15 * 20 - 2 {
+    for _ in 0..22 * 20 - 2 {
         sim.step();
     }
     assert!(!sim.building(id).unwrap().is_finished());
@@ -74,10 +83,11 @@ fn says_why_a_building_cannot_stand_there() {
     assert_eq!(can("millstead", 14, 10), Ok(()), "they may touch");
     assert_eq!(can("rootdelve", 20, 10), Err(Refusal::NotYours));
     assert_eq!(can("no such thing", 20, 10), Err(Refusal::NotYours));
-    assert_eq!(can("millstead", -1, 10), Err(Refusal::OffMap));
+    assert_eq!(can("millstead", 1, 10), Err(Refusal::OffMap), "2 m from it");
+    assert_eq!(can("millstead", 2, 10), Ok(()), "4 m from it");
     assert_eq!(can("millstead", 28, 10), Err(Refusal::BadGround));
     assert_eq!(can("millstead", 13, 13), Err(Refusal::Occupied));
-    assert_eq!(can("millstead", 60, 10), Err(Refusal::EnemyLand));
+    assert_eq!(can("millstead", 60, 10), Ok(()), "beside an enemy");
     assert_eq!(can("millstead", 8, 28), Err(Refusal::SoldiersInTheWay));
     assert_eq!(
         sim.can_build(PlayerId(7), "millstead", site(20, 10)),
@@ -89,13 +99,13 @@ fn says_why_a_building_cannot_stand_there() {
 fn slopes_are_too_steep_somewhere_but_not_everywhere() {
     let sim = on(Map::river_valley(0));
     let count = |wanted| {
-        (0..90)
-            .flat_map(|y| (0..90).map(move |x| site(x, y)))
+        (0..150)
+            .flat_map(|y| (0..180).map(move |x| site(x, y)))
             .filter(|&site| sim.can_build(US, "millstead", site) == wanted)
             .count()
     };
     let (fine, steep) = (count(Ok(())), count(Err(Refusal::TooSteep)));
-    assert!(fine > 1000 && steep > 500, "{fine} fine, {steep} too steep");
+    assert!(fine > 5000 && steep > 500, "{fine} fine, {steep} too steep");
 }
 
 #[test]

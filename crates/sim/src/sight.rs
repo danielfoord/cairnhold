@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Fx, Map, Player, PlayerId,
-    Projectile, Sim, Vec2,
+    Armour, Battalion, BattalionId, Building, BuildingId, CELL_SIZE, CannotTrain, CannotUpgrade,
+    CannotUse, Cell, Chest, Claim, CommandPoints, DamageType, Faction, Forecast, Fx, GameData, Map,
+    Player, PlayerId, PowerEffect, Projectile, Refusal, Sim, Site, Vec2,
 };
 
 /// Ticks between looks around.
@@ -91,6 +92,85 @@ pub struct View<'a> {
 }
 
 impl<'a> View<'a> {
+    /// Whose view it is.
+    pub fn player(&self) -> PlayerId {
+        self.player
+    }
+
+    pub fn faction(&self) -> Option<Faction> {
+        Some(self.sim.player(self.player)?.faction)
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.sim.tick
+    }
+
+    /// The ground. Players know it from the start, but not what was built on it.
+    pub fn map(&self) -> &'a Map {
+        &self.sim.map
+    }
+
+    pub fn data(&self) -> &'a GameData {
+        &self.sim.data
+    }
+
+    pub fn river(&self) -> Forecast {
+        self.sim.river()
+    }
+
+    pub fn money(&self) -> u32 {
+        self.sim.money(self.player)
+    }
+
+    pub fn command_points(&self) -> CommandPoints {
+        self.sim.command_points(self.player)
+    }
+
+    pub fn can_build(&self, kind: &str, site: Site) -> Result<(), Refusal> {
+        self.sim.can_build(self.player, kind, site)
+    }
+
+    /// The land that a new building would get, as far as the player knows.
+    pub fn would_claim(&self, kind: &str, site: Site) -> Option<Claim> {
+        self.sim.claim_among(self.buildings(), kind, site)
+    }
+
+    pub fn can_train(&self, building: BuildingId, kind: &str) -> Result<(), CannotTrain> {
+        self.sim.can_train(self.player, building, kind)
+    }
+
+    /// What the player would pay for a battalion now.
+    pub fn price(&self, kind: &str) -> Option<u32> {
+        self.sim.price(self.player, kind)
+    }
+
+    pub fn can_choose(&self, power: &str) -> Result<(), CannotUse> {
+        self.sim.can_choose(self.player, power)
+    }
+
+    pub fn can_use(&self, power: &str, at: Vec2) -> Result<(), CannotUse> {
+        self.sim.can_use(self.player, power, at)
+    }
+
+    /// The percentage of a type of damage that gets through an armour.
+    pub fn gets_through(&self, kind: DamageType, armour: Armour) -> u32 {
+        self.sim.damage.percent(kind, armour).unwrap_or(100)
+    }
+
+    pub fn can_upgrade(&self, battalion: BattalionId, upgrade: &str) -> Result<(), CannotUpgrade> {
+        self.sim.can_upgrade(self.player, battalion, upgrade)
+    }
+
+    /// Where fortresses can be at the start. Everyone knows the map.
+    pub fn starts(&self) -> impl Iterator<Item = Vec2> + use<> {
+        self.sim.map.place().starts()
+    }
+
+    /// Whether the player has researched an upgrade.
+    pub fn knows(&self, upgrade: &str) -> bool {
+        self.sim.knows(self.player, upgrade)
+    }
+
     fn sight(&self) -> Option<&'a Sight> {
         Some(&self.sim.players.get(&self.player)?.sight)
     }
@@ -145,6 +225,13 @@ impl<'a> View<'a> {
             .or_else(|| self.sight()?.remembered.get(&id))
     }
 
+    /// Chests in sight.
+    pub fn chests(&self) -> impl Iterator<Item = &'a Chest> + use<'a> {
+        let view = *self;
+        let all = view.sim.chests.iter();
+        all.filter(move |chest| view.sees(chest.at))
+    }
+
     /// Shots from or at places in sight.
     pub fn projectiles(&self) -> impl Iterator<Item = &'a Projectile> + use<'a> {
         let view = *self;
@@ -174,6 +261,18 @@ impl Sim {
         }
     }
 
+    /// Lets all players know what belongs to nobody, as they know the map.
+    pub(crate) fn show_neutrals(&mut self) {
+        for player in self.players.values_mut() {
+            for building in &self.buildings {
+                if building.owner == PlayerId::NOBODY {
+                    let copy = building.clone();
+                    player.sight.remembered.insert(building.id, copy);
+                }
+            }
+        }
+    }
+
     /// Updates what everyone sees and remembers.
     pub(crate) fn look(&mut self) {
         let map = &self.map;
@@ -191,6 +290,12 @@ impl Sim {
             for building in self.buildings.iter().filter(|b| b.owner == id) {
                 let middle = building.site.middle(building.stats.size);
                 sight.see_around(map, middle, building.stats.sight);
+            }
+            for zone in self.zones.iter().filter(|zone| zone.owner == id) {
+                let power = self.data.powers.get(&zone.power);
+                if power.is_some_and(|p| matches!(p.does, PowerEffect::Reveal { .. })) {
+                    sight.see_around(map, zone.at, zone.range);
+                }
             }
             let mut remembered = std::mem::take(&mut sight.remembered);
             // Those that are gone from a place in sight.

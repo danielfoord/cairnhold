@@ -185,6 +185,17 @@ fn point((x, y): (i32, i32)) -> Vec2 {
 fn command(sim: &mut Sim) {
     let mut orders = Vec::new();
     for battalion in sim.battalions() {
+        // They use what they have, as a player would.
+        let (player, battalions) = (battalion.owner(), vec![battalion.id()]);
+        if battalion.fighting() && battalion.can_poison() == Some(true) {
+            orders.push((player, Command::PoisonBlades { battalions }));
+        } else if battalion.can_shoot_poison() == Some(true)
+            && let Some(target) = battalion.target().filter(|_| !battalion.fighting())
+        {
+            orders.push((player, Command::ShootPoison { battalions, target }));
+        } else if battalion.can_swap() && !battalion.has_bow_out() {
+            orders.push((player, Command::SwapWeapons { battalions }));
+        }
         let idle = battalion.destination().is_none() && battalion.target().is_none();
         if !idle || battalion.is_routed() {
             continue;

@@ -1,9 +1,10 @@
-//! Morale: battalions break and run before they are all dead, and may rally.
+//! Morale: battalions break and run before they are all dead, and may rally. Only in
+//! matches with this rule.
 
 use std::sync::Arc;
 
 use crate::path::FlowField;
-use crate::{Battalion, Cell, Destination, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{Battalion, Cell, Destination, Fx, PlayerId, Sim, Stance, TICKS_PER_SECOND, Vec2};
 
 /// What it costs to lose a whole battalion, spread over its soldiers. More than
 /// most have, so they break before the end.
@@ -52,6 +53,13 @@ impl Battalion {
 impl Sim {
     /// Settles what the tick did to everyone's morale.
     pub(crate) fn feel(&mut self) {
+        if !self.house_rules.morale {
+            for battalion in &mut self.battalions {
+                battalion.shock = Fx::ZERO;
+                battalion.calm += 1;
+            }
+            return;
+        }
         let leaders: Vec<(PlayerId, Vec2, Fx)> = self
             .battalions
             .iter()
@@ -65,8 +73,8 @@ impl Sim {
             .map(|b| (b.owner, b.position))
             .collect();
         for battalion in &mut self.battalions {
-            // An engine is worked until nobody is left.
-            if battalion.stats.crewed {
+            // An engine is worked until nobody is left, and builders just work.
+            if battalion.stats.crewed || battalion.stats.builds {
                 continue;
             }
             let at = battalion.position;
@@ -76,6 +84,9 @@ impl Sim {
             let full = battalion.full_morale();
             let shock = std::mem::take(&mut battalion.shock);
             let shock = if inspired { shock * Fx::HALF } else { shock };
+            let steady = battalion.led.is_some_and(|led| led.steady);
+            let holds = steady && battalion.stance == Stance::Hold;
+            let shock = if holds { Fx::ZERO } else { shock };
             battalion.morale = (battalion.morale - shock).max(Fx::ZERO);
             battalion.calm += 1;
 
@@ -111,7 +122,7 @@ impl Sim {
             .map(|b| (b.owner, b.position))
             .collect();
         for battalion in &mut self.battalions {
-            let due = battalion.destination.is_none() || self.tick.is_multiple_of(NEW_WAY);
+            let due = battalion.destination.is_none() || battalion.is_turn(self.tick, NEW_WAY);
             if !battalion.routed || !due {
                 continue;
             }

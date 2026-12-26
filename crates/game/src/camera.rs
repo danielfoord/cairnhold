@@ -60,7 +60,7 @@ impl Goal {
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         let map = app.world().resource::<Match>().0.map();
-        let at = army_middle(&app.world().resource::<Match>().0).unwrap_or(map_size(map) / 2.0);
+        let at = first_sight(&app.world().resource::<Match>().0).unwrap_or(map_size(map) / 2.0);
         let start = self.start.unwrap_or(View {
             east: at.x,
             north: at.y,
@@ -89,12 +89,23 @@ impl Plugin for CameraPlugin {
     }
 }
 
+/// Where the player looks first: at their army if they have one already, or else at
+/// their fortress.
+fn first_sight(sim: &Sim) -> Option<Vec2> {
+    army_middle(sim).or_else(|| {
+        let mut own = sim.buildings().iter().filter(|b| b.owner() == PLAYER);
+        let at = own.find(|b| b.stats().haven)?.position();
+        Some(Vec2::new(at.x.to_f32(), at.y.to_f32()))
+    })
+}
+
 /// The middle of where the player's battalions stand or are going, if there are any.
+/// Builders don't count.
 fn army_middle(sim: &Sim) -> Option<Vec2> {
     let own: Vec<Vec2> = sim
         .battalions()
         .iter()
-        .filter(|battalion| battalion.owner() == PLAYER)
+        .filter(|battalion| battalion.owner() == PLAYER && !battalion.is_builder())
         .map(|battalion| {
             battalion
                 .destination()
@@ -238,6 +249,8 @@ fn place(
 
 #[cfg(test)]
 mod tests {
+    use cairnhold_sim::{Faction, Place};
+
     use super::*;
 
     fn focus(x: f32, y: f32, distance: f32, turn: f32) -> Focus {
@@ -249,10 +262,25 @@ mod tests {
     }
 
     #[test]
+    fn a_match_starts_at_the_players_own_fortress() {
+        for place in Place::ALL {
+            let sim = Sim::skirmish_in(place, 0, [Faction::Valemark, Faction::HollowCourt]);
+            let start = place.starts().next().unwrap();
+            let start = Vec2::new(start.x.to_f32(), start.y.to_f32());
+            let at = first_sight(&sim).unwrap();
+            assert!(at.distance(start) < 2.0, "{place:?}: {at} for {start}");
+            // The edge of the map doesn't push the view away.
+            assert_eq!(focus(at.x, at.y, 50.0, 0.0).limited(sim.map()).at, at);
+        }
+        assert_eq!(first_sight(&Sim::new(0)), None);
+    }
+
+    #[test]
     fn starts_at_the_players_own_army() {
         let sim = crate::first_match();
         let middle = army_middle(&sim).unwrap();
-        for battalion in sim.battalions() {
+        assert_eq!(first_sight(&sim), Some(middle));
+        for battalion in sim.battalions().iter().filter(|b| !b.is_builder()) {
             let at = Vec2::new(
                 battalion.position().x.to_f32(),
                 battalion.position().y.to_f32(),

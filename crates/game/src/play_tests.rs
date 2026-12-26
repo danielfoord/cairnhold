@@ -12,18 +12,21 @@ use bevy::{
     window::{CursorMoved, PrimaryWindow, WindowEvent},
     winit::WinitPlugin,
 };
-use cairnhold_sim::{BattalionId, BuildingId, Rally, Sim, Stance};
+use cairnhold_sim::{BattalionId, BuildingId, PlayerId, Rally, Sim, Stance};
 
 use crate::{
     Match,
-    buildings::{BuildingsPlugin, Choice},
+    buildings::{BuildingsPlugin, Choice, IdleButton},
     camera::{CameraPlugin, Goal},
+    ending::{self, EndingPlugin},
     hud::{HudPlugin, SMALLEST, Solid, Tip},
     loading::{Loading, MakeWorld},
     menu::MenuPlugin,
     minimap::{MinimapPlugin, Surface},
+    powers::{Aiming, PowerButton, PowersPlugin, Toggle},
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
+    soldiers::Drawn,
     training::{Action, TrainingPlugin},
     walls::DrawnWall,
 };
@@ -72,6 +75,8 @@ impl Game {
                     save: false,
                 },
                 HudPlugin,
+                EndingPlugin,
+                PowersPlugin,
                 MinimapPlugin,
             ));
         app.finish();
@@ -208,16 +213,26 @@ fn everything_fits_in_small_and_large_windows() {
         Vec2::new(1920.0, 1080.0),
         Vec2::new(3440.0, 1440.0),
     ] {
-        let (sim, own) = busy_match();
+        let (mut sim, own) = busy_match();
+        // Has every ability from the start.
+        let mut hero = sim.data().battalions["ysolde_fenn"].clone();
+        let all = hero.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
+        all.for_each(|ability| ability.level = 1);
+        let at = sim.battalions()[0].position();
+        let hero = sim.spawn(PLAYER, &hero, at, cairnhold_sim::Vec2::from_ints(1, 0));
         let kinds = ["muster_hall", "hammer_mill", "bridgehold", "millstead"];
         let buildings = kinds.map(|kind| Some(own_building(&sim, kind)));
         let mut game = Game::new(sim, size);
         let window = Rect::from_corners(Vec2::ZERO, size).inflate(0.5);
         let inside = |outer: Rect, inner: Rect| outer.union(inner) == outer;
         let mut selections = vec![(vec![], None), (own[..2].to_vec(), None), (own, None)];
+        selections.push((vec![hero], None));
         selections.extend(buildings.map(|building| (vec![], building)));
         for (battalions, building) in selections {
             game.select(&battalions, building);
+            // The list of powers is open for some of them.
+            let (_, toggle) = game.places::<Toggle>()[0];
+            game.click(toggle.center(), MouseButton::Left);
             let case = format!("{} and {building:?} at {size}", battalions.len());
             let panels = game.places::<Solid>();
             assert!(panels.len() >= 3, "{case}: {}", panels.len());
@@ -266,7 +281,7 @@ fn the_small_map_moves_the_view_and_the_selection() {
         let (_, map) = game.places::<Surface>()[0];
         // Three quarters of the way east and north.
         let at = map.min + map.size() * Vec2::new(0.75, 0.25);
-        let near = |at: Vec2| at.distance(Vec2::splat(144.0)) < 2.0;
+        let near = |at: Vec2| at.distance(Vec2::new(282.0, 234.0)) < 2.0;
 
         game.click(at, MouseButton::Left);
         let goal = game.0.world().resource::<Goal>().at();
@@ -278,7 +293,7 @@ fn the_small_map_moves_the_view_and_the_selection() {
         let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
         let to = Vec2::new(to.x.to_f32(), to.y.to_f32());
         // Beside it if it can't be reached.
-        assert!(to.distance(Vec2::splat(144.0)) < 20.0, "{to}");
+        assert!(to.distance(Vec2::new(282.0, 234.0)) < 20.0, "{to}");
     }
 }
 
@@ -319,9 +334,46 @@ fn clicks_on_buttons_give_orders() {
     assert!(matches!(rally, Some(Rally::To(_))), "{rally:?}");
 }
 
+fn idle(game: &Game) -> Vec<BattalionId> {
+    let idle = crate::selection::idle_builders(game.sim());
+    idle.map(|b| b.id()).collect()
+}
+
+#[test]
+fn a_button_finds_the_idle_builder_who_then_repairs_what_is_clicked() {
+    let (mut sim, _) = busy_match();
+    let hall = own_building(&sim, "muster_hall");
+    let attack = cairnhold_sim::Attack {
+        damage: cairnhold_sim::Fx::from_int(500),
+        kind: cairnhold_sim::DamageType::Siege,
+    };
+    sim.hurt_building(hall, attack);
+    let mut game = Game::new(sim, SMALLEST);
+    let builders = idle(&game);
+    assert_eq!(builders.len(), 1);
+    let (_, button) = game.places::<IdleButton>()[0];
+    game.click(button.center(), MouseButton::Left);
+    let selected = game.0.world().resource::<Selection>().battalions().clone();
+    assert!(selected.iter().eq(&builders));
+
+    let works_on = |game: &Game| game.sim().battalion(builders[0]).unwrap().works_on();
+    for y in 0..12 {
+        for x in 0..14 {
+            let at = Vec2::new(280.0 + x as f32 * 40.0, 120.0 + y as f32 * 32.0);
+            game.click(at, MouseButton::Right);
+            if works_on(&game) == Some(hall) {
+                return;
+            }
+        }
+    }
+    panic!("nobody went to the hall");
+}
+
 #[test]
 fn a_building_goes_where_it_is_put() {
     let mut game = Game::new(crate::first_match(), SMALLEST);
+    let builders = idle(&game);
+    game.select(&builders, None);
     let world = game.0.world_mut();
     let mut choices = world.query::<(Entity, &Choice)>();
     let found = choices
@@ -352,6 +404,8 @@ fn a_building_goes_where_it_is_put() {
         if count(&game) > before {
             let built = game.sim().buildings().last().unwrap();
             assert_eq!((built.kind(), built.owner()), ("millstead", PLAYER));
+            let builder = game.sim().battalion(builders[0]).unwrap();
+            assert_eq!(builder.works_on(), Some(built.id()));
             return;
         }
     }
@@ -361,6 +415,8 @@ fn a_building_goes_where_it_is_put() {
 #[test]
 fn a_wall_goes_up_along_a_drag() {
     let mut game = Game::new(crate::first_match(), SMALLEST);
+    let builders = idle(&game);
+    game.select(&builders, None);
     let world = game.0.world_mut();
     let mut choices = world.query::<(Entity, &Choice)>();
     let found = choices.iter(world).find(|(_, choice)| choice.0 == "wall");
@@ -378,7 +434,7 @@ fn a_wall_goes_up_along_a_drag() {
     let walls = game.sim().buildings().iter().filter(|b| b.stats().wall);
     let walls = walls.count() as u32;
     assert!(walls > 3, "{walls} pieces");
-    assert_eq!(money - game.sim().money(PLAYER), walls * 25);
+    assert_eq!(money - game.sim().money(PLAYER), walls * 15);
     let world = game.0.world_mut();
     let mut drawn = world.query::<&DrawnWall>();
     assert_eq!(drawn.iter(world).count() as u32, walls);
@@ -388,7 +444,7 @@ fn a_wall_goes_up_along_a_drag() {
 fn a_click_locks_a_gate() {
     use cairnhold_sim::{Cell, Site};
     let mut sim = crate::first_match();
-    let corner = Cell::new(62, 34);
+    let corner = Cell::new(137, 49);
     let gate = sim.found(PLAYER, "gate", Site { corner, turns: 0 });
     let gate = gate.unwrap();
     let mut game = Game::new(sim, SMALLEST);
@@ -404,18 +460,18 @@ fn a_click_locks_a_gate() {
 fn a_right_click_on_a_wall_sends_soldiers_onto_it() {
     use cairnhold_sim::{Cell, Site, WALL_TOP};
     let mut sim = crate::first_match();
-    sim.found_wall(PLAYER, "wall", Cell::new(56, 34), Cell::new(70, 34));
-    let corner = Cell::new(62, 32);
+    sim.found_wall(PLAYER, "wall", Cell::new(131, 49), Cell::new(145, 49));
+    let corner = Cell::new(137, 47);
     sim.found(PLAYER, "stairs", Site { corner, turns: 0 })
         .unwrap();
     let own = sim.battalions()[0].id();
     let mut game = Game::new(sim, SMALLEST);
     game.select(&[own], None);
-    let top = crate::walls::standing_height(game.sim().map(), 121.0, 69.0);
+    let top = crate::walls::standing_height(game.sim().map(), 271.0, 99.0);
     let world = game.0.world_mut();
     let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
     let (camera, eye) = cameras.single(world).unwrap();
-    let at = camera.world_to_viewport(eye, Vec3::new(121.0, top - 0.5, -69.0));
+    let at = camera.world_to_viewport(eye, Vec3::new(271.0, top - 0.5, -99.0));
     game.click(at.unwrap(), MouseButton::Right);
     let to = game.sim().battalion(own).unwrap().destination().unwrap().at;
     assert_eq!(
@@ -423,4 +479,145 @@ fn a_right_click_on_a_wall_sends_soldiers_onto_it() {
         WALL_TOP,
         "{to:?}"
     );
+}
+
+#[test]
+fn a_power_is_chosen_aimed_and_used() {
+    let mut game = Game::new(crate::first_match(), SMALLEST);
+    let power = |game: &mut Game, wanted: &str| {
+        let buttons = game.places::<PowerButton>();
+        let world = game.0.world();
+        let found = buttons
+            .iter()
+            .find(|(button, _)| world.get::<PowerButton>(*button).unwrap().0 == wanted);
+        found.map(|(_, place)| place.center())
+    };
+    assert_eq!(power(&mut game, "clear_springs"), None, "closed");
+    let (_, toggle) = game.places::<Toggle>()[0];
+    game.click(toggle.center(), MouseButton::Left);
+    let springs = power(&mut game, "clear_springs").unwrap();
+    game.click(springs, MouseButton::Left);
+    assert!(game.sim().has_power(PLAYER, "clear_springs"));
+    assert_eq!(game.sim().points(PLAYER), 0);
+    // Another click aims it. A right click gives up.
+    let aims = |game: &Game| game.0.world().resource::<Aiming>().0.is_some();
+    game.click(springs, MouseButton::Left);
+    assert!(aims(&game));
+    let ground = Vec2::new(640.0, 300.0);
+    game.click(ground, MouseButton::Right);
+    assert!(!aims(&game));
+    let ready = |game: &Game| game.sim().power_ready_in(PLAYER, "clear_springs");
+    assert_eq!(ready(&game), cairnhold_sim::Fx::ZERO);
+    game.click(springs, MouseButton::Left);
+    game.click(ground, MouseButton::Left);
+    assert!(ready(&game) > cairnhold_sim::Fx::ZERO);
+    assert!(!aims(&game));
+}
+
+#[test]
+fn poison_is_aimed_at_an_enemy_with_a_click() {
+    let mut sim = crate::first_match();
+    let archers = sim.data().battalions["burrcaster"].clone();
+    let north = cairnhold_sim::Vec2::from_ints(0, 1);
+    let own = sim.battalions().iter().find(|b| b.owner() == PLAYER);
+    let near = own.unwrap().position();
+    let id = sim.spawn(PLAYER, &archers, near, north);
+    let ahead = near + north * cairnhold_sim::Fx::from_int(20);
+    let enemy = sim.data().battalions["bridgeward"].clone();
+    let enemy = sim.spawn(PlayerId(1), &enemy, ahead, north);
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[id], None);
+    // Soldiers aren't drawn here, so one stands in for the enemy.
+    let ground = Vec2::new(640.0, 300.0);
+    let world = game.0.world_mut();
+    let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
+    let (camera, eye) = cameras.single(world).unwrap();
+    let chest = camera
+        .viewport_to_world(eye, ground)
+        .unwrap()
+        .get_point(40.0);
+    let place = Transform::from_translation(chest - Vec3::Y);
+    world.spawn((Drawn::for_test(0, enemy, 0.0, None), place));
+    game.wait();
+
+    let aims = |game: &Game| game.0.world().resource::<Aiming>().0.is_some();
+    let button = game.button(&Action::Volley);
+    game.click(button, MouseButton::Left);
+    assert!(aims(&game));
+    game.click(Vec2::new(300.0, 300.0), MouseButton::Left);
+    assert!(aims(&game), "nobody is there");
+    let can = |game: &Game| game.sim().battalion(id).unwrap().can_shoot_poison();
+    assert_eq!(can(&game), Some(true));
+    game.click(ground, MouseButton::Left);
+    assert!(!aims(&game));
+    assert_eq!(game.sim().battalion(id).unwrap().target(), Some(enemy));
+    assert_eq!(can(&game), Some(false));
+}
+
+#[test]
+fn an_outpost_is_taken_with_a_click() {
+    let mut sim = crate::first_match();
+    let size = sim.data().buildings["toll_post"].size;
+    let own = sim.battalions().iter().find(|b| b.owner() == PLAYER);
+    let battalion = own.unwrap().id();
+    let near = own.unwrap().position();
+    let site = sim.nearest_site(PlayerId::NOBODY, "toll_post", near, 0);
+    let post = sim
+        .found(PlayerId::NOBODY, "toll_post", site.unwrap())
+        .unwrap();
+    let middle = site.unwrap().middle(size);
+    sim.reveal_map(PLAYER);
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[battalion], None);
+    // On the small map, as it may be out of view.
+    let (_, map) = game.places::<Surface>()[0];
+    let whole = game.sim().map().size();
+    let part = Vec2::new(
+        middle.x.to_f32() / whole.x.to_f32(),
+        1.0 - middle.y.to_f32() / whole.y.to_f32(),
+    );
+    game.click(map.min + map.size() * part, MouseButton::Right);
+    for _ in 0..30 * 20 {
+        game.0.world_mut().resource_mut::<Match>().0.step();
+    }
+    assert_eq!(game.sim().building(post).unwrap().owner(), PLAYER);
+}
+
+#[test]
+fn a_match_ends_with_a_summary() {
+    for (who, word) in [(PlayerId(1), "Victory"), (PLAYER, "Defeat")] {
+        let mut sim = crate::first_match();
+        sim.order(who, cairnhold_sim::Command::Surrender);
+        let mut game = Game::new(sim, SMALLEST);
+        let words = |game: &mut Game| -> Vec<String> {
+            let texts = game.places::<Text>();
+            let world = game.0.world();
+            let text = |(text, _): &(Entity, Rect)| world.get::<Text>(*text).unwrap().0.clone();
+            texts.iter().map(text).collect()
+        };
+        assert!(game.places::<ending::Action>().is_empty(), "too early");
+        game.0.world_mut().resource_mut::<Match>().0.step();
+        game.wait();
+        let shown = words(&mut game);
+        for wanted in [word, "Battalions trained", "Money earned", "Soldiers lost"] {
+            assert!(
+                shown.iter().any(|text| text == wanted),
+                "{wanted}: {shown:?}"
+            );
+        }
+        let window = Rect::from_corners(Vec2::ZERO, SMALLEST);
+        let buttons = game.places::<ending::Action>();
+        assert_eq!(buttons.len(), 2);
+        for (_, place) in &buttons {
+            assert_eq!(window.union(*place), window, "{place:?} is cut off");
+        }
+        let world = game.0.world();
+        let is_look = |button: &&(Entity, Rect)| {
+            world.get::<ending::Action>(button.0) == Some(&ending::Action::Look)
+        };
+        let look = buttons.iter().find(is_look).unwrap().1.center();
+        game.click(look, MouseButton::Left);
+        assert!(game.places::<ending::Action>().is_empty(), "still open");
+        assert!(!words(&mut game).iter().any(|text| text == word));
+    }
 }

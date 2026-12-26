@@ -287,7 +287,8 @@ mod tests {
                 ("weirbow", 1),
             ]),
             army(&[("weirbow", 9)]),
-            army(&[("bridgeward", 1), ("fordlance", 3)]),
+            // In this order: with the riders at the other end it loses to a swarm.
+            army(&[("fordlance", 3), ("bridgeward", 1)]),
         ];
         let court = [
             army(&[("mossbound", 23)]),

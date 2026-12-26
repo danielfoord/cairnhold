@@ -1,4 +1,5 @@
-//! The river floods and freezes, which shuts and opens ways across it.
+//! The river floods and freezes, which shuts and opens ways across it. Only in matches
+//! with this rule.
 
 use serde::Deserialize;
 
@@ -75,7 +76,20 @@ impl Cycle {
 
 impl Sim {
     pub fn river(&self) -> Forecast {
+        if !self.house_rules.floods {
+            return Forecast {
+                now: River::Calm,
+                next: River::Calm,
+                left: u32::MAX,
+                nearness: Fx::ZERO,
+            };
+        }
         self.data.rules.river.at(self.tick)
+    }
+
+    /// Whether there is a river that ever changes.
+    pub fn floods(&self) -> bool {
+        self.house_rules.floods && self.map.has_river()
     }
 
     /// Changes the river when it is time, and what that does to those in it:

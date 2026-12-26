@@ -2,7 +2,7 @@
 
 An original fantasy real-time strategy game, written in Rust with Bevy.
 
-Five powers fight over a river country. The river floods and freezes during a
+Five powers fight over a river country. The river can flood and freeze during a
 match, opening and closing the routes across it, and each faction wants it in a
 different state.
 
@@ -58,6 +58,9 @@ disk. Later builds take seconds.
   and count who wins.
 - `task headless -- --levels 3`: the same between the levels of computer players.
   Whole matches take `--map highland` too.
+- `--morale` and `--floods`, for `task run --` and whole matches: battalions who lose too
+  many run away for a while, and the river floods and freezes. BFME2 has neither, so
+  matches don't either without these.
 - `task bench`: measure frame and tick times with 1,000 marching soldiers.
 - `task bench:all`: the same, with each graphics preset.
 - `task run -- --quality low`: play with a graphics preset: `low`, `medium` or `high`.
@@ -84,8 +87,8 @@ disk. Later builds take seconds.
   Shift places another, and Escape or a right click cancels.
 - Walls: pick Wall from the same list, then drag from one end to the other
 - Gates: pick Gate, then click a wall. Click a gate to lock it
-- The river: the line at the top tells when the fords flood and when the river freezes.
-  Get off the ice before it breaks
+- The river, in matches with `--floods`: the line at the top tells when the fords flood
+  and when the river freezes. Get off the ice before it breaks
 - Soldiers on walls: build Stairs against the wall, then right click its top
 - Train: click a building, then pick from the list at the bottom right. Right click
   the ground or a battalion to say where new ones go.

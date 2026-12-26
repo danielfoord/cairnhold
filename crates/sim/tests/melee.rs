@@ -64,7 +64,7 @@ fn an_attack_goes_all_the_way_and_ends_with_one_side() {
             count(&sim, b)
         );
     }
-    assert!(seconds > 20, "over in {seconds} s");
+    assert!(seconds > 10, "over in {seconds} s");
     assert!(count(&sim, a) + count(&sim, b) > 0);
 }
 

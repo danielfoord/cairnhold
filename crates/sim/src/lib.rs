@@ -16,6 +16,7 @@ mod fixed;
 mod gate;
 mod hash;
 mod hero;
+mod house_rules;
 mod map;
 mod morale;
 mod neutral;
@@ -53,6 +54,7 @@ pub use ending::{Ending, Tally};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use hero::{Ability, Effect, HeroStats, Led, Return};
+pub use house_rules::HouseRules;
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
 pub use neutral::{Chest, Hold, Lair, Outpost};
 pub use place::Place;
@@ -98,6 +100,7 @@ pub struct Player {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Sim {
     seed: u64,
+    house_rules: HouseRules,
     tick: u64,
     rng: Rng,
     map: Map,
@@ -134,6 +137,7 @@ impl Sim {
     pub fn on_map(seed: u64, map: Map) -> Self {
         Self {
             seed,
+            house_rules: HouseRules::default(),
             tick: 0,
             rng: Rng::new(seed),
             map,

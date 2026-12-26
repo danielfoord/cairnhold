@@ -63,7 +63,7 @@ buildings and all armour, and fails if ours differ. Change it only when the sour
 - With fewer of its crew left, an engine is slower. When the last falls, it is lost.
 - The Valemark has rams, though the men there have none, and builds them and
   Spanbreakers at the Hammer Mill.
-- Morale and rout. It has nothing like them, and they end fights sooner.
+- Morale and rout. It has nothing like them, so matches only have them with `--morale`.
 - The time a charge takes to build up doesn't use its numbers yet.
 - The files don't say how the two numbers for blows from behind go together. We multiply
   them. We leave out `FlankedDelay`, as we don't know what it does.
@@ -221,7 +221,7 @@ Marshal Ysolde Fenn's abilities, after Boromir's:
 | 7 | Drill | Battalions within 15 m gain 50 experience | 180 s |
 
 Ours alone: the horn lasts 10 s for enemies in the river, and battalions that the marshal leads
-lose no morale while they are told to hold. Drill is centred on the marshal, where the source
+lose no morale while they are told to hold, in matches that have it. Drill is centred on the marshal, where the source
 picks a place up to 20 m away.
 
 The Antler Regent's abilities, after the Goblin King's:
@@ -326,7 +326,7 @@ Ours alone:
 
 - Theirs start from hubs, which cost 130 each, and ours don't need any.
 - Stairs cost and take as much as the 4 m of wall they stand against.
-- The river is calm for 180 seconds, in flood for 45, calm for 180 and frozen for 60,
+- The river stays calm unless a match has `--floods`. Then it is calm for 180 seconds, in flood for 45, calm for 180 and frozen for 60,
   over and over. Players see each change coming, and it counts as near 30 seconds
   before.
 - When the ice breaks, soldiers over deep water are lost. When a flood comes, soldiers

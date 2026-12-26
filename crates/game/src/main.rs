@@ -149,6 +149,7 @@ fn main() -> AppExit {
             } else {
                 Sim::skirmish_in(options.place, 0, [Faction::Valemark, Faction::HollowCourt])
             };
+            sim = sim.with(options.rules);
             if is_scene {
                 sim.add_neutrals();
             }

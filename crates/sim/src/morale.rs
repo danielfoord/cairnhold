@@ -1,4 +1,5 @@
-//! Morale: battalions break and run before they are all dead, and may rally.
+//! Morale: battalions break and run before they are all dead, and may rally. Only in
+//! matches with this rule.
 
 use std::sync::Arc;
 
@@ -52,6 +53,13 @@ impl Battalion {
 impl Sim {
     /// Settles what the tick did to everyone's morale.
     pub(crate) fn feel(&mut self) {
+        if !self.house_rules.morale {
+            for battalion in &mut self.battalions {
+                battalion.shock = Fx::ZERO;
+                battalion.calm += 1;
+            }
+            return;
+        }
         let leaders: Vec<(PlayerId, Vec2, Fx)> = self
             .battalions
             .iter()

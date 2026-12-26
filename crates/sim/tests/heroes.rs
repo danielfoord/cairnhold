@@ -1,8 +1,8 @@
 //! Heroes, through the public interface.
 
 use cairnhold_sim::{
-    Attack, BattalionId, BuildingId, CannotTrain, Cell, Command, DamageType, Faction, Fx, Map,
-    PlayerId, Sim, Site, Stance, TICKS_PER_SECOND, Vec2,
+    Attack, BattalionId, BuildingId, CannotTrain, Cell, Command, DamageType, Faction, Fx,
+    HouseRules, Map, PlayerId, Sim, Site, Stance, TICKS_PER_SECOND, Vec2,
 };
 
 const US: PlayerId = PlayerId(0);
@@ -256,7 +256,11 @@ fn a_locked_ability_does_nothing() {
 
 #[test]
 fn held_battalions_near_the_marshal_keep_their_morale() {
-    let (mut sim, _) = town();
+    let (sim, _) = town();
+    let mut sim = sim.with(HouseRules {
+        morale: true,
+        ..HouseRules::default()
+    });
     master(&mut sim, 100, 100);
     let [holds, roams] = [92, 108].map(|x| put(&mut sim, US, "bridgeward", x, 100));
     let (battalions, stance) = (vec![holds], Stance::Hold);

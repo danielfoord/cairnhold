@@ -118,9 +118,7 @@ impl Sim {
         let Some((cost, seconds)) = price.zip(self.train_time(player, kind)) else {
             return;
         };
-        if let Some(player) = self.players.get_mut(&player) {
-            player.money -= cost;
-        }
+        self.pay(player, cost);
         if let Some(building) = self.own_building(player, building) {
             building.queue.push(Training {
                 kind: kind.into(),
@@ -140,7 +138,7 @@ impl Sim {
             return;
         }
         let paid = building.queue.remove(place).paid;
-        self.grant(player, paid);
+        self.refund(player, paid);
     }
 
     pub(crate) fn set_rally(&mut self, player: PlayerId, building: BuildingId, rally: Rally) {
@@ -199,6 +197,7 @@ impl Sim {
             let rally = building.rally;
             let id = self.spawn(owner, &stats, door + facing * Fx::from_int(3), facing);
             self.recall(owner, &kind);
+            self.count(owner, |tally| tally.trained += 1);
             let at = match rally {
                 Some(Rally::To(at)) => Some(at),
                 Some(Rally::Join(other)) => self.battalion(other).map(|b| b.position),

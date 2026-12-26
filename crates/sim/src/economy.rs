@@ -176,6 +176,7 @@ impl Sim {
                 building.learn(earned);
                 if let Some(player) = self.players.get_mut(&building.owner) {
                     player.money += earned;
+                    player.tally.earned += earned;
                 }
             }
         }

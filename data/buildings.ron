@@ -13,6 +13,7 @@
         bounty: 1250,
         sight: 80.0,
         size: (8, 8),
+        keeps_alive: true,
         income: Some((amount: 25, every: 6.0)),
         command_points: 100,
         haven: true,
@@ -47,6 +48,7 @@
         award: 50,
         bounty: 75,
         size: (5, 4),
+        keeps_alive: true,
         trains: ["bridgeward", "reedguard"],
         ranks: [
             (cost: 150, time: 30.0, award: 60, health: 1500, speed: 110),
@@ -63,6 +65,7 @@
         award: 50,
         bounty: 75,
         size: (5, 4),
+        keeps_alive: true,
         trains: ["weirbow"],
         researches: ["pitch_arrows"],
         ranks: [
@@ -81,6 +84,7 @@
         award: 50,
         bounty: 125,
         size: (6, 4),
+        keeps_alive: true,
         trains: ["fordlance"],
         ranks: [
             (cost: 500, time: 30.0, award: 60, health: 1500, speed: 110),
@@ -150,6 +154,7 @@
         bounty: 1250,
         sight: 80.0,
         size: (8, 8),
+        keeps_alive: true,
         income: Some((amount: 25, every: 6.0)),
         command_points: 100,
         haven: true,
@@ -184,6 +189,7 @@
         award: 50,
         bounty: 100,
         size: (4, 4),
+        keeps_alive: true,
         trains: ["mossbound", "burrcaster"],
         ranks: [
             (cost: 150, time: 30.0, award: 60, health: 1500, speed: 110),
@@ -200,6 +206,7 @@
         award: 50,
         bounty: 175,
         size: (4, 4),
+        keeps_alive: true,
         trains: ["thornhedge", "stonebough"],
         ranks: [
             (cost: 300, time: 30.0, award: 60, health: 1500, speed: 110),
@@ -217,6 +224,7 @@
         award: 50,
         bounty: 150,
         size: (5, 5),
+        keeps_alive: true,
         trains: ["rootstag"],
         ranks: [
             (cost: 500, time: 30.0, award: 60, health: 1500, speed: 110),

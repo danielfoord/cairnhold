@@ -285,6 +285,10 @@ impl Sim {
             .collect();
         for (by, owner, award, bounty) in lessons {
             self.teach(by, owner, Fx::from_int(award as i32), bounty);
+            let besieger = self.battalion(by).map(|b| b.owner).filter(|b| *b != owner);
+            if let Some(besieger) = besieger {
+                self.count(besieger, |tally| tally.razed += 1);
+            }
         }
     }
 
@@ -301,6 +305,12 @@ impl Sim {
             return;
         }
         self.teach_besiegers(&fallen);
+        for building in self.buildings.iter().filter(|b| fallen.contains(&b.id)) {
+            let owner = self.players.get_mut(&building.owner);
+            if let Some(owner) = owner.filter(|_| !building.sold) {
+                owner.tally.lost += 1;
+            }
+        }
         let treasures = self.treasures(&fallen);
         let gone = self.buildings.iter().filter(|b| fallen.contains(&b.id));
         let (mut cells, mut rubble) = (Vec::new(), Vec::new());
@@ -352,7 +362,7 @@ impl Sim {
         }
         building.sold = true;
         building.health = Fx::ZERO;
-        self.grant(player, price);
+        self.reward(player, price);
     }
 
     /// Continues repairs, and heals buildings that are left alone.

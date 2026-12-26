@@ -270,13 +270,14 @@ impl Sim {
             None => None,
         };
         if let Some(cost) = cost {
-            self.grant(player, cost);
+            self.refund(player, cost);
         }
     }
 
     pub(crate) fn pay(&mut self, player: PlayerId, cost: u32) {
         if let Some(player) = self.players.get_mut(&player) {
             player.money -= cost;
+            player.tally.spent += cost;
         }
     }
 

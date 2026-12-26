@@ -239,6 +239,7 @@ impl Sim {
             match player {
                 Some(player) => {
                     player.money += chest.worth;
+                    player.tally.earned += chest.worth;
                     false
                 }
                 None => true,

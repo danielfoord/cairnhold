@@ -446,6 +446,7 @@ impl Sim {
             })
             .sum();
         player.money += bounty * percent / 100;
+        player.tally.earned += bounty * percent / 100;
     }
 
     /// The help that places give, with whose they are and how far it reaches.

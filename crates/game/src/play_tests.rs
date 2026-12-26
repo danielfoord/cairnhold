@@ -18,6 +18,7 @@ use crate::{
     Match,
     buildings::{BuildingsPlugin, Choice},
     camera::{CameraPlugin, Goal},
+    ending::{self, EndingPlugin},
     hud::{HudPlugin, SMALLEST, Solid, Tip},
     loading::{Loading, MakeWorld},
     menu::MenuPlugin,
@@ -73,6 +74,7 @@ impl Game {
                     save: false,
                 },
                 HudPlugin,
+                EndingPlugin,
                 PowersPlugin,
                 MinimapPlugin,
             ));
@@ -497,4 +499,43 @@ fn an_outpost_is_taken_with_a_click() {
         game.0.world_mut().resource_mut::<Match>().0.step();
     }
     assert_eq!(game.sim().building(post).unwrap().owner(), PLAYER);
+}
+
+#[test]
+fn a_match_ends_with_a_summary() {
+    for (who, word) in [(PlayerId(1), "Victory"), (PLAYER, "Defeat")] {
+        let mut sim = crate::first_match();
+        sim.order(who, cairnhold_sim::Command::Surrender);
+        let mut game = Game::new(sim, SMALLEST);
+        let words = |game: &mut Game| -> Vec<String> {
+            let texts = game.places::<Text>();
+            let world = game.0.world();
+            let text = |(text, _): &(Entity, Rect)| world.get::<Text>(*text).unwrap().0.clone();
+            texts.iter().map(text).collect()
+        };
+        assert!(game.places::<ending::Action>().is_empty(), "too early");
+        game.0.world_mut().resource_mut::<Match>().0.step();
+        game.wait();
+        let shown = words(&mut game);
+        for wanted in [word, "Battalions trained", "Money earned", "Soldiers lost"] {
+            assert!(
+                shown.iter().any(|text| text == wanted),
+                "{wanted}: {shown:?}"
+            );
+        }
+        let window = Rect::from_corners(Vec2::ZERO, SMALLEST);
+        let buttons = game.places::<ending::Action>();
+        assert_eq!(buttons.len(), 2);
+        for (_, place) in &buttons {
+            assert_eq!(window.union(*place), window, "{place:?} is cut off");
+        }
+        let world = game.0.world();
+        let is_look = |button: &&(Entity, Rect)| {
+            world.get::<ending::Action>(button.0) == Some(&ending::Action::Look)
+        };
+        let look = buttons.iter().find(is_look).unwrap().1.center();
+        game.click(look, MouseButton::Left);
+        assert!(game.places::<ending::Action>().is_empty(), "still open");
+        assert!(!words(&mut game).iter().any(|text| text == word));
+    }
 }

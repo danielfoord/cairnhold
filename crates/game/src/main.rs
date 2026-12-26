@@ -4,6 +4,7 @@ mod bench;
 mod builder;
 mod buildings;
 mod camera;
+mod ending;
 mod engines;
 mod fog;
 mod hud;
@@ -40,6 +41,7 @@ use cairnhold_sim::{
 use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
+use ending::EndingPlugin;
 use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
@@ -166,6 +168,9 @@ fn main() -> AppExit {
                 found_town(&mut sim);
             }
             for _ in 0..options.skip * TICKS_PER_SECOND {
+                if sim.ending().is_some() {
+                    break;
+                }
                 cairnhold_ai::step(&mut sim, &mut opponents);
             }
             sim
@@ -203,7 +208,10 @@ fn main() -> AppExit {
         ))
         .add_plugins((PowersPlugin, NeutralPlugin))
         .add_systems(Startup, spawn_light)
-        .add_systems(FixedUpdate, step_match.run_if(loaded));
+        .add_systems(
+            FixedUpdate,
+            step_match.run_if(loaded).run_if(ending::goes_on),
+        );
     if !windowless {
         app.add_plugins((
             MenuPlugin {
@@ -212,6 +220,7 @@ fn main() -> AppExit {
                 save: options.quality.is_none(),
             },
             HudPlugin,
+            EndingPlugin,
             MinimapPlugin,
         ));
     }

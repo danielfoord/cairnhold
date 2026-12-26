@@ -163,7 +163,9 @@ def weights(v, t, part):
     up = ((y - .50) * .58 + (z - 1.55) * .57) / (.58**2 + .57**2)
     collar = is_in("Horse", "Mane") | (is_in("Barding") & (z > 1.50) & (y > .30))
     hangs = is_in("Mane") * .10  # It falls beside the neck, so it's further down.
-    split("chest", "neck", collar * ease((up + hangs + .22) / .45) * ease((y - .28) / .30))
+    # The breast stays behind its cloth when the neck goes down.
+    breast = np.where(is_in("Horse"), ease((z - 1.24) / .26), 1)
+    split("chest", "neck", collar * breast * ease((up + hangs + .22) / .45) * ease((y - .28) / .30))
     split("neck", "crest", ease((up + hangs - .28) / .42))
     skull = np.where(is_in("Horse"), ease((up - .84) / .22) * (y > .86), ease((up - .86) / .3) * (y > .95))
     split("crest", "head", collar * skull)

@@ -266,6 +266,22 @@ As large as the source's map for two players, Fords of Isen II, and as open:
 
 The land itself is ours. It is the same from both starts, and flat and open around them.
 
+## The highland
+
+As large as the source's map in the mountains for two players, Withered Heath:
+
+| | Theirs | Ours |
+| --- | ---: | ---: |
+| Size | 400 m by 550 m | 400 m by 550 m |
+| From one fortress to the other | 398 m | 397 m |
+| From a fortress to the nearest lair | 105 m | 107 m |
+| From a fortress to the next lair | 223 m | 223 m |
+| From a fortress to the nearest outpost | 116 m | 120 m |
+
+It has no river. Cliffs that nobody can climb stand between its terraces, and three passes
+lead from one start to the other: one through the middle and one along each side, past the
+outposts and lairs. Theirs also has two signal fires, which we don't have.
+
 ## Outposts and lairs
 
 | Here | After | Numbers |

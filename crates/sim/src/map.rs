@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
-use crate::skirmish::starts;
-use crate::{Battalion, Fx, PlayerId, River, Rng, Vec2};
+use crate::place::from_pass;
+use crate::{Battalion, Fx, Place, PlayerId, River, Rng, Vec2};
 
 /// Metres along one side of a cell.
 pub const CELL_SIZE: i32 = 2;
@@ -62,6 +62,7 @@ impl Cell {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Map {
+    place: Place,
     width: i32,
     height: i32,
     /// One per cell corner, so one more each way than there are cells.
@@ -214,8 +215,6 @@ impl Passage<'_> {
     }
 }
 
-/// Cells of the river valley: 376 m by 312 m, the size of a map for two in the source.
-const VALLEY: (i32, i32) = (188, 156);
 /// Metres around a start that are flat and open.
 const OPEN: i32 = 60;
 
@@ -263,6 +262,7 @@ impl Map {
         assert_eq!(ground.len() as i32, width * height);
         let checksum = stable_hash(&(width, height, &heights, &ground));
         Self {
+            place: Place::default(),
             width,
             height,
             heights,
@@ -306,24 +306,93 @@ impl Map {
         Self::new(width, height, vec![Fx::ZERO; corners as usize], ground)
     }
 
+    /// The land of a place. Each seed makes another.
+    pub fn of(place: Place, seed: u64) -> Self {
+        let map = match place {
+            Place::Valley => Self::river_valley(seed),
+            Place::Highland => Self::highland(seed),
+        };
+        Self { place, ..map }
+    }
+
+    pub fn place(&self) -> Place {
+        self.place
+    }
+
+    /// Whether anything on it floods and freezes.
+    pub fn has_river(&self) -> bool {
+        let wet = |ground: &Ground| matches!(ground, Ground::Water | Ground::Ford);
+        self.ground.iter().any(wet)
+    }
+
+    /// Terraces with cliffs between them, broken where one can climb.
+    fn highland(seed: u64) -> Self {
+        /// Metres from one terrace up to the next, and how high the lowest is.
+        const STEP: i32 = 7;
+        const LOWEST: i32 = 3;
+        let place = Place::Highland;
+        let (wide, deep) = place.cells();
+        let noise = Mirrored::new(place, seed);
+        // From 0 on the level ground around fortresses, outposts and lairs to 1 in the
+        // wild.
+        let wild = |at: Vec2| {
+            let level = place.neutrals().into_iter().map(|(_, east, north, _)| {
+                let away = (at - Vec2::from_ints(east, north)).length();
+                smooth((away - Fx::from_int(12)) / Fx::from_int(30))
+            });
+            level.fold(wild(place, at), |least, here| least.min(here))
+        };
+        // All that is level is as high as the third terrace, the middle one.
+        let level = Fx::from_int(LOWEST + 2 * STEP);
+        let mut heights = Vec::new();
+        for y in 0..=deep {
+            for x in 0..=wide {
+                let at = Vec2::from_ints(x * CELL_SIZE, y * CELL_SIZE);
+                let slope = noise.at(2, at, 72) * Fx::from_int(4);
+                let terrace = Fx::from_int(slope.floor());
+                let edge = (slope - terrace - Fx::HALF) * Fx::from_int(14) + Fx::HALF;
+                let cliffs = terrace + smooth(edge);
+                let climb = smooth((noise.at(3, at, 44) - Fx::ratio(62, 100)) * Fx::from_int(8));
+                let pass = Fx::ONE - smooth((from_pass(at) - Fx::from_int(10)) / Fx::from_int(8));
+                let climb = climb.max(pass);
+                let steps = cliffs + (slope - cliffs) * climb;
+                let rough = noise.at(5, at, 11) * Fx::HALF;
+                let height = Fx::from_int(LOWEST) + steps * Fx::from_int(STEP) + rough;
+                heights.push(level + (height - level) * wild(at));
+            }
+        }
+        let mut ground = Vec::new();
+        for y in 0..deep {
+            for x in 0..wide {
+                let corner = |dx, dy| heights[((y + dy) * (wide + 1) + x + dx) as usize];
+                let corners = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+                let low = corners.into_iter().min().unwrap_or_default();
+                let high = corners.into_iter().max().unwrap_or_default();
+                let middle = Cell::new(x, y).center();
+                let has_trees = noise.at(6, middle, 24) > Fx::ratio(68, 100);
+                let has_trees = has_trees && from_pass(middle) > Fx::from_int(11);
+                ground.push(if high - low > Fx::from_int(2) {
+                    Ground::Rock
+                } else if wild(middle) > Fx::ZERO && has_trees {
+                    Ground::Forest
+                } else {
+                    Ground::Grass
+                });
+            }
+        }
+        join_land(wide, deep, &mut ground);
+        Self::new(wide, deep, heights, ground)
+    }
+
     /// Hills either side of a winding river that has two fords.
     pub fn river_valley(seed: u64) -> Self {
-        const WIDE: i32 = VALLEY.0;
-        const DEEP: i32 = VALLEY.1;
-        let noise = Noise(seed);
-        let size = Vec2::from_ints(WIDE * CELL_SIZE, DEEP * CELL_SIZE);
-        // The same from both starts: the map looks the same upside down.
-        let noise_at = |layer, at: Vec2, length| {
-            let both = noise.at(layer, at, length) + noise.at(layer, size - at, length);
-            // Two of them together vary less than one.
-            (both - Fx::ONE) * Fx::ratio(7, 10) + Fx::HALF
-        };
-        // From 0 in the open, flat land around a start to 1 in the wild.
-        let wild = |at: Vec2| {
-            let away = starts().map(|start| (at - start).length()).min();
-            let away = away.unwrap_or(Fx::from_int(OPEN));
-            smooth((away - Fx::from_int(OPEN)) / Fx::from_int(30))
-        };
+        let place = Place::Valley;
+        let (wide, deep) = place.cells();
+        let size = Vec2::from_ints(wide * CELL_SIZE, deep * CELL_SIZE);
+        let mirrored = Mirrored::new(place, seed);
+        let noise = &mirrored.noise;
+        let noise_at = |layer, at, length| mirrored.at(layer, at, length);
+        let wild = |at| wild(place, at);
         let from_river = |at: Vec2| {
             let bend = |y| noise.at(1, Vec2::new(Fx::ZERO, y), 48);
             let bend = (bend(at.y) - bend(size.y - at.y)) * Fx::from_int(40);
@@ -335,8 +404,8 @@ impl Map {
             (at.y - quarter).abs().min((at.y - north).abs())
         };
         let mut heights = Vec::new();
-        for y in 0..=DEEP {
-            for x in 0..=WIDE {
+        for y in 0..=deep {
+            for x in 0..=wide {
                 let at = Vec2::from_ints(x * CELL_SIZE, y * CELL_SIZE);
                 let from_river = from_river(at);
 
@@ -362,9 +431,9 @@ impl Map {
         }
 
         let mut ground = Vec::new();
-        for y in 0..DEEP {
-            for x in 0..WIDE {
-                let corner = |dx, dy| heights[((y + dy) * (WIDE + 1) + x + dx) as usize];
+        for y in 0..deep {
+            for x in 0..wide {
+                let corner = |dx, dy| heights[((y + dy) * (wide + 1) + x + dx) as usize];
                 let corners = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
                 let low = corners.into_iter().min().unwrap_or_default();
                 let high = corners.into_iter().max().unwrap_or_default();
@@ -380,15 +449,15 @@ impl Map {
                     Ground::Grass
                 } else if high - low > Fx::from_int(2) {
                     Ground::Rock
-                } else if wild(middle) > Fx::ZERO && noise_at(6, middle, 24) > Fx::ratio(64, 100) {
+                } else if wild(middle) > Fx::ZERO && noise_at(6, middle, 24) > Fx::ratio(74, 100) {
                     Ground::Forest
                 } else {
                     Ground::Grass
                 });
             }
         }
-        join_land(WIDE, DEEP, &mut ground);
-        Self::new(WIDE, DEEP, heights, ground)
+        join_land(wide, deep, &mut ground);
+        Self::new(wide, deep, heights, ground)
     }
 
     /// Cells from west to east.
@@ -755,6 +824,36 @@ fn smooth(t: Fx) -> Fx {
     t * t * (Fx::from_int(3) - t * Fx::from_int(2))
 }
 
+/// From 0 in the open, flat land around a start to 1 in the wild.
+fn wild(place: Place, at: Vec2) -> Fx {
+    let away = place.starts().map(|start| (at - start).length()).min();
+    let away = away.unwrap_or(Fx::from_int(OPEN));
+    smooth((away - Fx::from_int(OPEN)) / Fx::from_int(30))
+}
+
+/// Hills that are the same from both starts: the map looks the same upside down.
+struct Mirrored {
+    noise: Noise,
+    size: Vec2,
+}
+
+impl Mirrored {
+    fn new(place: Place, seed: u64) -> Self {
+        let (wide, deep) = place.cells();
+        Self {
+            noise: Noise(seed),
+            size: Vec2::from_ints(wide * CELL_SIZE, deep * CELL_SIZE),
+        }
+    }
+
+    fn at(&self, layer: u64, at: Vec2, spacing: i32) -> Fx {
+        let other = self.noise.at(layer, self.size - at, spacing);
+        let both = self.noise.at(layer, at, spacing) + other;
+        // Two of them together vary less than one.
+        (both - Fx::ONE) * Fx::ratio(7, 10) + Fx::HALF
+    }
+}
+
 /// Smooth random hills, from 0 to 1.
 struct Noise(u64);
 
@@ -877,6 +976,34 @@ mod tests {
         let map = ramp();
         let edge = map.height_at(Vec2::from_ints(12, 5));
         assert_eq!(map.height_at(Vec2::from_ints(50, 5)), edge);
+    }
+
+    #[test]
+    fn highlands_have_cliffs_and_wide_ways_between_the_starts() {
+        for seed in 0..20 {
+            let map = Map::of(Place::Highland, seed);
+            assert!(!map.has_river());
+            let share = |wanted| {
+                let cells = map.ground.iter().filter(|ground| **ground == wanted);
+                cells.count() * 100 / map.ground.len()
+            };
+            let (rock, grass) = (share(Ground::Rock), share(Ground::Grass));
+            assert!((3..20).contains(&rock), "seed {seed}: {rock}% rock");
+            assert!(grass >= 50, "seed {seed}: {grass}% grass");
+            // Open ground for 6 m all around: enough for a battalion to march through.
+            let is_open = |i: usize| {
+                let (x, y) = (i as i32 % map.width, i as i32 / map.width);
+                let open = |dx, dy| map.ground(Cell::new(x + dx, y + dy)) == Ground::Grass;
+                (-3..=3).all(|dy| (-3..=3).all(|dx| open(dx, dy)))
+            };
+            let regions = regions(map.width, map.height, is_open, |_, _| true);
+            let of = |at| regions[map.index(Cell::containing(at))];
+            let starts: Vec<u32> = Place::Highland.starts().map(of).collect();
+            assert!(
+                starts[0] != 0 && starts[0] == starts[1],
+                "seed {seed}: no way"
+            );
+        }
     }
 
     #[test]

@@ -245,7 +245,12 @@ fn about_river(forecast: Forecast) -> String {
 fn write_river(current: Res<Match>, line: Single<(&mut Text, &mut TextColor), With<RiverLine>>) {
     let (mut text, mut color) = line.into_inner();
     let forecast = current.0.river();
-    write(&mut text, about_river(forecast));
+    let words = if current.0.map().has_river() {
+        about_river(forecast)
+    } else {
+        String::new()
+    };
+    write(&mut text, words);
     let is_near = forecast.nearness > Fx::ZERO;
     color.set_if_neq(TextColor(if is_near { WARNING } else { TEXT }));
 }

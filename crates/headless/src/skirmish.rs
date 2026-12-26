@@ -4,7 +4,7 @@ use std::fmt::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cairnhold_ai::{Ai, Skill};
-use cairnhold_sim::{Faction, PlayerId, Sim, TICKS_PER_SECOND};
+use cairnhold_sim::{Ending, Faction, PlayerId, Sim, TICKS_PER_SECOND};
 
 /// Seconds between rows of the table.
 const ROW: u64 = 30;
@@ -42,21 +42,6 @@ impl Standing {
     }
 }
 
-/// The only player who still has a building that counts, if there is one.
-fn winner(sim: &Sim) -> Option<PlayerId> {
-    let counts = sim.buildings().iter().filter(|b| {
-        let stats = b.stats();
-        !stats.raised && !stats.is_barrier() && stats.faction != Faction::Neutral
-    });
-    let mut owners: Vec<PlayerId> = counts.map(|b| b.owner()).collect();
-    owners.sort_unstable();
-    owners.dedup();
-    match owners[..] {
-        [winner] => Some(winner),
-        _ => None,
-    }
-}
-
 /// How two computer players grow, as a table in Markdown.
 pub fn table(minutes: u64, seed: u64) -> String {
     let factions = [Faction::Valemark, Faction::HollowCourt];
@@ -70,7 +55,7 @@ pub fn table(minutes: u64, seed: u64) -> String {
     let ticks = minutes * 60 * u64::from(TICKS_PER_SECOND);
     for _ in 0..ticks {
         cairnhold_ai::step(&mut sim, &mut players);
-        if let Some(winner) = winner(&sim) {
+        if let Some(Ending::Won(winner)) = sim.ending() {
             let seconds = sim.tick() / u64::from(TICKS_PER_SECOND);
             let faction = factions[usize::from(winner.0)];
             let _ = writeln!(
@@ -121,7 +106,7 @@ fn decide(seed: u64, factions: Pairing, skills: [Skill; 2]) -> Outcome {
     let second = u64::from(TICKS_PER_SECOND);
     while sim.tick() < TOO_LONG * 60 * second {
         cairnhold_ai::step(&mut sim, &mut players);
-        if let Some(winner) = winner(&sim) {
+        if let Some(Ending::Won(winner)) = sim.ending() {
             return Outcome {
                 winner: Some(usize::from(winner.0)),
                 seconds: sim.tick() / second,

@@ -305,6 +305,16 @@ Ours alone:
 - When a wall falls, those on it lose half of a soldier's full health and are down for
   2 seconds.
 
+## The end of a match
+
+A player is out when their last fortress and hall that trains battalions has fallen, or
+when they give up. The last one left wins. Which buildings count is the source's
+`VictoryConditionStructureObjectFilter`: not farms, the forge, the treasure trove, walls
+and outposts. The files also list units that count, without saying when. That buildings
+alone decide is from
+[Wikipedia](https://en.wikipedia.org/wiki/The_Lord_of_the_Rings:_The_Battle_for_Middle-earth_II),
+which says that players win by eliminating all structures that produce units.
+
 ## Buildings under attack
 
 `data/damage.ron` has six kinds of armour for them:

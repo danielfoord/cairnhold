@@ -19,6 +19,9 @@ const ALIKE: usize = 3;
 /// Money that it keeps when it buys upgrades for battalions.
 const SPARE: u32 = 400;
 
+/// How much more it wants of those who swarm hand to hand than of others.
+const MANY: i64 = 3;
+
 /// Something to have so many of. In a plan, the first one that isn't reached yet gets
 /// the money. Those after it only get some if it is waiting for something else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +77,10 @@ fn is_common(stats: &BattalionStats) -> bool {
     stats.hero.is_none() && !stats.crewed && !stats.grounded && !stats.builds
 }
 
+fn swarms(stats: &BattalionStats) -> bool {
+    stats.swarm.is_some() && stats.ranged.is_none()
+}
+
 fn is_engine(stats: &BattalionStats) -> bool {
     stats.hero.is_none() && !stats.builds && !is_common(stats)
 }
@@ -126,6 +133,13 @@ impl<'a> Household<'a> {
         kinds
     }
 
+    /// The kinds of halls that train those who swarm.
+    fn dens(&self) -> Vec<(&'a String, &'a BuildingStats)> {
+        let data = self.view.data();
+        let trains = |kind: &String| data.battalions.get(kind).is_some_and(|b| b.swarm.is_some());
+        self.kinds(|stats| !stats.haven && stats.trains.iter().any(trains))
+    }
+
     fn count(&self, kind: &str) -> usize {
         self.own.iter().filter(|b| b.kind() == kind).count()
     }
@@ -154,7 +168,12 @@ impl Ai {
         };
         let habits = self.skill.habits();
         go_on(&mut house, orders);
-        for &goal in habits.plan {
+        let plan = if house.dens().is_empty() {
+            habits.plan
+        } else {
+            habits.swarm_plan
+        };
+        for &goal in plan {
             let step = match goal {
                 Goal::Builders(count) => train_builders(&mut house, count, orders),
                 Goal::Farms(count) => self.farm(&mut house, count, orders),
@@ -168,7 +187,7 @@ impl Ai {
                     self.train(&mut house, count as u32, |_| 1, is_engine, orders)
                 }
                 Goal::Hero => call_hero(&mut house, orders),
-                Goal::Research(count) => research(&mut house, count, orders),
+                Goal::Research(count) => self.research(&mut house, count, orders),
             };
             if matches!(step, Step::Saving | Step::Placed) {
                 break;
@@ -226,15 +245,65 @@ impl Ai {
         count: usize,
         orders: &mut Vec<Command>,
     ) -> Step {
-        let data = house.view.data();
-        let swarms = |kind: &String| data.battalions.get(kind).is_some_and(|b| b.swarm.is_some());
-        let dens = house.kinds(|stats| !stats.haven && stats.trains.iter().any(swarms));
-        match dens.first() {
+        match house.dens().first() {
             Some(&(kind, stats)) if house.count(kind) < count => {
                 self.build(house, kind, stats, orders)
             }
             _ => Step::Done,
         }
+    }
+
+    /// Finds out so many things, first those for which a workshop needs no higher level.
+    fn research(&mut self, house: &mut Household, count: usize, orders: &mut Vec<Command>) -> Step {
+        let view = house.view;
+        let workshops = house.kinds(|stats| !stats.researches.is_empty());
+        let mut all: Vec<_> = workshops
+            .iter()
+            .flat_map(|&(kind, stats)| {
+                let upgrades = stats.researches.iter();
+                upgrades.map(move |upgrade| {
+                    let level = stats.needs.get(upgrade).copied().unwrap_or(1);
+                    (level, upgrade, kind, stats)
+                })
+            })
+            .collect();
+        all.sort_by_key(|&(level, upgrade, ..)| (level, upgrade));
+        let known = all.iter().filter(|(_, upgrade, ..)| view.knows(upgrade));
+        // Not every side has as much to find out.
+        if known.count() >= count.min(all.len()) {
+            return Step::Done;
+        }
+        let under_way = |upgrade: &String| {
+            let mut studies = house.own.iter().filter_map(|b| b.study());
+            studies.any(|study| study.upgrade.as_ref() == Some(upgrade))
+        };
+        let next = all
+            .iter()
+            .find(|(_, upgrade, ..)| !view.knows(upgrade) && !under_way(upgrade));
+        let Some(&(_, upgrade, kind, stats)) = next else {
+            return Step::Waiting;
+        };
+        if house.count(kind) == 0 {
+            return self.build(house, kind, stats, orders);
+        }
+        let free = |b: &&Building| b.kind() == kind && b.is_finished() && b.study().is_none();
+        let Some(building) = house.own.iter().copied().find(free) else {
+            return Step::Waiting;
+        };
+        if building.lacks_level(upgrade).is_some() {
+            return raise(house, building, orders);
+        }
+        let price = view.data().upgrades.get(upgrade).map(|u| u.research_cost);
+        let Some(price) = price else {
+            return Step::Waiting;
+        };
+        if price > house.purse {
+            return Step::Saving;
+        }
+        house.purse -= price;
+        let (building, upgrade) = (building.id(), upgrade.clone());
+        orders.push(Command::Research { building, upgrade });
+        Step::Waiting
     }
 
     /// One more of the kind of hall that it has fewest of.
@@ -323,7 +392,7 @@ impl Ai {
                     100
                 };
                 let worth = (house.fielded(kind) as i64 + 1) * each;
-                let share = worth * 100 / self.merit(house.view, stats);
+                let share = worth * 10_000 / self.merit(house.view, stats);
                 Some((share, stats.cost, kind, building, stats))
             });
             let choice = choices
@@ -376,7 +445,8 @@ impl Ai {
         let dealt = average(&|enemy| view.gets_through(attack.kind, enemy.armour));
         let taken = average(&|enemy| view.gets_through(enemy.kind, stats.armour));
         // Never so one-sided that the enemy could answer it with a single kind.
-        (dealt * 100 / taken).clamp(40, 250)
+        let merit = (dealt * 100 / taken).clamp(40, 250);
+        merit * if swarms(stats) { MANY } else { 1 }
     }
 }
 
@@ -420,50 +490,6 @@ fn call_hero(house: &mut Household, orders: &mut Vec<Command>) -> Step {
         Err(CannotTrain::HeroIsHere) => Step::Done,
         Err(_) => Step::Waiting,
     }
-}
-
-/// Researches from the cheapest on.
-fn research(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> Step {
-    let view = house.view;
-    let own = house.own.iter();
-    let mut all: Vec<_> = own
-        .flat_map(|b| {
-            b.stats()
-                .researches
-                .iter()
-                .map(move |upgrade| (*b, upgrade))
-        })
-        .collect();
-    all.sort_by_key(|&(building, upgrade)| (upgrade, building.id()));
-    all.dedup_by_key(|&mut (_, upgrade)| upgrade);
-    let known = all
-        .iter()
-        .filter(|(_, upgrade)| view.knows(upgrade))
-        .count();
-    // Not every side has as much to find out.
-    if known >= count.min(all.len()) {
-        return Step::Done;
-    }
-    let next = all.iter().find(|(building, upgrade)| {
-        !view.knows(upgrade) && building.is_finished() && building.study().is_none()
-    });
-    let Some(&(building, upgrade)) = next else {
-        return Step::Waiting;
-    };
-    if building.lacks_level(upgrade).is_some() {
-        return raise(house, building, orders);
-    }
-    let price = view.data().upgrades.get(upgrade).map(|u| u.research_cost);
-    let Some(price) = price else {
-        return Step::Waiting;
-    };
-    if price > house.purse {
-        return Step::Saving;
-    }
-    house.purse -= price;
-    let (building, upgrade) = (building.id(), upgrade.clone());
-    orders.push(Command::Research { building, upgrade });
-    Step::Waiting
 }
 
 /// Buys what is researched for battalions, with money that isn't needed.

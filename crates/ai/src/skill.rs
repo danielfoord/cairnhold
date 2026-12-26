@@ -16,6 +16,8 @@ pub(crate) struct Habits {
     /// Seconds between decisions.
     pub every: u64,
     pub plan: &'static [Goal],
+    /// What a side whose soldiers swarm does instead.
+    pub swarm_plan: &'static [Goal],
     /// The strength that the first attack needs, in what battalions cost.
     pub first_attack: i64,
     /// Whether it compares armies before it fights, and runs from much larger ones.
@@ -53,6 +55,7 @@ impl Skill {
             Self::Easy => Habits {
                 every: 6,
                 plan: &EASY,
+                swarm_plan: &EASY,
                 first_attack: 1500,
                 weighs: false,
                 rests: false,
@@ -64,6 +67,7 @@ impl Skill {
             Self::Medium => Habits {
                 every: 3,
                 plan: &MEDIUM,
+                swarm_plan: &MEDIUM,
                 first_attack: 1500,
                 weighs: true,
                 rests: false,
@@ -75,6 +79,7 @@ impl Skill {
             Self::Hard => Habits {
                 every: 1,
                 plan: &HARD,
+                swarm_plan: &HARD_SWARM,
                 first_attack: 1500,
                 weighs: true,
                 rests: true,
@@ -122,19 +127,16 @@ const MEDIUM: [Goal; 16] = [
 ];
 
 /// Land first, and then all that money can buy.
-const HARD: [Goal; 26] = [
+const HARD: [Goal; 23] = [
     Goal::Builders(2),
     Goal::Farms(2),
     Goal::Halls(1),
     Goal::Army(3),
-    Goal::Dens(2),
     Goal::Farms(4),
     Goal::Halls(2),
     Goal::Army(5),
-    Goal::Dens(3),
     Goal::Farms(6),
     Goal::Army(7),
-    Goal::Dens(4),
     Goal::Halls(3),
     Goal::Farms(8),
     Goal::Hero,
@@ -147,6 +149,33 @@ const HARD: [Goal; 26] = [
     Goal::Engines(2),
     Goal::Army(16),
     Goal::Research(3),
+    Goal::Farms(16),
+    Goal::Research(4),
+];
+
+/// The same for a side whose soldiers swarm. They are cheap and take a hall's time, so
+/// it opens many of one kind before others, and their hero comes early.
+const HARD_SWARM: [Goal; 22] = [
+    Goal::Builders(2),
+    Goal::Farms(3),
+    Goal::Halls(1),
+    Goal::Army(3),
+    Goal::Farms(5),
+    Goal::Dens(3),
+    Goal::Army(6),
+    Goal::Hero,
+    Goal::Dens(4),
+    Goal::Army(9),
+    Goal::Farms(8),
+    Goal::Dens(6),
+    Goal::Army(14),
+    Goal::Farms(10),
+    Goal::Research(1),
+    Goal::Army(18),
+    Goal::Halls(3),
+    Goal::Engines(1),
+    Goal::Research(3),
+    Goal::Army(22),
     Goal::Farms(16),
     Goal::Research(4),
 ];

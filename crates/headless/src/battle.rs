@@ -189,6 +189,10 @@ fn command(sim: &mut Sim) {
         let (player, battalions) = (battalion.owner(), vec![battalion.id()]);
         if battalion.fighting() && battalion.can_poison() == Some(true) {
             orders.push((player, Command::PoisonBlades { battalions }));
+        } else if battalion.can_shoot_poison() == Some(true)
+            && let Some(target) = battalion.target().filter(|_| !battalion.fighting())
+        {
+            orders.push((player, Command::ShootPoison { battalions, target }));
         } else if battalion.can_swap() && !battalion.has_bow_out() {
             orders.push((player, Command::SwapWeapons { battalions }));
         }

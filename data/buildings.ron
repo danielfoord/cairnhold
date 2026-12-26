@@ -232,7 +232,8 @@
             (cost: 500, time: 30.0, award: 60, health: 1500, speed: 110),
             (cost: 500, time: 60.0, award: 70, health: 1500, speed: 125),
         ],
-        needs: {"rootstag": 2},
+        researches: ["thorn_venom"],
+        needs: {"rootstag": 2, "thorn_venom": 3},
     ),
     "ember_hoard": (
         name: "Ember Hoard",

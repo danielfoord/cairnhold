@@ -48,6 +48,13 @@ buildings and all armour, and fails if ours differ. Change it only when the sour
 - Rootstags start with blades, and change to bows and back when told to.
 - Mossbound can put poison on their blades for 20 seconds, once a minute: 6 a second for
   15 seconds after a blow, or 30 with better blades, and a reach of 3 m.
+- Burrcasters can shoot one volley of poison at an enemy, every 45 seconds, from up to
+  50 m: their usual damage, but no flames, and 4 a second for 7.5 seconds. They take aim
+  for a second and do nothing else for two. That the 50 m are between the middles of the
+  battalions is how we read it.
+- Rootstags with Thorn Venom leave 6 a second for 7.5 seconds in those they strike and in
+  their friends within 1.15 m. Their blades then don't do more to buildings, even with
+  Flint Edges. It looks like a mistake there, and we keep it.
 - The health of a ram and a trebuchet is shared out among the crew: 10 and 4 of them.
 
 - From behind, blades and pikes do 50% more (`FlankingBonus`), and armour lets 33%, 50% or
@@ -71,14 +78,12 @@ buildings and all armour, and fails if ours differ. Change it only when the sour
   is not in the files.
 - Melee reach of units without pikes is 2 m instead of 1.15 m, because our
   soldiers don't press as close together.
+- A volley of poison can't be aimed at a building, which poison doesn't harm.
 - Rocks do half at the edge of their range, and knock down those within 2 m.
 - What those run down do back is of the same kind as their blows.
 
 Theirs also have these, and ours don't yet:
 
-- Poisoned arrows for Goblin Archers: 4 a second for 7.5 seconds, every 45 seconds.
-- Venom for Spider Riders: 6 a second for 7.5 seconds. Research costs 1,000 and each
-  battalion 200, 30 seconds each.
 - Other formations, such as the porcupine.
 
 `task headless -- --matchups 20` fights every pair and whole armies of the same
@@ -179,6 +184,7 @@ they do is theirs too:
 | River Steel, Flint Edges | Forged blades | Damage of Bridgeward 90, Reedguard 115, Fordlance 70, Mossbound 40, Thornhedge 200, Rootstag 200 |
 | Pitch Arrows, Ember Burrs | Fire arrows | Flame damage on top of each shot: Weirbow 32, Burrcaster 20, Rootstag 30 |
 | Ford Plate, Ironbark | Heavy armour | Each unit's heavy armour, as `Heavy...` in `data/damage.ron`. Rootstags have none, as there |
+| Thorn Venom | Venom sacs | Poison, as above, for Rootstags. 200 and 30 seconds for each battalion |
 
 Ours alone: a workshop researches one thing at a time, faster with its rank. Stopping
 gives the whole price back.
@@ -406,7 +412,7 @@ goes on. Each adds 1,500 health.
 | Ford Stables | 500, 30 s | 350, 60 s | 110%, 125% |
 | Hammer Mill | 1000, 30 s: Ford Plate | 500, 60 s | 120%, 112% |
 | Thorn Hollow | 300, 30 s: Thornhedge | 1500, 60 s: Stonebough | 110%, 125% |
-| Stag Ring | 500, 30 s: Rootstag | 500, 60 s | 110%, 125% |
+| Stag Ring | 500, 30 s: Rootstag | 500, 60 s: Thorn Venom | 110%, 125% |
 | Ember Hoard | 500, 30 s: Flint Edges | 1000, 60 s: Ember Burrs | 110%, 125% |
 
 - A Millstead and a Rootdelve get better by themselves once they have earned 1,500 and

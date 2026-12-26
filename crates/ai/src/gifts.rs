@@ -44,7 +44,7 @@ pub(crate) fn use_abilities(field: &Field, orders: &mut Vec<Command>) {
     }
 }
 
-/// Poisons blades for those in a fight, and has riders shoot at pikes and strike at all
+/// Poisons blades for those in a fight, has archers shoot poison at who they fight, and has riders shoot at pikes and strike at all
 /// others.
 pub(crate) fn use_weapons(field: &Field, orders: &mut Vec<Command>) {
     let (mut poison, mut swap) = (Vec::new(), Vec::new());
@@ -52,6 +52,18 @@ pub(crate) fn use_weapons(field: &Field, orders: &mut Vec<Command>) {
         let near = |range| field.enemies_near(battalion.position(), range);
         if battalion.can_poison() == Some(true) && near(CLOSE).next().is_some() {
             poison.push(battalion.id());
+        }
+        // Against the strongest enemy that they needn't walk to.
+        let volley = battalion.stats().volley.map(|volley| volley.range);
+        if let Some(range) = volley.filter(|_| battalion.can_shoot_poison() == Some(true))
+            && battalion.target().is_some()
+            && !battalion.fighting()
+        {
+            let target = near(range).max_by_key(|b| (strength(b), b.id()));
+            if let Some(target) = target.map(Battalion::id) {
+                let battalions = vec![battalion.id()];
+                orders.push(Command::ShootPoison { battalions, target });
+            }
         }
         if battalion.can_swap() {
             let is_pike =

@@ -1,8 +1,8 @@
 //! Shooting: volleys, and the projectiles in the air.
 
 use crate::{
-    Attack, Battalion, BattalionId, Building, BuildingId, Faction, Fx, PlayerId, Ranged, Rng, Sim,
-    TICKS_PER_SECOND, Vec2,
+    Attack, Battalion, BattalionId, Building, BuildingId, Faction, Fx, PlayerId, Poison, Ranged,
+    Rng, Sim, TICKS_PER_SECOND, Vec2,
 };
 
 /// Something in the air. It hits the one it was shot at, if they still live.
@@ -20,6 +20,7 @@ pub struct Projectile {
     pub lands: u64,
     pub(crate) attack: Attack,
     pub(crate) fire: Option<Attack>,
+    pub(crate) poison: Option<Poison>,
     pub(crate) at: Mark,
     pub(crate) splash: Fx,
     pub(crate) on_walls: Fx,
@@ -34,6 +35,11 @@ impl Projectile {
     /// Whether it is on fire.
     pub fn burns(&self) -> bool {
         self.fire.is_some()
+    }
+
+    /// Whether it is poisoned.
+    pub fn is_poisoned(&self) -> bool {
+        self.poison.is_some()
     }
 
     fn attacks(&self) -> impl Iterator<Item = Attack> {
@@ -61,7 +67,8 @@ impl Sim {
             };
             let target = battalion.target.and_then(|id| self.battalion(id));
             // On the march there's no time to aim.
-            if battalion.destination.is_some() || battalion.routed {
+            let is_busy = battalion.volley.as_ref().is_some_and(|v| v.begun.is_some());
+            if battalion.destination.is_some() || battalion.routed || is_busy {
                 continue;
             }
             let building = battalion.siege.and_then(|id| self.building(id)).cloned();
@@ -121,6 +128,7 @@ impl Sim {
                     lands: self.tick + u64::from(ticks(distance / ranged.speed)).max(1),
                     attack: ranged.attack.times(more),
                     fire: ranged.fire.map(|fire| fire.times(more)),
+                    poison: None,
                     at: if is_rock { Mark::Ground } else { at },
                     splash: ranged.splash,
                     on_walls: ranged.on_walls,
@@ -171,6 +179,7 @@ impl Sim {
             lands: self.tick + u64::from(ticks(distance / ranged.speed)).max(1),
             attack: ranged.attack,
             fire: ranged.fire,
+            poison: None,
             at: Mark::Ground,
             splash: ranged.splash,
             on_walls: ranged.on_walls,
@@ -288,6 +297,9 @@ impl Sim {
                 let fire = projectile.fire.map(|fire| fire.times(ON_SOLDIERS));
                 for attack in [projectile.attack].into_iter().chain(fire) {
                     self.hurt_from(id, slot, attack, side, Some(projectile.by));
+                }
+                if let Some(poison) = projectile.poison {
+                    self.poison(id, slot, poison, projectile.by);
                 }
             }
         }

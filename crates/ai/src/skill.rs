@@ -122,7 +122,7 @@ const MEDIUM: [Goal; 16] = [
 ];
 
 /// Land first, and then all that money can buy.
-const HARD: [Goal; 25] = [
+const HARD: [Goal; 26] = [
     Goal::Builders(2),
     Goal::Farms(2),
     Goal::Halls(1),
@@ -148,6 +148,7 @@ const HARD: [Goal; 25] = [
     Goal::Army(16),
     Goal::Research(3),
     Goal::Farms(16),
+    Goal::Research(4),
 ];
 
 #[cfg(test)]

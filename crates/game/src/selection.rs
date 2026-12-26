@@ -239,6 +239,23 @@ fn at_click(
         .map(|(id, _)| id)
 }
 
+/// The enemy battalion under the pointer.
+pub fn enemy_at(
+    pointer: Vec2,
+    sim: &Sim,
+    camera: &Camera,
+    eye: &GlobalTransform,
+    drawn: &Query<(&Drawn, &GlobalTransform)>,
+) -> Option<BattalionId> {
+    let enemies = drawn.iter().filter_map(|(drawn, transform)| {
+        let owner = sim.battalion(drawn.battalion)?.owner();
+        let chest = transform.translation() + Vec3::Y;
+        let at = camera.world_to_viewport(eye, chest).ok()?;
+        (owner != PLAYER).then_some((drawn.battalion, at))
+    });
+    at_click(pointer, enemies)
+}
+
 /// Every battalion with a soldier in the box.
 fn in_box(
     area: Rect,
@@ -412,14 +429,8 @@ fn order(
     if selection.chosen.is_empty() {
         return;
     }
-    let enemies = drawn.iter().filter_map(|(drawn, transform)| {
-        let owner = current.0.battalion(drawn.battalion)?.owner();
-        let chest = transform.translation() + Vec3::Y;
-        let at = camera.world_to_viewport(eye, chest).ok()?;
-        (owner != PLAYER).then_some((drawn.battalion, at))
-    });
     if start.distance(pointer) < DRAG
-        && let Some(target) = at_click(pointer, enemies)
+        && let Some(target) = enemy_at(pointer, &current.0, camera, eye, &drawn)
     {
         let battalions = selection.chosen.iter().copied().collect();
         current

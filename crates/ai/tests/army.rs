@@ -264,3 +264,25 @@ fn those_who_swarm_wait_close_together() {
     let swarming = own.filter(|b| b.swarming().is_some()).count();
     assert!(swarming >= 5, "{swarming} battalions swarm");
 }
+
+#[test]
+fn archers_shoot_poison_at_those_they_fight() {
+    let mut sim = field();
+    let home = home(sim.view(B));
+    let (x, y) = (home.x.floor(), home.y.floor());
+    let archers = spawn(&mut sim, B, "burrcaster", x + 30, y);
+    let enemy = spawn(&mut sim, A, "bridgeward", x + 60, y);
+    let mut players = [Ai::new(B, Skill::Hard)];
+    let sick = |sim: &Sim| {
+        let enemy = sim.battalion(enemy);
+        enemy.is_none_or(|b| b.soldiers().iter().any(|s| s.is_poisoned()))
+    };
+    let mut seconds = 0;
+    while !sick(&sim) {
+        play(&mut sim, &mut players, 1);
+        seconds += 1;
+        assert!(seconds < 40, "never did");
+    }
+    let archers = sim.battalion(archers).unwrap();
+    assert_eq!(archers.can_shoot_poison(), Some(false));
+}

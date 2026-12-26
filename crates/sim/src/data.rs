@@ -48,7 +48,6 @@ pub struct BattalionStats {
     /// What a blow leaves in the one it hits.
     #[serde(default)]
     pub poison: Option<Poison>,
-    /// Poison that they can put on their blades for a while.
     /// How much more its blows do from behind, in percent.
     #[serde(default)]
     pub from_behind: u32,
@@ -57,8 +56,12 @@ pub struct BattalionStats {
     pub wide_back: bool,
     #[serde(default)]
     pub swarm: Option<Swarm>,
+    /// Poison that they can put on their blades for a while.
     #[serde(default)]
     pub venom: Option<Venom>,
+    /// Poison that they can shoot at someone.
+    #[serde(default)]
+    pub volley: Option<Volley>,
     /// Metres at which a blow lands.
     pub reach: Fx,
     /// Seconds between blows.
@@ -144,6 +147,21 @@ pub struct Venom {
     pub reload: Fx,
 }
 
+/// One poisoned shot from each of a battalion, at an enemy that its player picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Volley {
+    pub poison: Poison,
+    /// Metres from which they shoot it.
+    pub range: Fx,
+    /// Seconds that they take aim.
+    pub aim: Fx,
+    /// Seconds until they do something else.
+    pub lasts: Fx,
+    /// Seconds between uses.
+    pub reload: Fx,
+}
+
 /// The percentage of a blow's damage that it does to some, on top of what their armour
 /// makes of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -185,6 +203,9 @@ pub struct Poison {
     /// Health taken each second when all of it gets through.
     pub damage: Fx,
     pub seconds: Fx,
+    /// Metres around the one who was hit within which it gets into others too.
+    #[serde(default)]
+    pub spread: Fx,
 }
 
 /// Shooting. Distances are in metres.
@@ -388,7 +409,8 @@ impl BattalionStats {
                 "must be above 0",
             )]
         });
-        let poison = self.poison.or(self.venom.map(|v| v.poison)).map(|poison| {
+        let coated = self.poison.or(self.venom.map(|v| v.poison));
+        let poison = coated.or(self.volley.map(|v| v.poison)).map(|poison| {
             [(
                 poison.damage > Fx::ZERO && poison.seconds >= Fx::ONE,
                 "poison",

@@ -235,3 +235,96 @@ fn pikes_go_after_riders_who_shoot() {
     assert!(moved(false) < Fx::ONE, "they wait for a charge");
     assert!(moved(true) > Fx::from_int(5), "{:?}", moved(true));
 }
+
+/// Archers with poison, and a battalion that only stands there, this far to the east.
+fn poisoners(metres: i32) -> (Sim, BattalionId, BattalionId) {
+    let mut sim = field();
+    let archers = spawn(&mut sim, 0, "burrcaster", 20, 60);
+    let mut victim = sim.data().battalions["bridgeward"].clone();
+    victim.health = Fx::from_int(5000);
+    let (at, west) = (Vec2::from_ints(20 + metres, 60), Vec2::from_ints(-1, 0));
+    let target = sim.spawn(PlayerId(1), &victim, at, west);
+    sim.reveal_map(PlayerId(0));
+    let battalions = vec![target];
+    let stance = cairnhold_sim::Stance::Hold;
+    sim.order(PlayerId(1), Command::SetStance { battalions, stance });
+    (sim, archers, target)
+}
+
+fn shoot_poison(sim: &mut Sim, id: BattalionId, target: BattalionId) {
+    let battalions = vec![id];
+    sim.order(PlayerId(0), Command::ShootPoison { battalions, target });
+}
+
+fn sick(sim: &Sim, id: BattalionId) -> usize {
+    let soldiers = sim.battalion(id).unwrap().soldiers().iter();
+    soldiers.filter(|s| s.is_poisoned()).count()
+}
+
+#[test]
+fn a_volley_of_poison_reaches_farther_and_goes_on_hurting() {
+    let (mut sim, archers, target) = poisoners(48);
+    let can = |sim: &Sim| sim.battalion(archers).unwrap().can_shoot_poison();
+    play(&mut sim, 3);
+    assert!(sim.projectiles().is_empty(), "too far for usual shots");
+    assert_eq!(can(&sim), Some(true));
+    let stood = sim.battalion(archers).unwrap().position();
+    shoot_poison(&mut sim, archers, target);
+    play(&mut sim, 1);
+    assert_eq!(can(&sim), Some(false));
+    assert!(sim.projectiles().is_empty(), "they aim for a second");
+    for _ in 0..10 {
+        sim.step();
+    }
+    assert_eq!(sim.projectiles().len(), 20, "one each");
+    assert!(sim.projectiles().iter().all(|p| p.is_poisoned()));
+    assert_eq!(sim.battalion(archers).unwrap().position(), stood);
+    // Told to stay, they do nothing else to them from so far away.
+    let (battalions, stance) = (vec![archers], cairnhold_sim::Stance::Hold);
+    sim.order(PlayerId(0), Command::SetStance { battalions, stance });
+    while !sim.projectiles().is_empty() {
+        sim.step();
+    }
+    let (before, ill) = (health(&sim, target), sick(&sim, target));
+    assert!(ill > 5, "{ill}");
+    play(&mut sim, 1);
+    let lost = before - health(&sim, target);
+    let wanted = Fx::from_int(4 * ill as i32);
+    assert!((lost - wanted).abs() < Fx::ONE, "{lost:?} from {ill}");
+    play(&mut sim, 5);
+    assert_eq!(sick(&sim, target), ill, "for 7.5 seconds");
+    play(&mut sim, 2);
+    assert_eq!(sick(&sim, target), 0);
+    play(&mut sim, 33);
+    assert_eq!(can(&sim), Some(false));
+    play(&mut sim, 5);
+    assert_eq!(can(&sim), Some(true), "after 45 seconds");
+}
+
+#[test]
+fn archers_walk_until_their_poison_reaches() {
+    let (mut sim, archers, target) = poisoners(75);
+    shoot_poison(&mut sim, archers, target);
+    while sim.projectiles().is_empty() {
+        sim.step();
+        assert!(sim.tick() < 400, "never got there");
+    }
+    let at = |id| sim.battalion(id).unwrap().position();
+    let apart = (at(archers) - at(target)).length();
+    assert!(
+        apart <= Fx::from_int(50) && apart > Fx::from_int(48),
+        "{apart:?}"
+    );
+}
+
+#[test]
+fn another_order_calls_a_volley_off_and_keeps_the_poison() {
+    let (mut sim, archers, target) = poisoners(75);
+    shoot_poison(&mut sim, archers, target);
+    play(&mut sim, 2);
+    go(&mut sim, 0, archers, 20, 90);
+    play(&mut sim, 5);
+    assert!(sim.projectiles().is_empty());
+    let archers = sim.battalion(archers).unwrap();
+    assert_eq!(archers.can_shoot_poison(), Some(true));
+}

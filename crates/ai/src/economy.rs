@@ -440,7 +440,8 @@ fn research(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> S
         .iter()
         .filter(|(_, upgrade)| view.knows(upgrade))
         .count();
-    if known >= count {
+    // Not every side has as much to find out.
+    if known >= count.min(all.len()) {
         return Step::Done;
     }
     let next = all.iter().find(|(building, upgrade)| {

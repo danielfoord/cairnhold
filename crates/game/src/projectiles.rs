@@ -37,8 +37,10 @@ struct Shapes {
     burr: Handle<Mesh>,
     rock: Handle<Mesh>,
     fire: Handle<Mesh>,
+    drops: Handle<Mesh>,
     material: Handle<StandardMaterial>,
     burning: Handle<StandardMaterial>,
+    venom: Handle<StandardMaterial>,
 }
 
 /// A drawn projectile, in metres east, up and south.
@@ -115,8 +117,17 @@ fn make_shapes(
         [0.09, 0.004],
         Vec3::new(3.0, 0.70, 0.04),
     );
+    // Drops that trail behind.
+    let mut drops = Builder::default();
+    drops.limb(Vec3::ZERO, Vec3::Z * 0.9, [0.08, 0.004], Vec3::ONE);
     commands.insert_resource(Shapes {
+        drops: meshes.add(drops.build()),
         fire: meshes.add(fire.build()),
+        venom: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.38, 0.72, 0.12),
+            unlit: true,
+            ..default()
+        }),
         burning: materials.add(StandardMaterial {
             unlit: true,
             ..default()
@@ -173,6 +184,13 @@ fn follow_match(
                 arc: if is_rock { 0.3 } else { 0.16 },
             },
         ));
+        if projectile.is_poisoned() {
+            shot.with_child((
+                Mesh3d(shapes.drops.clone()),
+                MeshMaterial3d(shapes.venom.clone()),
+                NotShadowCaster,
+            ));
+        }
         if projectile.burns() {
             shot.with_child((
                 Mesh3d(shapes.fire.clone()),

@@ -4,7 +4,7 @@ use std::fmt::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cairnhold_ai::{Ai, Skill};
-use cairnhold_sim::{Ending, Faction, PlayerId, Sim, TICKS_PER_SECOND};
+use cairnhold_sim::{Ending, Faction, Place, PlayerId, Sim, TICKS_PER_SECOND};
 
 /// Seconds between rows of the table.
 const ROW: u64 = 30;
@@ -43,9 +43,9 @@ impl Standing {
 }
 
 /// How two computer players grow, as a table in Markdown.
-pub fn table(minutes: u64, seed: u64) -> String {
+pub fn table(place: Place, minutes: u64, seed: u64) -> String {
     let factions = [Faction::Valemark, Faction::HollowCourt];
-    let mut sim = Sim::skirmish(seed, factions);
+    let mut sim = Sim::skirmish_in(place, seed, factions);
     let ids = [PlayerId(0), PlayerId(1)];
     let mut players = ids.map(|id| Ai::new(id, Skill::Hard));
     let mut text = String::from(
@@ -99,8 +99,8 @@ struct Outcome {
     seconds: u64,
 }
 
-fn decide(seed: u64, factions: Pairing, skills: [Skill; 2]) -> Outcome {
-    let mut sim = Sim::skirmish(seed, factions);
+fn decide(place: Place, seed: u64, factions: Pairing, skills: [Skill; 2]) -> Outcome {
+    let mut sim = Sim::skirmish_in(place, seed, factions);
     let [a, b] = skills;
     let mut players = [Ai::new(PlayerId(0), a), Ai::new(PlayerId(1), b)];
     let second = u64::from(TICKS_PER_SECOND);
@@ -145,7 +145,7 @@ fn share_out<T: Sync, R: Send>(work: &[T], play: impl Fn(&T) -> R + Sync) -> Vec
 }
 
 /// Many matches for each pairing and start, as a table in Markdown.
-pub fn matches(rounds: u64) -> String {
+pub fn matches(place: Place, rounds: u64) -> String {
     let (a, b) = (Faction::Valemark, Faction::HollowCourt);
     let pairings: [Pairing; 4] = [[a, b], [b, a], [a, a], [b, b]];
     let work: Vec<(u64, Pairing)> = pairings
@@ -153,7 +153,7 @@ pub fn matches(rounds: u64) -> String {
         .flat_map(|pairing| (0..rounds).map(move |seed| (seed, pairing)))
         .collect();
     let outcomes = share_out(&work, |&(seed, pairing)| {
-        decide(seed, pairing, [Skill::Hard; 2])
+        decide(place, seed, pairing, [Skill::Hard; 2])
     });
     let mut text = String::from(
         "| South | North | South won | North won | Draws | Usual length |\n\
@@ -181,7 +181,7 @@ pub fn matches(rounds: u64) -> String {
 
 /// Matches between computer players of different levels, as a table in Markdown. Each
 /// pair of levels plays with all factions and from both starts.
-pub fn levels(rounds: u64) -> String {
+pub fn levels(place: Place, rounds: u64) -> String {
     let pairs = [
         [Skill::Medium, Skill::Easy],
         [Skill::Hard, Skill::Medium],
@@ -203,7 +203,7 @@ pub fn levels(rounds: u64) -> String {
         } else {
             [better, worse]
         };
-        let winner = decide(seed, factions, skills).winner;
+        let winner = decide(place, seed, factions, skills).winner;
         winner.map(|player| (player == 1) == swapped)
     });
     let mut text = String::from(
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn both_sides_show_in_each_row_of_time() {
-        let table = table(1, 0);
+        let table = table(Place::Valley, 1, 0);
         let rows: Vec<&str> = table.lines().skip(2).collect();
         assert_eq!(rows.len(), 4);
         assert!(rows[0].starts_with("| 0:30 | Valemark |"), "{}", rows[0]);
@@ -248,7 +248,7 @@ mod tests {
         let won = share_out(&work, |&(factions, better)| {
             let mut skills = [Skill::Easy; 2];
             skills[better] = Skill::Hard;
-            decide(0, factions, skills).winner == Some(better)
+            decide(Place::Valley, 0, factions, skills).winner == Some(better)
         });
         let count = won.iter().filter(|won| **won).count();
         assert!(count >= 3, "{won:?}");

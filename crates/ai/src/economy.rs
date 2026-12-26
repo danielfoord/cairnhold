@@ -27,6 +27,9 @@ pub(crate) enum Goal {
     Farms(usize),
     /// Kinds of buildings that train battalions, from the cheapest.
     Halls(usize),
+    /// Halls that train those who swarm, for a side that has such soldiers. They are
+    /// cheap, but one hall takes long to train enough of them.
+    Dens(usize),
     /// Battalions worth so many of the usual price, with those in training. Cheap ones
     /// take more.
     Army(usize),
@@ -129,6 +132,7 @@ impl Ai {
             let step = match goal {
                 Goal::Farms(count) => self.farm(&mut house, count, orders),
                 Goal::Halls(count) => self.open_hall(&mut house, count, orders),
+                Goal::Dens(count) => self.open_dens(&mut house, count, orders),
                 Goal::Army(count) => {
                     let worth = count as u32 * USUAL;
                     self.train(&mut house, worth, |stats| stats.cost, is_common, orders)
@@ -189,6 +193,23 @@ impl Ai {
         }
     }
 
+    fn open_dens(
+        &mut self,
+        house: &mut Household,
+        count: usize,
+        orders: &mut Vec<Command>,
+    ) -> Step {
+        let data = house.view.data();
+        let swarms = |kind: &String| data.battalions.get(kind).is_some_and(|b| b.swarm.is_some());
+        let dens = house.kinds(|stats| !stats.haven && stats.trains.iter().any(swarms));
+        match dens.first() {
+            Some(&(kind, stats)) if house.count(kind) < count => {
+                self.build(house, kind, stats, orders)
+            }
+            _ => Step::Done,
+        }
+    }
+
     /// One more of the kind of hall that it has fewest of.
     fn open_another_hall(&mut self, house: &mut Household, orders: &mut Vec<Command>) {
         let halls = house.kinds(|stats| !stats.trains.is_empty() && !stats.haven);
@@ -224,7 +245,7 @@ impl Ai {
         Step::Placed
     }
 
-    /// Trains whatever kind the army has fewest of, where nobody is in training. A
+    /// Trains whatever kind the army has least of, where nobody is in training. A
     /// player who counters has more of what is good against the enemies they have seen.
     fn train(
         &self,
@@ -254,8 +275,14 @@ impl Ai {
                 if hall.lacks_level(kind).is_some() {
                     return None;
                 }
-                let share =
-                    (house.fielded(kind) as i64 + 1) * 10_000 / self.merit(house.view, stats);
+                // Good players count money instead of battalions, so cheap kinds are many.
+                let each = if self.skill.habits().counters {
+                    i64::from(stats.cost)
+                } else {
+                    100
+                };
+                let worth = (house.fielded(kind) as i64 + 1) * each;
+                let share = worth * 100 / self.merit(house.view, stats);
                 Some((share, stats.cost, kind, building, stats))
             });
             let choice = choices

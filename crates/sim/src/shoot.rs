@@ -2,7 +2,7 @@
 
 use crate::{
     Attack, Battalion, BattalionId, Building, BuildingId, Faction, Fx, PlayerId, Ranged, Rng, Sim,
-    TICKS_PER_SECOND, Vec2, fight,
+    TICKS_PER_SECOND, Vec2,
 };
 
 /// Something in the air. It hits the one it was shot at, if they still live.
@@ -275,10 +275,16 @@ impl Sim {
             let hit = self.battalions.iter().find_map(|battalion| {
                 let mut soldiers = battalion.soldiers.iter();
                 let slot = soldiers.position(|soldier| soldier.id == at)?;
-                Some((battalion.id, slot, battalion.facing))
+                let from = projectile.from - projectile.to;
+                let is_behind = battalion.is_behind(battalion.facing, from);
+                let side = if is_behind {
+                    battalion.behind(0)
+                } else {
+                    Fx::ONE
+                };
+                Some((battalion.id, slot, side))
             });
-            if let Some((id, slot, facing)) = hit {
-                let side = fight::side(facing, projectile.from - projectile.to);
+            if let Some((id, slot, side)) = hit {
                 let fire = projectile.fire.map(|fire| fire.times(ON_SOLDIERS));
                 for attack in [projectile.attack].into_iter().chain(fire) {
                     self.hurt_from(id, slot, attack, side, Some(projectile.by));

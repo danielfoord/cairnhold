@@ -50,21 +50,36 @@ buildings and all armour, and fails if ours differ. Change it only when the sour
   15 seconds after a blow, or 30 with better blades, and a reach of 3 m.
 - The health of a ram and a trebuchet is shared out among the crew: 10 and 4 of them.
 
+- From behind, blades and pikes do 50% more (`FlankingBonus`), and armour lets 33%, 50% or
+  75% more through (`FlankedPenalty`). Bows have only the second. Riders who run someone
+  down from behind do 200% more, or 350% for Rootstags, instead of 50%. "Behind" is the quarter
+  at the back, or the half for Reedguard (`FrontAngle`). The sides take no more.
+- 100 Mossbound and Burrcasters of one player within 16 m of a battalion of them do 150%
+  damage and walk at 125% speed, and so do others of these within 16 m of that battalion
+  (`LargeGroupBonusUpdate`). It is looked at once a second.
+
 ## What is ours
 
 - With fewer of its crew left, an engine is slower. When the last falls, it is lost.
 - The Valemark has rams, though the men there have none, and builds them and
   Spanbreakers at the Hammer Mill.
 - Morale and rout. It has nothing like them, and they end fights sooner.
-- Damage from the side and behind, and the time a charge takes to build up, don't use its
-  numbers yet.
+- The time a charge takes to build up doesn't use its numbers yet.
+- The files don't say how the two numbers for blows from behind go together. We multiply
+  them. We leave out `FlankedDelay`, as we don't know what it does.
+- A group sent somewhere stands in rows, three or more battalions wide. How theirs line up
+  is not in the files.
 - Melee reach of units without pikes is 2 m instead of 1.15 m, because our
   soldiers don't press as close together.
 - Rocks do half at the edge of their range, and knock down those within 2 m.
 - What those run down do back is of the same kind as their blows.
 
-Theirs also have poisoned arrows for Goblin Archers and venom for Spider Riders. Ours
-don't yet.
+Theirs also have these, and ours don't yet:
+
+- Poisoned arrows for Goblin Archers: 4 a second for 7.5 seconds, every 45 seconds.
+- Venom for Spider Riders: 6 a second for 7.5 seconds. Research costs 1,000 and each
+  battalion 200, 30 seconds each.
+- Other formations, such as the porcupine.
 
 `task headless -- --matchups 20` fights every pair and whole armies of the same
 cost.

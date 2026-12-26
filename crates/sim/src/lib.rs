@@ -31,6 +31,7 @@ mod siege;
 mod sight;
 mod skirmish;
 mod steering;
+mod swarm;
 mod tops;
 mod training;
 mod upgrades;
@@ -44,7 +45,9 @@ pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
 pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
-pub use data::{Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Venom};
+pub use data::{
+    Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Swarm, Venom,
+};
 pub use economy::{Claim, Income};
 pub use ending::{Ending, Tally};
 pub use fixed::{Fx, Vec2};
@@ -247,6 +250,7 @@ impl Sim {
         steering::step(&self.map, &mut self.battalions, &foes, &walls);
         self.feed();
         self.lead();
+        self.swarm();
         self.trample();
         self.strike(&foes, &walls);
         self.ram();
@@ -288,7 +292,8 @@ impl Sim {
             let by = &self.battalions[by];
             let led = by.led.map_or(100, |led| led.damage);
             let fed = Fx::ratio(100 + by.fed as i32, 100);
-            Fx::ratio(led as i32, 100) * fed
+            let many = by.swarming().map_or(100, |swarm| swarm.damage);
+            Fx::ratio(led as i32, 100) * Fx::ratio(many as i32, 100) * fed
         });
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;

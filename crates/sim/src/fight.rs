@@ -68,15 +68,20 @@ pub(crate) fn find_foes(map: &Map, battalions: &[Battalion]) -> Vec<Option<Foe>>
     (0..places.len()).map(find).collect()
 }
 
-/// How much more a blow does from this side of a battalion.
-pub(crate) fn side(facing: Vec2, towards_attacker: Vec2) -> Fx {
-    let ahead = facing.dot(towards_attacker.normalized());
-    if ahead > Fx::HALF {
-        Fx::ONE
-    } else if ahead > -Fx::HALF {
-        Fx::ratio(5, 4)
-    } else {
-        Fx::ratio(3, 2)
+/// The cosine of the angle from the front at which a narrow back begins: 135 degrees.
+const BACK: Fx = Fx::ratio(-7071, 10_000);
+
+impl Battalion {
+    /// Whether something comes at it from behind.
+    pub(crate) fn is_behind(&self, facing: Vec2, towards_attacker: Vec2) -> bool {
+        let back = if self.stats.wide_back { Fx::ZERO } else { BACK };
+        facing.dot(towards_attacker.normalized()) < back
+    }
+
+    /// How much more it takes from behind, with what the weapon does more there in percent.
+    pub(crate) fn behind(&self, weapon: u32) -> Fx {
+        let part = |more: u32| Fx::ratio(100 + more as i32, 100);
+        part(weapon) * part(self.stats.armour.from_behind())
     }
 }
 
@@ -259,7 +264,7 @@ impl Sim {
     /// Everyone who has an enemy in reach and is ready strikes.
     pub(crate) fn strike(&mut self, foes: &[Option<Foe>], walls: &[Option<(BuildingId, Vec2)>]) {
         let mut knocks: Vec<(BuildingId, Attack, BattalionId)> = Vec::new();
-        let mut blows: Vec<(Place, Attack, Fx, BattalionId)> = Vec::new();
+        let mut blows: Vec<(Place, Attack, Vec2, Vec2, BattalionId)> = Vec::new();
         let sides: Vec<(Vec2, Vec<Vec2>)> = self
             .battalions
             .iter()
@@ -305,14 +310,20 @@ impl Sim {
                 // Not quite regular, so a line doesn't strike as one.
                 soldier.ready_in = wait + self.rng.below(5);
                 let attack = stats.attack.times(self.map.damage_from(soldier.position));
-                blows.push((foe.place, attack, side(*facing, away), battalion.id));
+                blows.push((foe.place, attack, *facing, away, battalion.id));
             }
         }
-        for (place, attack, side, by) in blows {
+        for (place, attack, facing, away, by) in blows {
             let struck = &self.battalions[place.battalion];
             let id = struck.id;
-            let against = self.battalion(by).map(|b| b.stats.against);
-            let part = against.unwrap_or_default().part(&struck.stats);
+            let by_stats = self.battalion(by).map(|b| &b.stats);
+            let against = by_stats.map(|stats| stats.against).unwrap_or_default();
+            let part = against.part(&struck.stats);
+            let side = if struck.is_behind(facing, away) {
+                struck.behind(by_stats.map_or(0, |stats| stats.from_behind))
+            } else {
+                Fx::ONE
+            };
             self.hurt_from(id, place.slot, attack.times(part), side, Some(by));
             self.poison(id, place.slot, by);
         }
@@ -404,27 +415,6 @@ impl Sim {
                 Fx::ONE,
                 Some(poisoned.by),
             );
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn flanks_and_rear_take_more() {
-        let north = Vec2::from_ints(0, 1);
-        for (from, expected) in [
-            ((0, 3), Fx::ONE),
-            ((1, 3), Fx::ONE),
-            ((3, 0), Fx::ratio(5, 4)),
-            ((-3, 1), Fx::ratio(5, 4)),
-            ((0, -3), Fx::ratio(3, 2)),
-            ((1, -3), Fx::ratio(3, 2)),
-        ] {
-            let from = Vec2::from_ints(from.0, from.1);
-            assert_eq!(side(north, from), expected, "from {from:?}");
         }
     }
 }

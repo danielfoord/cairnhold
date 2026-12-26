@@ -52,7 +52,7 @@ fn finished_farms_and_fortresses_allow_more() {
     sim.order(US, Command::Build { kind, site });
     sim.step();
     assert_eq!(sim.command_points(US).allowed, 200, "not finished yet");
-    for _ in 0..15 * TICKS_PER_SECOND {
+    for _ in 0..22 * TICKS_PER_SECOND {
         sim.step();
     }
     assert_eq!(sim.command_points(US).allowed, 250);

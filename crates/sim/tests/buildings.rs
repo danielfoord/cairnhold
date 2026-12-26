@@ -52,7 +52,7 @@ fn a_building_goes_up_in_its_build_time() {
     build(&mut sim, US, "millstead", site(10, 10));
     let id = sim.buildings()[0].id();
     assert_eq!(id, BuildingId(0));
-    for _ in 0..15 * 20 - 2 {
+    for _ in 0..22 * 20 - 2 {
         sim.step();
     }
     assert!(!sim.building(id).unwrap().is_finished());
@@ -74,10 +74,11 @@ fn says_why_a_building_cannot_stand_there() {
     assert_eq!(can("millstead", 14, 10), Ok(()), "they may touch");
     assert_eq!(can("rootdelve", 20, 10), Err(Refusal::NotYours));
     assert_eq!(can("no such thing", 20, 10), Err(Refusal::NotYours));
-    assert_eq!(can("millstead", -1, 10), Err(Refusal::OffMap));
+    assert_eq!(can("millstead", 1, 10), Err(Refusal::OffMap), "2 m from it");
+    assert_eq!(can("millstead", 2, 10), Ok(()), "4 m from it");
     assert_eq!(can("millstead", 28, 10), Err(Refusal::BadGround));
     assert_eq!(can("millstead", 13, 13), Err(Refusal::Occupied));
-    assert_eq!(can("millstead", 60, 10), Err(Refusal::EnemyLand));
+    assert_eq!(can("millstead", 60, 10), Ok(()), "beside an enemy");
     assert_eq!(can("millstead", 8, 28), Err(Refusal::SoldiersInTheWay));
     assert_eq!(
         sim.can_build(PlayerId(7), "millstead", site(20, 10)),

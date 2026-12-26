@@ -499,7 +499,10 @@ fn place(
     let earns = stats.income.zip(current.0.would_claim(&plan.kind, site));
     (text.0, color.0) = match (answer, earns) {
         (Err(refusal), _) => (refusal.to_string(), WARNING),
-        (Ok(()), Some((income, claim))) => (earning(income, claim), GOLD),
+        (Ok(()), Some((income, claim))) => {
+            let share = current.0.share_with_another(PLAYER);
+            (earning(income, claim, share), GOLD)
+        }
         (Ok(()), None) => (String::new(), GOLD),
     };
     if let Some(shape) = looks.shapes.get(&plan.kind) {
@@ -563,11 +566,12 @@ fn wall_preview(sim: &Sim, wall: &WallPlan, wanted: impl Fn(bool) -> bool) -> Op
     (!f.positions.is_empty()).then(|| f.build())
 }
 
-/// What a building would earn on the land it gets.
-fn earning(income: Income, claim: Claim) -> String {
+/// What a farm would earn on the land it gets. Each earns a smaller share, in percent,
+/// if there are many.
+fn earning(income: Income, claim: Claim, share: u32) -> String {
     format!(
         "+{} every {} s, from {}% of its land",
-        claim.of(income.amount),
+        claim.of(income.amount * share) / 100,
         income.every.to_f32(),
         claim.percent()
     )
@@ -586,9 +590,10 @@ mod tests {
             wanted: 80,
         };
         assert_eq!(
-            earning(income, claim),
+            earning(income, claim, 100),
             "+18 every 6 s, from 75% of its land"
         );
+        assert!(earning(income, claim, 66).starts_with("+12 every 6 s"));
     }
 
     #[test]

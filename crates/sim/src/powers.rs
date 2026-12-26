@@ -58,6 +58,9 @@ pub enum PowerEffect {
         warning: Fx,
         rings: Vec<Ring>,
         kind: DamageType,
+        /// The percentage that soldiers take of what buildings do.
+        #[serde(default = "all")]
+        on_soldiers: u32,
         /// Whether it harms the player's own side too.
         friends: bool,
     },
@@ -67,6 +70,10 @@ pub enum PowerEffect {
         count: u32,
         seconds: Fx,
     },
+}
+
+fn all() -> u32 {
+    100
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -355,6 +362,7 @@ impl Sim {
             rings,
             kind,
             friends,
+            on_soldiers,
             ..
         }) = does
         else {
@@ -369,6 +377,7 @@ impl Sim {
         for battalion in self.battalions.iter().filter(|b| hits(b.owner)) {
             for (slot, soldier) in battalion.soldiers.iter().enumerate() {
                 let damage = damage((soldier.position - zone.at).length());
+                let damage = damage * Fx::ratio(on_soldiers as i32, 100);
                 soldiers.push((battalion.id, slot, damage));
             }
         }
@@ -476,7 +485,7 @@ mod tests {
                 "ford_riders: needs must be",
             ),
             (
-                "needs: [\"clear_springs\"]",
+                "needs: [\"rallying_bells\", \"masons_oath\"]",
                 "needs: [\"arrow_rain\"]",
                 "arrow_rain: nobody can get to it",
             ),
@@ -488,12 +497,6 @@ mod tests {
         ] {
             assert!(TEXT.contains(from), "{from}");
             let text = TEXT.replacen(from, to, 1);
-            // The first power of the second need, which closes the ring.
-            let text = text.replacen(
-                "needs: [\"rallying_bells\", \"masons_oath\"]",
-                "needs: [\"masons_oath\"]",
-                1,
-            );
             let error = parse("test.ron", &text).unwrap_err().to_string();
             assert!(error.contains(problem), "{error}");
         }

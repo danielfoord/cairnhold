@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 
-use crate::battalion::March;
+use crate::battalion::{March, Poisoned};
+use crate::hero::ticks;
 use crate::path::{FlowField, line_is_clear};
 use crate::sight::sees;
 use crate::steering::Crowd;
 use crate::{
-    Attack, Battalion, BattalionId, BuildingId, Cell, Destination, Fx, Map, Passage, PlayerId, Sim,
-    Stance, TICKS_PER_SECOND, Vec2,
+    Attack, Battalion, BattalionId, BuildingId, Cell, DamageType, Destination, Fx, Map, Passage,
+    PlayerId, Sim, Stance, TICKS_PER_SECOND, Vec2,
 };
 
 /// Metres within which a soldier goes for an enemy.
@@ -170,7 +171,8 @@ impl Sim {
                 id: b.id,
                 owner: b.owner,
                 at: b.position,
-                rides: b.stats.trample.is_some(),
+                // With bows out they won't charge, and must be caught.
+                rides: b.stats.trample.is_some() && b.stats.ranged.is_none(),
             })
             .collect();
         let (map, tick, players) = (&self.map, self.tick, &self.players);
@@ -286,7 +288,8 @@ impl Sim {
                         if soldier.ready_in == 0 && way.length() <= stats.reach {
                             soldier.struck = true;
                             soldier.ready_in = wait + self.rng.below(5);
-                            knocks.push((building, stats.attack));
+                            let part = Fx::ratio(stats.against.buildings as i32, 100);
+                            knocks.push((building, stats.attack.times(part)));
                         }
                     }
                     continue;
@@ -306,11 +309,101 @@ impl Sim {
             }
         }
         for (place, attack, side, by) in blows {
-            let id = self.battalions[place.battalion].id;
-            self.hurt_from(id, place.slot, attack, side, Some(by));
+            let struck = &self.battalions[place.battalion];
+            let id = struck.id;
+            let against = self.battalion(by).map(|b| b.stats.against);
+            let part = against.unwrap_or_default().part(&struck.stats);
+            self.hurt_from(id, place.slot, attack.times(part), side, Some(by));
+            self.poison(id, place.slot, by);
         }
         for (building, attack) in knocks {
             self.hurt_building(building, attack);
+        }
+    }
+}
+
+/// The name of the time until a battalion can poison its blades again.
+const VENOM: &str = "venom";
+
+impl Battalion {
+    /// Whether they can put poison on their blades now. None if they never can.
+    pub fn can_poison(&self) -> Option<bool> {
+        self.stats.venom?;
+        Some(!self.reloads.contains_key(VENOM))
+    }
+
+    pub(crate) fn poison_blades(&mut self) {
+        let (Some(venom), Some(true)) = (self.stats.venom, self.can_poison()) else {
+            return;
+        };
+        let mut poison = venom.poison;
+        if self.has_better_weapons() {
+            poison.seconds = venom.longer;
+        }
+        self.venomous = Some((ticks(venom.lasts), self.stats.reach));
+        self.stats.poison = Some(poison);
+        self.stats.reach = venom.reach;
+        self.reloads.insert(VENOM.into(), ticks(venom.reload));
+    }
+
+    /// The poison on their blades wears off.
+    pub(crate) fn dry(&mut self) {
+        let Some((left, reach)) = &mut self.venomous else {
+            return;
+        };
+        *left -= 1;
+        if *left == 0 {
+            self.stats.reach = *reach;
+            self.stats.poison = None;
+            self.venomous = None;
+        }
+    }
+}
+
+impl Sim {
+    /// Leaves the poison of a battalion's blades in someone they hit.
+    fn poison(&mut self, id: BattalionId, slot: usize, by: BattalionId) {
+        let Some(poison) = self.battalion(by).and_then(|b| b.stats.poison) else {
+            return;
+        };
+        let ticks_left = ticks(poison.seconds);
+        let find = self.battalions.binary_search_by_key(&id, |b| b.id);
+        let hit = find.ok().map(|index| &mut self.battalions[index]);
+        if let Some(soldier) = hit.and_then(|b| b.soldiers.get_mut(slot)) {
+            soldier.poisoned = Some(Poisoned {
+                damage: poison.damage,
+                ticks_left,
+                by,
+            });
+        }
+    }
+
+    /// Poison takes health once a second.
+    pub(crate) fn sicken(&mut self) {
+        let mut harm = Vec::new();
+        for battalion in &mut self.battalions {
+            for (slot, soldier) in battalion.soldiers.iter_mut().enumerate() {
+                let Some(poisoned) = &mut soldier.poisoned else {
+                    continue;
+                };
+                poisoned.ticks_left -= 1;
+                if poisoned.ticks_left.is_multiple_of(TICKS_PER_SECOND) {
+                    harm.push((battalion.id, slot, *poisoned));
+                }
+                if poisoned.ticks_left == 0 {
+                    soldier.poisoned = None;
+                }
+            }
+        }
+        for (id, slot, poisoned) in harm {
+            let (damage, kind) = (poisoned.damage, DamageType::Poison);
+            self.hurt_from(
+                id,
+                slot,
+                Attack { damage, kind },
+                Fx::ONE,
+                Some(poisoned.by),
+            );
         }
     }
 }

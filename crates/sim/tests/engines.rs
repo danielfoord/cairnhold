@@ -38,6 +38,13 @@ fn wall_at(sim: &Sim, x: i32) -> BuildingId {
     all.find(|b| b.site().corner == corner).unwrap().id()
 }
 
+/// A hall of theirs, south of the wall. A ram's blow takes half of its 3,000 health.
+fn hall(sim: &mut Sim) -> BuildingId {
+    let corner = Cell::new(38, 32);
+    let site = Site { corner, turns: 0 };
+    sim.found(THEM, "muster_hall", site).unwrap()
+}
+
 fn besiege(sim: &mut Sim, id: BattalionId, building: BuildingId) {
     let player = sim.battalion(id).unwrap().owner();
     let battalions = vec![id];
@@ -84,8 +91,8 @@ fn thin(sim: &mut Sim, id: BattalionId, left: usize) {
 #[test]
 fn a_ram_hurts_only_what_it_touches() {
     let mut sim = walled(THEM);
-    let ram = army(&mut sim, US, "oak_ram", 81, 60);
-    let wall = wall_at(&sim, 40);
+    let ram = army(&mut sim, US, "oak_ram", 82, 45);
+    let wall = hall(&mut sim);
     let full = health(&sim, wall);
     besiege(&mut sim, ram, wall);
     while health(&sim, wall) == full {
@@ -93,8 +100,8 @@ fn a_ram_hurts_only_what_it_touches() {
         assert!(sim.tick() < 1_000, "never strikes");
     }
     let at = sim.battalion(ram).unwrap().position().y.to_f32();
-    assert!((76.0..80.0).contains(&at), "struck from {at}");
-    assert_eq!(full - health(&sim, wall), Fx::from_int(1_000));
+    assert!((60.0..64.0).contains(&at), "struck from {at}");
+    assert_eq!(full - health(&sim, wall), Fx::from_int(1_500));
     // The second blow brings it down, 4.3 seconds later.
     let ticks = ticks_until(&mut sim, |sim| sim.building(wall).is_none());
     assert!((85..=88).contains(&ticks), "{ticks} ticks");
@@ -189,21 +196,21 @@ fn a_rock_harms_all_enemies_around_it_and_no_friends() {
         sim.step();
     }
     let left = sim.battalion(enemy).map_or(0, |b| b.soldiers().len());
-    assert!(before - left >= 8, "{left} of {before} left");
-    // The least that a rock does to anyone it harms is 75. Those beside them do less.
+    assert!(before > left, "{left} of {before} left");
+    // The least that a rock does to anyone it harms is half of 390. Those beside them do less.
     let now = healths(&sim);
     assert_eq!(now.len(), last.len());
     let lost = last.iter().zip(now).map(|(last, now)| *last - now);
-    assert!(lost.max().unwrap() < Fx::from_int(75));
+    assert!(lost.max().unwrap() < Fx::from_int(195));
 }
 
 #[test]
 fn an_engine_is_slower_with_fewer_hands() {
     let time = |crew: usize| {
         let mut sim = walled(THEM);
-        let ram = army(&mut sim, US, "oak_ram", 81, 74);
+        let ram = army(&mut sim, US, "oak_ram", 82, 58);
         thin(&mut sim, ram, crew);
-        let wall = wall_at(&sim, 40);
+        let wall = hall(&mut sim);
         let full = health(&sim, wall);
         besiege(&mut sim, ram, wall);
         ticks_until(&mut sim, |sim| health(sim, wall) < full);

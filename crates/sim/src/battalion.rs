@@ -26,6 +26,16 @@ pub struct Soldier {
     pub(crate) momentum: Fx,
     /// Ticks until they are up again after being run down.
     pub(crate) down: u32,
+    pub(crate) poisoned: Option<Poisoned>,
+}
+
+/// Poison at work in a soldier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Poisoned {
+    /// Health it takes each second, before armour.
+    pub damage: Fx,
+    pub ticks_left: u32,
+    pub by: BattalionId,
 }
 
 /// How a battalion reacts to enemies when it has no orders.
@@ -71,6 +81,10 @@ pub struct Battalion {
     pub(crate) target: Option<BattalionId>,
     /// Whether it was told to go after that enemy, and so doesn't give up.
     pub(crate) told: bool,
+    /// Whether they have put their blades away and use their bows.
+    pub(crate) swapped: bool,
+    /// While there is poison on their blades, the ticks left and their own reach.
+    pub(crate) venomous: Option<(u32, Fx)>,
     pub(crate) stance: Stance,
     /// Where it returns to after defending itself.
     pub(crate) post: Vec2,
@@ -125,7 +139,12 @@ impl Soldier {
             struck: false,
             momentum: Fx::ZERO,
             down: 0,
+            poisoned: None,
         }
+    }
+
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned.is_some()
     }
 
     /// Whether they were knocked down or cower. They do nothing until they are up.
@@ -162,6 +181,8 @@ impl Battalion {
             destination: None,
             target: None,
             told: false,
+            swapped: false,
+            venomous: None,
             stance: Stance::default(),
             post: position,
             march: None,
@@ -281,6 +302,11 @@ impl Battalion {
         self.destination = Some(march.to);
         self.route = march.route.clone();
         self.march = Some(march);
+    }
+
+    /// Whether any of its soldiers has an enemy near them.
+    pub fn fighting(&self) -> bool {
+        self.fighting > 0
     }
 
     pub fn stance(&self) -> Stance {
@@ -445,7 +471,11 @@ mod tests {
             },
             reach: Fx::ratio(3, 2),
             attack_every: Fx::ONE,
+            poison: None,
+            venom: None,
             ranged: None,
+            stowed: None,
+            against: Default::default(),
             morale: Fx::from_int(100),
             inspires: None,
             trample: None,

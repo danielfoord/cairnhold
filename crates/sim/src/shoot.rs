@@ -22,6 +22,7 @@ pub struct Projectile {
     pub(crate) fire: Option<Attack>,
     pub(crate) at: Mark,
     pub(crate) splash: Fx,
+    pub(crate) on_walls: Fx,
 }
 
 impl Projectile {
@@ -122,6 +123,7 @@ impl Sim {
                     fire: ranged.fire.map(|fire| fire.times(more)),
                     at: if is_rock { Mark::Ground } else { at },
                     splash: ranged.splash,
+                    on_walls: ranged.on_walls,
                 });
                 self.next_projectile += 1;
             }
@@ -171,6 +173,7 @@ impl Sim {
             fire: ranged.fire,
             at: Mark::Ground,
             splash: ranged.splash,
+            on_walls: ranged.on_walls,
         })
     }
 
@@ -205,14 +208,23 @@ impl Sim {
     /// A rock harms enemies and their buildings, less the farther they are from it.
     fn crash(&mut self, rock: &Projectile) {
         // At the edge, this much is left.
-        let share = |distance: Fx| {
-            (distance <= rock.splash).then(|| Fx::ONE - distance / rock.splash * Fx::HALF)
+        let within = |distance: Fx, range: Fx| {
+            (distance <= range).then(|| Fx::ONE - distance / range * Fx::HALF)
         };
+        let share = |distance: Fx| within(distance, rock.splash);
         let buildings: Vec<(BuildingId, Fx)> = self
             .buildings
             .iter()
             .filter(|b| b.owner != rock.owner)
-            .filter_map(|b| Some((b.id, share(b.site.distance(b.stats.size, rock.to))?)))
+            .filter_map(|b| {
+                let more = if b.stats.is_barrier() {
+                    rock.on_walls
+                } else {
+                    Fx::ZERO
+                };
+                let distance = b.site.distance(b.stats.size, rock.to);
+                Some((b.id, within(distance, rock.splash.max(more))?))
+            })
             .collect();
         for (id, share) in buildings {
             for attack in rock.attacks() {
@@ -224,7 +236,7 @@ impl Sim {
             for (slot, soldier) in battalion.soldiers.iter_mut().enumerate() {
                 let distance = (soldier.position - rock.to).length();
                 if let Some(share) = share(distance) {
-                    hits.push((battalion.id, slot, share * ON_SOLDIERS));
+                    hits.push((battalion.id, slot, share));
                 }
                 if distance <= KNOCKED {
                     soldier.down = crate::charge::DOWN;
@@ -232,7 +244,8 @@ impl Sim {
             }
         }
         for (id, slot, share) in hits {
-            for attack in rock.attacks() {
+            let fire = rock.fire.map(|fire| fire.times(ON_SOLDIERS));
+            for attack in [rock.attack].into_iter().chain(fire) {
                 self.hurt_from(id, slot, attack.times(share), Fx::ONE, Some(rock.by));
             }
         }
@@ -266,7 +279,8 @@ impl Sim {
             });
             if let Some((id, slot, facing)) = hit {
                 let side = fight::side(facing, projectile.from - projectile.to);
-                for attack in projectile.attacks() {
+                let fire = projectile.fire.map(|fire| fire.times(ON_SOLDIERS));
+                for attack in [projectile.attack].into_iter().chain(fire) {
                     self.hurt_from(id, slot, attack, side, Some(projectile.by));
                 }
             }
@@ -280,7 +294,7 @@ impl Sim {
 
 /// Rocks miss soldiers by up to this many metres each way.
 const SCATTER: i32 = 4;
-/// The part of a rock's damage that soldiers take.
+/// The part of the damage of flames that soldiers take.
 const ON_SOLDIERS: Fx = Fx::ratio(1, 4);
 /// Metres within which a rock knocks soldiers down.
 const KNOCKED: Fx = Fx::from_int(2);
@@ -292,6 +306,23 @@ fn scatter(rng: &mut Rng, at: Vec2) -> Vec2 {
 }
 
 impl Battalion {
+    /// Whether they carry both blades and a bow.
+    pub fn can_swap(&self) -> bool {
+        self.stats.stowed.is_some() || self.has_bow_out()
+    }
+
+    /// Whether they could take up blades instead of the bow they are using.
+    pub fn has_bow_out(&self) -> bool {
+        self.swapped
+    }
+
+    pub(crate) fn swap_weapons(&mut self) {
+        if self.can_swap() {
+            std::mem::swap(&mut self.stats.ranged, &mut self.stats.stowed);
+            self.swapped = !self.swapped;
+        }
+    }
+
     /// How long something takes with the hands that an engine has left.
     fn with_crew(&self, ticks: u32) -> u32 {
         ticks * self.stats.soldiers / (self.soldiers.len() as u32).max(1)

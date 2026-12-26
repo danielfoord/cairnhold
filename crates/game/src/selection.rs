@@ -455,6 +455,10 @@ fn set_stance(
                 .order(PLAYER, Command::SetStance { battalions, stance });
         }
     }
+    if keys.just_pressed(KeyCode::KeyV) {
+        let battalions = selection.battalions().iter().copied().collect();
+        current.0.order(PLAYER, Command::SwapWeapons { battalions });
+    }
 }
 
 /// The middle of the piece of the player's wall that a line of sight meets.

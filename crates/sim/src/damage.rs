@@ -18,6 +18,10 @@ pub enum DamageType {
     Rider,
     /// A hero's weapon.
     Hero,
+    /// A bow shot from the saddle.
+    RiderArrow,
+    /// Goes on for some seconds after a blow.
+    Poison,
 }
 
 /// Each kind of soldier has their own, which is what makes one beat another.
@@ -45,15 +49,14 @@ pub enum Armour {
     Giant,
     /// Where battalions are trained.
     Hall,
-    Workshop,
     Farm,
     /// Lighter buildings of the Hollow Court.
     Shelter,
+    Lair,
     Fortress,
     Wall,
-    /// Heroes. The first is the tougher.
+    /// Heroes.
     Champion,
-    Sovereign,
 }
 
 /// One blow or shot.
@@ -70,7 +73,7 @@ pub struct Attack {
 pub struct DamageTable(BTreeMap<DamageType, BTreeMap<Armour, u32>>);
 
 impl DamageType {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Hero,
         Self::Rider,
         Self::Blade,
@@ -79,11 +82,13 @@ impl DamageType {
         Self::Crush,
         Self::Siege,
         Self::Flame,
+        Self::RiderArrow,
+        Self::Poison,
     ];
 }
 
 impl Armour {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 25] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -103,13 +108,12 @@ impl Armour {
         Self::Thrower,
         Self::Giant,
         Self::Hall,
-        Self::Workshop,
         Self::Farm,
         Self::Shelter,
+        Self::Lair,
         Self::Fortress,
         Self::Wall,
         Self::Champion,
-        Self::Sovereign,
     ];
 }
 
@@ -169,10 +173,10 @@ mod tests {
     fn damage_depends_on_type_and_armour() {
         let table = DamageTable::builtin().unwrap();
         for (kind, armour, expected) in [
-            (DamageType::Blade, Armour::Soldier, Fx::ratio(17, 2)),
-            (DamageType::Blade, Armour::Pikeman, Fx::from_int(12)),
-            (DamageType::Pike, Armour::Rider, Fx::ratio(27, 2)),
-            (DamageType::Arrow, Armour::Hall, Fx::ONE),
+            (DamageType::Blade, Armour::Soldier, Fx::from_int(10)),
+            (DamageType::Blade, Armour::Pikeman, Fx::from_int(20)),
+            (DamageType::Pike, Armour::Rider, Fx::from_int(20)),
+            (DamageType::Arrow, Armour::Hall, Fx::ratio(1, 10)),
             (DamageType::Siege, Armour::Shelter, Fx::from_int(15)),
         ] {
             let damage = Fx::from_int(10);
@@ -186,12 +190,12 @@ mod tests {
         let text = include_str!("../../../data/damage.ron");
         for (from, to, expected) in [
             (
-                "BeastRider: 135, ",
+                "BeastRider: 150, ",
                 "",
                 "Pike against BeastRider is missing",
             ),
             (
-                "BeastRider: 135",
+                "BeastRider: 150",
                 "BeastRider: 2000",
                 "Pike against BeastRider must be",
             ),

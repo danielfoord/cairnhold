@@ -36,6 +36,9 @@ pub enum Action {
     /// For all selected battalions that can have it.
     Upgrade(String),
     Stance(Stance),
+    /// Change between blades and bows.
+    Swap,
+    Poison,
     /// Of a hero, by its name.
     Ability(BattalionId, String),
 }
@@ -58,6 +61,10 @@ enum Shown {
     Battalions {
         /// If they all have the same.
         stance: Option<Stance>,
+        /// For those who carry both, whether the first has a bow in hand.
+        bows: Option<bool>,
+        /// For those with poison for their blades, whether anyone can use it now.
+        poison: Option<bool>,
         offers: Vec<Offer>,
         /// What the selected heroes can use.
         abilities: Vec<(BattalionId, Ability)>,
@@ -164,6 +171,8 @@ fn show_panel(
         let first = *stances.first()?;
         Some(Shown::Battalions {
             stance: stances.iter().all(|&s| s == first).then_some(first),
+            bows: bows(sim, &selection),
+            poison: poison(sim, &selection),
             offers: offers(sim, &selection),
             abilities: abilities(sim, &selection),
         })
@@ -180,12 +189,14 @@ fn show_panel(
     *shown = next;
     if let Some(Shown::Battalions {
         stance,
+        bows,
+        poison,
         offers,
         abilities,
     }) = &*shown
     {
         commands.entity(panel).with_children(|panel| {
-            battalion_buttons(panel, sim, *stance, offers, abilities);
+            battalion_buttons(panel, sim, (*stance, *bows, *poison), offers, abilities);
         });
     }
     let Some(building) = building.filter(|_| matches!(*shown, Some(Shown::Building(_)))) else {
@@ -262,7 +273,7 @@ fn show_panel(
 fn battalion_buttons(
     panel: &mut ChildSpawnerCommands,
     sim: &Sim,
-    current: Option<Stance>,
+    (current, bows, poison): (Option<Stance>, Option<bool>, Option<bool>),
     offers: &[Offer],
     abilities: &[(BattalionId, Ability)],
 ) {
@@ -288,6 +299,32 @@ fn battalion_buttons(
             ));
         }
     });
+    if let Some(ready) = poison {
+        let (text, color) = if ready {
+            ("Poison blades", TEXT)
+        } else {
+            ("Poison blades (soon)", WARNING)
+        };
+        panel.spawn((
+            Action::Poison,
+            About("For 20 seconds their blows go on hurting. Once a minute.".into()),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(text, 14.0, color)],
+        ));
+    }
+    if let Some(bows) = bows {
+        let text = if bows {
+            "Take up blades"
+        } else {
+            "Take up bows"
+        };
+        panel.spawn((
+            Action::Swap,
+            About("Bows reach far, but blades do much more. Key: V.".into()),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(text, 14.0, TEXT)],
+        ));
+    }
     for (hero, ability) in abilities {
         let action = Action::Ability(*hero, ability.name.clone());
         panel.spawn((
@@ -313,6 +350,22 @@ fn battalion_buttons(
     }
     let tip = "Right click to move or attack. With Alt they fight whoever they meet.";
     panel.spawn(tip_line(tip));
+}
+
+/// Whether any of the chosen with poison for their blades can use it now.
+fn poison(sim: &Sim, selection: &Selection) -> Option<bool> {
+    let chosen = selection.battalions().iter();
+    let ready = chosen.filter_map(|&id| sim.battalion(id)?.can_poison());
+    ready.reduce(|a, b| a || b)
+}
+
+/// Whether the first of the chosen who carry blades and bows has the bow in hand.
+fn bows(sim: &Sim, selection: &Selection) -> Option<bool> {
+    let chosen = selection.battalions().iter();
+    let mut both = chosen
+        .filter_map(|&id| sim.battalion(id))
+        .filter(|b| b.can_swap());
+    both.next().map(|b| b.has_bow_out())
 }
 
 const STANCES: [(&str, Stance, &str); 3] = [
@@ -618,6 +671,12 @@ fn act(
             battalions: selection.battalions().iter().copied().collect(),
             stance,
         },
+        Ok(Action::Poison) => Command::PoisonBlades {
+            battalions: selection.battalions().iter().copied().collect(),
+        },
+        Ok(Action::Swap) => Command::SwapWeapons {
+            battalions: selection.battalions().iter().copied().collect(),
+        },
         Ok(Action::Ability(hero, ability)) => Command::UseAbility { hero, ability },
         Err(_) => return,
     };
@@ -861,6 +920,24 @@ mod tests {
         press(&mut app, &Action::Train(hall, "bridgeward".into()));
         let sim = &app.world().resource::<Match>().0;
         assert_eq!(sim.building(hall).unwrap().queue().len(), 1);
+    }
+
+    #[test]
+    fn those_who_can_change_weapons_have_buttons_for_it() {
+        let mut sim = crate::first_match();
+        let data = GameData::builtin().unwrap();
+        let mut put = |kind: &str, east| {
+            let at = cairnhold_sim::Vec2::from_ints(east, 60);
+            let north = cairnhold_sim::Vec2::from_ints(0, 1);
+            sim.spawn(PLAYER, &data.battalions[kind], at, north)
+        };
+        let (stags, moss) = (put("rootstag", 110), put("mossbound", 130));
+        let mut app = panel_of(sim, Selection::of([stags, moss]));
+        press(&mut app, &Action::Swap);
+        press(&mut app, &Action::Poison);
+        let sim = &app.world().resource::<Match>().0;
+        assert!(sim.battalion(stags).unwrap().has_bow_out());
+        assert_eq!(sim.battalion(moss).unwrap().can_poison(), Some(false));
     }
 
     #[test]

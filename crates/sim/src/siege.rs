@@ -33,6 +33,9 @@ pub struct BuildingRank {
     /// What it earns, in percent.
     #[serde(default = "same")]
     pub income: u32,
+    /// Command points added.
+    #[serde(default)]
+    pub command_points: u32,
 }
 
 fn same() -> u32 {
@@ -49,6 +52,13 @@ impl Building {
         let ranks = &self.stats.ranks[..self.rank()];
         let added: u32 = ranks.iter().map(|rank| rank.health).sum();
         self.stats.health + Fx::from_int(added as i32)
+    }
+
+    /// How many command points it adds, once it is finished.
+    pub(crate) fn gives_points(&self) -> u32 {
+        let ranks = &self.stats.ranks[..self.rank()];
+        let added: u32 = ranks.iter().map(|rank| rank.command_points).sum();
+        self.stats.command_points + added
     }
 
     /// 0 until it has earned one.

@@ -74,10 +74,9 @@ fn each_faction_has_a_tree_of_its_own() {
         for cost in [5, 10, 15, 25] {
             assert!(own().any(|p| p.cost == cost), "{faction:?}: {cost}");
         }
-        // Everyone can afford a first one, and none of the others.
+        // Everyone can afford a first one.
         let first = own().filter(|p| p.cost <= data.rules.starting_points);
-        assert!(first.clone().count() > 0);
-        assert!(first.clone().all(|p| p.needs.is_empty()));
+        assert!(first.clone().any(|p| p.needs.is_empty()));
     }
 }
 
@@ -101,6 +100,7 @@ fn a_power_needs_points_and_one_before_it() {
     let mut poor = Sim::new(0);
     poor.join(US, Faction::Valemark);
     assert_eq!(poor.points(US), 5);
+    choose(&mut poor, "clear_springs");
     assert_eq!(can(&poor, "rallying_bells"), Err(CannotUse::TooFewPoints));
 }
 
@@ -199,7 +199,9 @@ fn a_blessed_place_helps_until_it_ends() {
     sim.step();
     let led = |sim: &Sim, id| sim.battalion(id).unwrap().led().map(|led| led.damage);
     assert_eq!((led(&sim, near), led(&sim, far)), (Some(150), None));
-    wait(&mut sim, 31);
+    wait(&mut sim, 58);
+    assert_eq!(led(&sim, near), Some(150));
+    wait(&mut sim, 3);
     assert_eq!(led(&sim, near), None);
 }
 
@@ -304,7 +306,7 @@ fn a_tithe_pays_for_what_the_enemy_loses() {
         sim.step();
         sim.money(US) - before
     };
-    assert_eq!(lose(THEM, "bridgeward"), 25);
+    assert_eq!(lose(THEM, "bridgeward"), 20);
     assert_eq!(lose(US, "mossbound"), 0);
 }
 

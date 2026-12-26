@@ -44,7 +44,7 @@ fn wait(sim: &mut Sim, seconds: u32) {
 fn a_battalion_is_paid_for_trained_and_walks_out() {
     let (mut sim, hall) = town();
     train(&mut sim, hall, "bridgeward");
-    assert_eq!(sim.money(US), 10_000 - 250);
+    assert_eq!(sim.money(US), 10_000 - 200);
     let queue = sim.building(hall).unwrap().queue();
     assert_eq!((queue.len(), queue[0].kind.as_str()), (1, "bridgeward"));
     wait(&mut sim, 19);
@@ -93,7 +93,7 @@ fn cancelling_gives_the_money_and_the_points_back() {
     assert_eq!(sim.building(hall).unwrap().queue().len(), 2);
     sim.order(US, cancel(0));
     sim.step();
-    assert_eq!(sim.money(US), 10_000 - 450);
+    assert_eq!(sim.money(US), 10_000 - 400);
     assert_eq!(sim.command_points(US).used, 60);
     // The next one starts from the beginning.
     assert!(sim.building(hall).unwrap().queue()[0].progress().to_f32() < 0.01);
@@ -111,7 +111,7 @@ fn says_why_a_battalion_cannot_be_trained() {
         train(&mut sim, hall, "bridgeward");
     }
     assert_eq!(sim.building(hall).unwrap().queue().len(), 3);
-    assert_eq!(sim.money(US), 10_000 - 3 * 250, "no money for the refused");
+    assert_eq!(sim.money(US), 10_000 - 3 * 200, "no money for the refused");
     assert_eq!(can(&sim, US, "bridgeward"), Err(CannotTrain::ArmyTooLarge));
 
     for x in 0..9 {

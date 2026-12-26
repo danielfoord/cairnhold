@@ -170,7 +170,7 @@ fn a_lair_has_guards_who_fight_and_are_replaced() {
     let left = sim.battalion(visitors).map_or(0, |b| b.soldiers().len());
     assert!(left < before, "they were attacked");
     assert!(count(&sim) < 7, "and fought back");
-    // The guards get someone back for every 30 seconds without a fight.
+    // The guards get someone back for every 45 seconds without a fight.
     let mut sim = with("reaver_camp").0;
     sim.step();
     let id = sim.battalions()[0].id();
@@ -183,9 +183,9 @@ fn a_lair_has_guards_who_fight_and_are_replaced() {
     }
     sim.step();
     assert_eq!(sim.battalion(id).unwrap().soldiers().len(), 4);
-    wait(&mut sim, 31);
+    wait(&mut sim, 46);
     assert_eq!(sim.battalion(id).unwrap().soldiers().len(), 5);
-    wait(&mut sim, 60);
+    wait(&mut sim, 90);
     let whole = sim.battalion(id).unwrap();
     assert_eq!(whole.soldiers().len(), 7);
     assert!((whole.position() - post).length() < Fx::from_int(4));

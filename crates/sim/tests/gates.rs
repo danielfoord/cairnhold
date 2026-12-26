@@ -74,7 +74,7 @@ fn a_gate_takes_the_place_of_the_wall() {
     let (kind, site) = ("gate".into(), site());
     sim.order(US, Command::Build { kind, site });
     sim.step();
-    assert_eq!(money - sim.money(US), 500);
+    assert_eq!(money - sim.money(US), 300);
     assert_eq!(sim.buildings().len(), 58);
     let gate = sim.buildings().last().unwrap().id();
     assert!(!sim.building(gate).unwrap().is_open(), "not finished yet");
@@ -175,7 +175,9 @@ fn a_gate_finds_its_place_in_the_wall() {
 #[test]
 fn defenders_behind_a_wall_do_not_stop_an_attack_on_it() {
     let mut sim = walled();
-    let id = army(&mut sim, THEM, 58, 45);
+    // A giant, as blades do nothing to walls.
+    let stats = sim.data().battalions["stonebough"].clone();
+    let id = sim.spawn(THEM, &stats, Vec2::from_ints(58, 45), Vec2::from_ints(0, 1));
     army(&mut sim, US, 58, 68);
     let wall = sim
         .buildings()

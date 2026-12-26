@@ -1,70 +1,62 @@
 //! Experience, ranks, and replacements for the fallen.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use crate::battalion::Soldier;
 use crate::morale::CALM;
-use crate::{Battalion, BuildingId, DataError, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+use crate::{
+    Battalion, BattalionId, BuildingId, DataError, Fx, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
+};
 
-/// Experience for destroying a whole battalion.
-pub(crate) const WHOLE: Fx = Fx::from_int(100);
 /// Metres from a haven within which battalions get replacements.
-pub const HAVEN_REACH: i32 = 18;
+pub const HAVEN_REACH: i32 = 20;
 /// Ticks between replacements.
-const REPLACE: u32 = 3 * TICKS_PER_SECOND;
+const REPLACE: u32 = 5 * TICKS_PER_SECOND;
 
-/// What a rank takes and gives. All but the experience is in percent.
+/// One step of a ladder. Health and damage are for each soldier, on top of what the
+/// ranks before gave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rank {
+    /// What it takes, from the start.
     pub experience: Fx,
-    pub damage: u32,
-    pub taken: u32,
-    pub morale: u32,
+    /// What an enemy learns when a soldier of this rank falls.
+    pub award: Fx,
+    #[serde(default)]
+    pub health: Fx,
+    #[serde(default)]
+    pub damage: Fx,
 }
 
-/// From the lowest to the highest.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Ranks(Vec<Rank>);
-
-impl Ranks {
-    /// The ranks that ship with the game.
-    pub fn builtin() -> Result<Self, DataError> {
-        Self::parse("ranks.ron", include_str!("../../../data/ranks.ron"))
-    }
-
-    /// Reads ranks from text. `file` is only used in errors.
-    pub fn parse(file: &str, text: &str) -> Result<Self, DataError> {
-        let error = |problem: String| DataError {
-            file: file.into(),
-            problem,
-        };
-        let ranks: Vec<Rank> = ron::from_str(text).map_err(|e| error(e.to_string()))?;
-        let mut before = Fx::ZERO;
-        for (i, rank) in ranks.iter().enumerate() {
-            if rank.experience <= before {
-                let problem = format!("rank {}: experience must be above the last", i + 1);
+/// Reads the ladders from text. `file` is only used in errors.
+pub(crate) fn parse(file: &str, text: &str) -> Result<BTreeMap<String, Vec<Rank>>, DataError> {
+    let error = |problem: String| DataError {
+        file: file.into(),
+        problem,
+    };
+    let ladders: BTreeMap<String, Vec<Rank>> =
+        ron::from_str(text).map_err(|e| error(e.to_string()))?;
+    for (id, ranks) in &ladders {
+        if ranks.first().is_none_or(|rank| rank.experience != Fx::ZERO) {
+            return Err(error(format!("{id}: must start at no experience")));
+        }
+        for (i, pair) in ranks.windows(2).enumerate() {
+            let rank = pair[1];
+            if rank.experience <= pair[0].experience {
+                let problem = format!("{id}: rank {}: experience must be above the last", i + 2);
                 return Err(error(problem));
             }
-            before = rank.experience;
-            for (name, percent) in [
-                ("damage", rank.damage),
-                ("taken", rank.taken),
-                ("morale", rank.morale),
-            ] {
-                if !(1..=1000).contains(&percent) {
-                    let problem = format!("rank {}: {name} must be from 1 to 1000", i + 1);
-                    return Err(error(problem));
-                }
+            if [rank.award, rank.health, rank.damage]
+                .iter()
+                .any(|gain| *gain < Fx::ZERO)
+            {
+                return Err(error(format!("{id}: rank {}: must not be below 0", i + 2)));
             }
         }
-        Ok(Self(ranks))
     }
-
-    /// How many ranks this much experience is enough for.
-    fn reached(&self, experience: Fx) -> usize {
-        self.0.partition_point(|rank| rank.experience <= experience)
-    }
+    Ok(ladders)
 }
 
 /// A place where a player's battalions get replacements, such as a building.
@@ -88,19 +80,45 @@ impl Battalion {
 
     /// Morale when nothing has gone wrong.
     pub fn full_morale(&self) -> Fx {
-        self.stats.morale * self.bonus(|rank| rank.morale)
+        self.stats.morale
     }
 
-    pub(crate) fn bonus(&self, percent: impl Fn(&Rank) -> u32) -> Fx {
-        self.gives
-            .as_ref()
-            .map_or(Fx::ONE, |rank| Fx::ratio(percent(rank) as i32, 100))
+    /// What an enemy learns when one of its soldiers falls.
+    pub(crate) fn award(&self) -> Fx {
+        let rank = self.stats.levels.get(self.rank);
+        rank.map_or(Fx::ZERO, |rank| rank.award)
     }
 
-    /// Experience for taking this much health from the enemy.
-    pub(crate) fn learn(&mut self, enemy_health: Fx, enemy_total: Fx) {
+    /// The damage that its ranks have added.
+    pub(crate) fn ranks_damage(&self) -> Fx {
+        let ranks = self.stats.levels.iter().take(self.rank + 1);
+        ranks.fold(Fx::ZERO, |sum, rank| sum + rank.damage)
+    }
+
+    pub(crate) fn learn(&mut self, experience: Fx) {
         let fast = Fx::ratio(self.led.map_or(100, |led| led.learning) as i32, 100);
-        self.experience += WHOLE * enemy_health / enemy_total * fast;
+        self.experience += experience * fast;
+    }
+
+    /// Gives it the ranks that it has earned. Wounds stay as they are.
+    pub(crate) fn rise(&mut self) {
+        while let Some(next) = self.stats.levels.get(self.rank + 1).copied() {
+            if next.experience > self.experience {
+                return;
+            }
+            self.rank += 1;
+            self.stats.health += next.health;
+            for soldier in &mut self.soldiers {
+                soldier.health += next.health;
+            }
+            self.stats.attack.damage += next.damage;
+            for bow in [&mut self.stats.ranged, &mut self.stats.stowed]
+                .into_iter()
+                .flatten()
+            {
+                bow.attack.damage += next.damage;
+            }
+        }
     }
 }
 
@@ -123,17 +141,21 @@ impl Sim {
     /// Gives battalions the ranks they have earned.
     pub(crate) fn promote(&mut self) {
         for battalion in &mut self.battalions {
-            if battalion.is_hero() {
-                battalion.level_up();
-                continue;
-            }
-            let rank = self.ranks.reached(battalion.experience);
-            if rank > battalion.rank {
-                let before = battalion.full_morale();
-                battalion.rank = rank;
-                battalion.gives = Some(self.ranks.0[rank - 1]);
-                battalion.morale += battalion.full_morale() - before;
-            }
+            battalion.rise();
+        }
+    }
+
+    /// Counts the fall of an enemy for a battalion and its player.
+    pub(crate) fn teach(&mut self, id: BattalionId, enemy: PlayerId, award: Fx, bounty: u32) {
+        let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
+            return;
+        };
+        let battalion = &mut self.battalions[index];
+        let owner = battalion.owner;
+        if owner != enemy {
+            battalion.learn(award);
+            self.earn_points(owner, award);
+            self.pay_bounty(owner, bounty);
         }
     }
 
@@ -188,78 +210,76 @@ mod tests {
     }
 
     #[test]
-    fn builtin_ranks_get_better() {
-        let ranks = Ranks::builtin().unwrap_or_else(|error| panic!("{error}"));
-        assert!(!ranks.0.is_empty());
-        for pair in ranks.0.windows(2) {
-            assert!(pair[1].damage > pair[0].damage);
-            assert!(pair[1].taken < pair[0].taken);
-            assert!(pair[1].morale > pair[0].morale);
-        }
-    }
-
-    #[test]
     fn a_bad_rank_is_named() {
-        let good = "(experience: 10.0, damage: 110, taken: 90, morale: 110)";
-        for (second, problem) in [
-            (good.to_string(), "rank 2: experience"),
+        let first = "(experience: 0.0, award: 1.0)";
+        for (ranks, problem) in [
             (
-                good.replace("10.0", "20.0").replace("90", "0"),
-                "rank 2: taken",
+                "(experience: 5.0, award: 1.0)".to_string(),
+                "none: must start",
+            ),
+            (format!("{first}, {first}"), "none: rank 2: experience"),
+            (
+                format!("{first}, (experience: 5.0, award: 1.0, health: -1.0)"),
+                "none: rank 2: must not",
             ),
         ] {
-            let error = Ranks::parse("test.ron", &format!("[{good}, {second}]")).unwrap_err();
+            let text = format!("{{\"none\": [{ranks}]}}");
+            let error = parse("test.ron", &text).unwrap_err();
             assert!(error.to_string().contains(problem), "{error}");
         }
     }
 
     #[test]
-    fn ranks_change_stats_as_the_data_says() {
-        let (mut sim, veterans, recruits) = two_battalions();
-        sim.ranks = Ranks::parse(
-            "test.ron",
-            "[(experience: 10.0, damage: 150, taken: 50, morale: 200)]",
-        )
-        .unwrap();
-        sim.battalions[0].experience = Fx::from_int(10);
+    fn a_rank_adds_health_and_damage_and_leaves_wounds() {
+        let (mut sim, veterans, _) = two_battalions();
+        let wound = Fx::from_int(30);
+        sim.battalions[0].soldiers[0].health -= wound;
+        let before = sim.battalions[0].stats.clone();
+        // Enough for the third.
+        sim.battalions[0].experience = Fx::from_int(100);
         sim.step();
         let battalion = sim.battalion(veterans).unwrap();
-        assert_eq!(battalion.rank(), 1);
+        assert_eq!(battalion.rank(), 2);
+        let (health, damage) = (Fx::from_int(40), Fx::from_int(20));
+        assert_eq!(battalion.stats().health, before.health + health);
         assert_eq!(
-            battalion.full_morale(),
-            battalion.stats().morale * Fx::from_int(2)
+            battalion.stats().attack.damage,
+            before.attack.damage + damage
         );
-        assert_eq!(battalion.morale(), battalion.full_morale());
-        let attack = Attack {
-            damage: Fx::from_int(10),
-            kind: DamageType::Crush,
-        };
-        let mut harm = |to: BattalionId, by: BattalionId| {
-            let health = |sim: &Sim| sim.battalion(to).unwrap().soldiers()[0].health;
-            let before = health(&sim);
-            sim.hurt_from(to, 0, attack, Fx::ONE, Some(by));
-            before - health(&sim)
-        };
-        let usual = harm(recruits, recruits);
-        let close = |a: Fx, b: Fx| (a - b).abs() < Fx::ratio(1, 100);
-        assert!(close(harm(recruits, veterans), usual * Fx::ratio(3, 2)));
-        assert!(close(harm(veterans, recruits), usual * Fx::HALF));
+        let hurt = battalion.stats().health - wound;
+        assert_eq!(battalion.soldiers()[0].health, hurt);
+        assert_eq!(battalion.soldiers()[1].health, battalion.stats().health);
     }
 
     #[test]
-    fn a_battalion_destroyed_is_worth_a_hundred() {
+    fn those_who_fall_teach_the_one_who_struck_last() {
         let (mut sim, a, b) = two_battalions();
+        let attack = |damage| Attack {
+            damage: Fx::from_int(damage),
+            kind: DamageType::Crush,
+        };
+        sim.hurt_from(b, 0, attack(1), Fx::ONE, Some(a));
+        assert_eq!(sim.battalion(a).unwrap().experience(), Fx::ZERO);
+        for slot in 0..15 {
+            // Nobody falls twice.
+            for _ in 0..2 {
+                sim.hurt_from(b, slot, attack(5000), Fx::ONE, Some(a));
+            }
+        }
+        // 15 Tower Guards at 3 each.
+        assert_eq!(sim.battalion(a).unwrap().experience(), Fx::from_int(45));
+    }
+
+    #[test]
+    fn higher_ranks_teach_more() {
+        let (mut sim, a, b) = two_battalions();
+        sim.battalions[1].experience = Fx::from_int(200);
+        sim.step();
         let attack = Attack {
             damage: Fx::from_int(5000),
             kind: DamageType::Crush,
         };
-        for slot in 0..20 {
-            // More than it takes, twice over, counts once.
-            for _ in 0..2 {
-                sim.hurt_from(b, slot, attack, Fx::ONE, Some(a));
-            }
-        }
-        let gained = sim.battalion(a).unwrap().experience();
-        assert!((gained - WHOLE).abs() < Fx::ratio(1, 10), "{gained:?}");
+        sim.hurt_from(b, 0, attack, Fx::ONE, Some(a));
+        assert_eq!(sim.battalion(a).unwrap().experience(), Fx::from_int(7));
     }
 }

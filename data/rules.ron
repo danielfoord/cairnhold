@@ -12,7 +12,7 @@
     // Seconds. The river is calm, floods, is calm again, freezes, and so on. Players are
     // warned this long before each change.
     river: (calm: 180, flood: 45, ice: 60, warning: 30),
-    // Points buy powers: see powers.ron. A battalion destroyed is worth 100 experience.
+    // Points buy powers: see powers.ron. This much experience in battle earns one.
     starting_points: 5,
-    point_every: 122,
+    point_every: 60,
 )

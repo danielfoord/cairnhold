@@ -95,12 +95,23 @@ fn research_happens_once_and_one_at_a_time() {
     sim.step();
     for (building, upgrade, answer) in [
         (second, "river_steel", Err(CannotUpgrade::Already)),
-        (first, "ford_plate", Err(CannotUpgrade::Busy)),
-        (second, "ford_plate", Ok(())),
+        (first, "ford_plate", Err(CannotUpgrade::NeedsLevel(2))),
+        (second, "ford_plate", Err(CannotUpgrade::NeedsLevel(2))),
         (second, "ironbark", Err(CannotUpgrade::NotHere)),
     ] {
         assert_eq!(sim.can_research(US, building, upgrade), answer, "{upgrade}");
     }
+    // The first is busy with its steel, so only the second gets better.
+    let improve = |building| Command::Improve { building };
+    sim.order(US, improve(first));
+    sim.order(US, improve(second));
+    wait(&mut sim, 30);
+    let ask = |sim: &Sim, mill| sim.can_research(US, mill, "ford_plate");
+    assert_eq!(ask(&sim, second), Ok(()));
+    sim.order(US, improve(second));
+    sim.step();
+    assert_eq!(ask(&sim, second), Err(CannotUpgrade::Busy));
+    assert_eq!(ask(&sim, first), Err(CannotUpgrade::NeedsLevel(2)));
     assert_eq!(
         sim.can_research(THEM, second, "ford_plate"),
         Err(CannotUpgrade::NotHere)
@@ -111,26 +122,26 @@ fn research_happens_once_and_one_at_a_time() {
 fn cancelling_research_gives_its_price_back() {
     let mut sim = open_ground();
     let building = mill(&mut sim, 50);
-    research(&mut sim, building, "ford_plate");
+    research(&mut sim, building, "river_steel");
     wait(&mut sim, 10);
     assert_eq!(sim.money(US), 5500);
     sim.order(US, Command::CancelResearch { building });
     wait(&mut sim, 30);
     assert_eq!(sim.money(US), 6500);
-    assert!(!sim.knows(US, "ford_plate"));
+    assert!(!sim.knows(US, "river_steel"));
 }
 
 #[test]
 fn research_is_lost_with_its_building() {
     let mut sim = open_ground();
     let building = mill(&mut sim, 50);
-    research(&mut sim, building, "ford_plate");
+    research(&mut sim, building, "river_steel");
     sim.step();
     let damage = Fx::from_int(10_000);
     let kind = DamageType::Siege;
     sim.hurt_building(building, Attack { damage, kind });
     wait(&mut sim, 31);
-    assert!(!sim.knows(US, "ford_plate"));
+    assert!(!sim.knows(US, "river_steel"));
 }
 
 #[test]

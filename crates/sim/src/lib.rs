@@ -46,7 +46,7 @@ pub use data::{Against, BattalionStats, DataError, Faction, GameData, Poison, Ra
 pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
-pub use hero::{Ability, Effect, HeroStats, Led, Level, Return};
+pub use hero::{Ability, Effect, HeroStats, Led, Return};
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
 pub use neutral::{Chest, Hold, Lair, Outpost};
 pub use powers::{CannotUse, Power, PowerEffect, Ring, Zone};
@@ -58,7 +58,7 @@ pub use siege::BuildingRank;
 pub use sight::{View, Visibility};
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use upgrades::{CannotUpgrade, Gain, Study, Upgrade};
-pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
+pub use veterans::{HAVEN_REACH, Haven, Rank};
 pub use wall::WallPlan;
 
 /// Simulation steps per second of game time.
@@ -91,7 +91,6 @@ pub struct Sim {
     map: Map,
     data: GameData,
     damage: DamageTable,
-    ranks: Ranks,
     havens: Vec<Haven>,
     /// How many soldiers have fallen on each cell.
     graves: BTreeMap<Cell, u32>,
@@ -129,7 +128,6 @@ impl Sim {
             // These are part of the program and tested, so they can't fail in a match.
             data: GameData::builtin().unwrap_or_else(|error| panic!("{error}")),
             damage: DamageTable::builtin().unwrap_or_else(|error| panic!("{error}")),
-            ranks: Ranks::builtin().unwrap_or_else(|error| panic!("{error}")),
             havens: Vec::new(),
             graves: BTreeMap::new(),
             zones: Vec::new(),
@@ -277,7 +275,7 @@ impl Sim {
             let by = &self.battalions[by];
             let led = by.led.map_or(100, |led| led.damage);
             let fed = Fx::ratio(100 + by.fed as i32, 100);
-            by.bonus(|rank| rank.damage) * Fx::ratio(led as i32, 100) * fed
+            Fx::ratio(led as i32, 100) * fed
         });
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
@@ -288,21 +286,17 @@ impl Sim {
         let dealt = self.damage.dealt(attack, battalion.stats.armour)
             * side
             * power
-            * battalion.bonus(|rank| rank.taken)
             * cover
             * Fx::ratio(battalion.led.map_or(100, |led| led.taken) as i32, 100);
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
-            // Only what they had left counts.
-            let taken = dealt.min(soldier.health.max(Fx::ZERO));
+            let stood = soldier.health > Fx::ZERO;
             soldier.health -= dealt;
+            let fell = stood && soldier.health <= Fx::ZERO;
             battalion.shaken(dealt, side);
-            let total = battalion.stats.health * Fx::from_int(battalion.stats.soldiers as i32);
-            if let Some(by) = by {
-                self.battalions[by].learn(taken, total);
-                let (own, enemy) = (self.battalions[by].owner, self.battalions[index].owner);
-                if own != enemy {
-                    self.earn_points(own, veterans::WHOLE * taken / total);
-                }
+            let (owner, award) = (battalion.owner, battalion.award());
+            let bounty = battalion.stats.bounty;
+            if let Some(by) = by.filter(|_| fell) {
+                self.teach(self.battalions[by].id, owner, award, bounty);
             }
         }
     }
@@ -317,7 +311,6 @@ impl Sim {
             battalion.remove_dead();
             battalion.mourn(before - battalion.soldiers.len());
         }
-        self.pay_tithes();
         self.remember_heroes();
         self.battalions.retain(|b| !b.soldiers.is_empty());
     }
@@ -375,8 +368,10 @@ impl Sim {
                 battalions,
                 building,
             } => self.attack_building(player, &battalions, building),
+            Command::Sell { building } => self.sell(player, building),
             Command::Repair { building } => self.toggle_repair(player, building),
             Command::Research { building, upgrade } => self.research(player, building, &upgrade),
+            Command::Improve { building } => self.improve_building(player, building),
             Command::CancelResearch { building } => self.cancel_research(player, building),
             Command::Upgrade {
                 battalions,

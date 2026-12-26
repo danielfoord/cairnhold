@@ -1,8 +1,76 @@
-// What battalions earn by fighting. Destroying a whole enemy battalion gives 100
-// experience. The rest is in percent: the damage they do, the damage they take
-// and the morale they have.
-[
-    (experience: 40.0, damage: 110, taken: 94, morale: 110),
-    (experience: 120.0, damage: 120, taken: 87, morale: 122),
-    (experience: 260.0, damage: 135, taken: 78, morale: 140),
-]
+// What fighting teaches, from the source's experience tables. Each table is a ladder: the
+// first rank is where a battalion starts. `experience` is what a rank takes in all,
+// `award` is what an enemy learns for each soldier of that rank who falls, and `health`
+// and `damage` are what the rank adds to those of the rank before, for each soldier.
+{
+    "troop": [
+        (experience: 0.0, award: 3.0),
+        (experience: 50.0, award: 4.0, health: 20.0, damage: 10.0),
+        (experience: 100.0, award: 5.0, health: 20.0, damage: 10.0),
+        (experience: 150.0, award: 6.0, health: 20.0, damage: 10.0),
+        (experience: 200.0, award: 7.0, health: 20.0, damage: 10.0),
+    ],
+    "horse": [
+        (experience: 0.0, award: 8.0),
+        (experience: 95.0, award: 9.0, health: 20.0, damage: 10.0),
+        (experience: 210.0, award: 10.0, health: 20.0, damage: 10.0),
+        (experience: 315.0, award: 11.0, health: 20.0, damage: 10.0),
+        (experience: 420.0, award: 12.0, health: 20.0, damage: 10.0),
+    ],
+    "goblin": [
+        (experience: 0.0, award: 2.0),
+        (experience: 50.0, award: 4.0, health: 20.0, damage: 5.0),
+        (experience: 100.0, award: 5.0, health: 20.0, damage: 5.0),
+        (experience: 150.0, award: 6.0, health: 20.0, damage: 5.0),
+        (experience: 200.0, award: 7.0, health: 20.0, damage: 5.0),
+    ],
+    "evil_troop": [
+        (experience: 0.0, award: 3.0),
+        (experience: 50.0, award: 4.0, health: 20.0, damage: 5.0),
+        (experience: 100.0, award: 5.0, health: 20.0, damage: 5.0),
+        (experience: 150.0, award: 6.0, health: 20.0, damage: 5.0),
+        (experience: 200.0, award: 7.0, health: 20.0, damage: 5.0),
+    ],
+    "evil_elite": [
+        (experience: 0.0, award: 5.0),
+        (experience: 95.0, award: 6.0, health: 20.0, damage: 10.0),
+        (experience: 210.0, award: 7.0, health: 20.0, damage: 10.0),
+        (experience: 315.0, award: 8.0, health: 20.0, damage: 10.0),
+        (experience: 420.0, award: 9.0, health: 20.0, damage: 10.0),
+    ],
+    "monster": [
+        (experience: 0.0, award: 30.0),
+        (experience: 70.0, award: 40.0, health: 50.0, damage: 30.0),
+        (experience: 140.0, award: 50.0, health: 50.0, damage: 30.0),
+        (experience: 210.0, award: 60.0, health: 50.0, damage: 30.0),
+        (experience: 280.0, award: 70.0, health: 50.0, damage: 20.0),
+    ],
+    // Engines learn nothing. Theirs are worth 15 and 10, which the crew shares.
+    "ram": [(experience: 0.0, award: 1.5)],
+    "thrower": [(experience: 0.0, award: 2.5)],
+    "guard": [(experience: 0.0, award: 2.0)],
+    "ysolde_fenn": [
+        (experience: 0.0, award: 20.0),
+        (experience: 40.0, award: 25.0, health: 60.0, damage: 10.0),
+        (experience: 80.0, award: 30.0, health: 60.0, damage: 10.0),
+        (experience: 120.0, award: 35.0, health: 80.0, damage: 10.0),
+        (experience: 450.0, award: 40.0, health: 100.0, damage: 10.0),
+        (experience: 780.0, award: 45.0, health: 100.0, damage: 10.0),
+        (experience: 1110.0, award: 50.0, health: 100.0, damage: 10.0),
+        (experience: 1390.0, award: 60.0, health: 100.0, damage: 10.0),
+        (experience: 1670.0, award: 75.0, health: 100.0, damage: 10.0),
+        (experience: 1950.0, award: 100.0, health: 100.0, damage: 20.0),
+    ],
+    "antler_regent": [
+        (experience: 0.0, award: 35.0),
+        (experience: 50.0, award: 40.0, health: 60.0, damage: 10.0),
+        (experience: 100.0, award: 45.0, health: 60.0, damage: 10.0),
+        (experience: 150.0, award: 50.0, health: 80.0, damage: 10.0),
+        (experience: 400.0, award: 60.0, health: 100.0, damage: 10.0),
+        (experience: 650.0, award: 75.0, health: 100.0, damage: 10.0),
+        (experience: 900.0, award: 90.0, health: 100.0, damage: 10.0),
+        (experience: 1450.0, award: 105.0, health: 100.0, damage: 10.0),
+        (experience: 2000.0, award: 125.0, health: 100.0, damage: 10.0),
+        (experience: 2550.0, award: 150.0, health: 100.0, damage: 20.0),
+    ],
+}

@@ -4,10 +4,9 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::veterans::Rank;
 use crate::{
-    Attack, Battalion, BattalionId, Cell, DamageType, Fx, Ground, PlayerId, Sim, TICKS_PER_SECOND,
-    Vec2,
+    Attack, Battalion, BattalionId, BattalionStats, Cell, DamageType, Fx, Ground, PlayerId, Sim,
+    TICKS_PER_SECOND, Vec2,
 };
 
 /// Ticks without harm after which a hero's wounds begin to heal.
@@ -21,8 +20,6 @@ const HEALING: Fx = Fx::from_int(30);
 pub struct HeroStats {
     /// What it takes to bring them back once they have fallen, by their level.
     pub returns: Vec<Return>,
-    /// The first is where they start.
-    pub levels: Vec<Level>,
     #[serde(default)]
     pub abilities: Vec<Ability>,
 }
@@ -35,15 +32,6 @@ pub struct Return {
     /// In percent of the price.
     pub cost: u32,
     pub seconds: Fx,
-}
-
-/// Damage and health are in percent of the hero's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Level {
-    pub experience: Fx,
-    pub damage: u32,
-    pub health: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -120,21 +108,9 @@ pub struct Led {
 }
 
 impl HeroStats {
-    pub(crate) fn check(&self) -> Result<(), (&'static str, &'static str)> {
-        let rising = self.levels.windows(2).all(|pair| {
-            pair[0].experience < pair[1].experience
-                && pair[0].damage <= pair[1].damage
-                && pair[0].health <= pair[1].health
-        });
-        let last = self.levels.len() as u32;
-        let first = self.levels.first();
+    /// `last` is the highest level that there is.
+    pub(crate) fn check(&self, last: u32) -> Result<(), (&'static str, &'static str)> {
         let rules = [
-            (
-                first.is_some_and(|l| l.experience == Fx::ZERO && l.health > 0),
-                "hero.levels",
-                "must start at no experience, with some health",
-            ),
-            (rising, "hero.levels", "must rise"),
             (
                 self.returns.first().is_some_and(|r| r.level == 1)
                     && self.returns.iter().all(|r| r.seconds > Fx::ZERO),
@@ -167,16 +143,23 @@ impl HeroStats {
         }
     }
 
+    fn way_back(&self, level: u32) -> Return {
+        let reached = self.returns.partition_point(|r| r.level <= level);
+        self.returns[reached.max(1) - 1]
+    }
+}
+
+impl BattalionStats {
     /// From 1.
-    pub fn level(&self, experience: Fx) -> u32 {
+    fn level(&self, experience: Fx) -> u32 {
         let reached = self.levels.partition_point(|l| l.experience <= experience);
         reached.max(1) as u32
     }
 
-    fn way_back(&self, experience: Fx) -> Return {
-        let level = self.level(experience);
-        let reached = self.returns.partition_point(|r| r.level <= level);
-        self.returns[reached.max(1) - 1]
+    /// What it takes to bring a hero back who had learned this much.
+    fn way_back(&self, experience: Fx) -> Option<Return> {
+        let hero = self.hero.as_ref()?;
+        Some(hero.way_back(self.level(experience)))
     }
 }
 
@@ -191,18 +174,17 @@ impl Battalion {
 
     /// A hero's level, from 1.
     pub fn level(&self) -> Option<u32> {
-        let hero = self.stats.hero.as_ref()?;
-        Some(hero.level(self.experience))
+        self.is_hero().then(|| self.stats.level(self.experience))
     }
 
     /// How far a hero is on the way to the next level, from 0 to 1. 1 at the last.
     pub fn learned(&self) -> Option<Fx> {
-        let hero = self.stats.hero.as_ref()?;
-        let level = hero.level(self.experience) as usize;
-        let Some(next) = hero.levels.get(level) else {
+        let level = self.level()? as usize;
+        let levels = &self.stats.levels;
+        let Some(next) = levels.get(level) else {
             return Some(Fx::ONE);
         };
-        let from = hero.levels[level - 1].experience;
+        let from = levels[level - 1].experience;
         Some((self.experience - from) / (next.experience - from))
     }
 
@@ -234,30 +216,6 @@ impl Battalion {
         let ticks = self.reloads.get(ability).copied().unwrap_or_default();
         Fx::ratio(ticks as i32, TICKS_PER_SECOND as i32)
     }
-
-    /// Gives a hero what belongs to their level. Health grows by as much as full health.
-    pub(crate) fn level_up(&mut self) {
-        let (Some(hero), Some(level)) = (&self.stats.hero, self.level()) else {
-            return;
-        };
-        let rank = level as usize - 1;
-        if rank <= self.rank {
-            return;
-        }
-        let now = hero.levels[rank];
-        let full = self.own_health * Fx::ratio(now.health as i32, 100);
-        for soldier in &mut self.soldiers {
-            soldier.health += full - self.stats.health;
-        }
-        self.stats.health = full;
-        self.rank = rank;
-        self.gives = Some(Rank {
-            experience: now.experience,
-            damage: now.damage,
-            taken: 100,
-            morale: 100,
-        });
-    }
 }
 
 impl Sim {
@@ -265,10 +223,8 @@ impl Sim {
     /// hero who has fallen, by their level.
     pub fn price(&self, player: PlayerId, kind: &str) -> Option<u32> {
         let stats = self.data.battalions.get(kind)?;
-        let back = self.fallen(player, kind).zip(stats.hero.as_ref());
-        Some(back.map_or(stats.cost, |(experience, hero)| {
-            stats.cost * hero.way_back(experience).cost / 100
-        }))
+        let back = self.fallen(player, kind).and_then(|e| stats.way_back(e));
+        Some(back.map_or(stats.cost, |back| stats.cost * back.cost / 100))
     }
 
     /// The experience of a player's hero who has fallen and isn't back.
@@ -279,10 +235,8 @@ impl Sim {
     /// Seconds until a battalion ordered now is ready.
     pub(crate) fn train_time(&self, player: PlayerId, kind: &str) -> Option<Fx> {
         let stats = self.data.battalions.get(kind)?;
-        let back = self.fallen(player, kind).zip(stats.hero.as_ref());
-        Some(back.map_or(stats.train_time, |(experience, hero)| {
-            hero.way_back(experience).seconds
-        }))
+        let back = self.fallen(player, kind).and_then(|e| stats.way_back(e));
+        Some(back.map_or(stats.train_time, |back| back.seconds))
     }
 
     /// Whether a player's hero is on the field or on their way there.
@@ -315,7 +269,7 @@ impl Sim {
         let learned = player.and_then(|player| player.fallen.remove(kind));
         if let (Some(learned), Some(hero)) = (learned, self.battalions.last_mut()) {
             hero.experience = learned;
-            hero.level_up();
+            hero.rise();
         }
     }
 

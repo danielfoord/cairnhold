@@ -102,9 +102,9 @@ fn a_ram_hurts_only_what_it_touches() {
     let at = sim.battalion(ram).unwrap().position().y.to_f32();
     assert!((60.0..64.0).contains(&at), "struck from {at}");
     assert_eq!(full - health(&sim, wall), Fx::from_int(1_500));
-    // The second blow brings it down, 4.3 seconds later.
+    // It heals a little between blows, which are 4.3 seconds apart, so two aren't enough.
     let ticks = ticks_until(&mut sim, |sim| sim.building(wall).is_none());
-    assert!((85..=88).contains(&ticks), "{ticks} ticks");
+    assert!((170..=176).contains(&ticks), "{ticks} ticks");
 }
 
 #[test]

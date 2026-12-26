@@ -6,7 +6,8 @@ use std::fmt;
 use serde::Deserialize;
 
 use crate::{
-    Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Power, Rules, Upgrade, powers,
+    Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Power, Rank, Rules, Upgrade,
+    powers, veterans,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -56,6 +57,16 @@ pub struct BattalionStats {
     pub attack_every: Fx,
     /// How much it can take before it breaks. Most have about 100.
     pub morale: Fx,
+    /// The ladder of ranks that it climbs, by its name in the data. Without one it learns
+    /// nothing.
+    #[serde(default)]
+    pub ranks: String,
+    /// What a player with a tithe gets for each soldier who falls to them.
+    #[serde(default)]
+    pub bounty: u32,
+    /// Those ranks. The first is where it starts.
+    #[serde(skip)]
+    pub levels: Vec<Rank>,
     /// Metres within which it steadies battalions on its side.
     #[serde(default)]
     pub inspires: Option<Fx>,
@@ -213,9 +224,16 @@ impl GameData {
             file: file.into(),
             problem,
         };
-        let battalions: BTreeMap<String, BattalionStats> =
+        let mut battalions: BTreeMap<String, BattalionStats> =
             ron::from_str(text).map_err(|e| error(e.to_string()))?;
-        for (id, stats) in &battalions {
+        let ladders = veterans::parse("ranks.ron", include_str!("../../../data/ranks.ron"))?;
+        for (id, stats) in &mut battalions {
+            if !stats.ranks.is_empty() {
+                let Some(levels) = ladders.get(&stats.ranks) else {
+                    return Err(error(format!("{id}: no ranks {:?}", stats.ranks)));
+                };
+                stats.levels = levels.clone();
+            }
             stats
                 .check()
                 .map_err(|(field, rule)| error(format!("{id}: {field} {rule}")))?;
@@ -326,7 +344,7 @@ impl BattalionStats {
             ),
         ];
         if let Some(hero) = &self.hero {
-            hero.check()?;
+            hero.check(self.levels.len() as u32)?;
         }
         let morale = [
             (

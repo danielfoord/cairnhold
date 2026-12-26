@@ -154,8 +154,9 @@ fn about(power: &Power) -> String {
         PowerEffect::Heal { percent } => {
             format!("Soldiers within {range} m get {percent}% of their health back.")
         }
-        PowerEffect::Mend { percent } => {
-            format!("Buildings within {range} m get {percent}% of their health back.")
+        PowerEffect::Mend { health } => {
+            let health = health.to_f32();
+            format!("Buildings within {range} m get {health} health back.")
         }
         PowerEffect::Bless { seconds, .. } => format!(
             "Your battalions fight better within {range} m, for {} s.",
@@ -166,7 +167,7 @@ fn about(power: &Power) -> String {
             time(*seconds)
         ),
         PowerEffect::Tithe { percent } => {
-            format!("Pays {percent}% of the price of each battalion you destroy.")
+            format!("Pays {percent}% of the bounty on whatever falls to you.")
         }
         PowerEffect::Strike {
             warning, friends, ..

@@ -41,6 +41,8 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         building: BuildingId,
     },
+    /// Give a building up for part of its price.
+    Sell { building: BuildingId },
     /// Start repairing a building, or stop.
     Repair { building: BuildingId },
     /// Start a building. Nothing happens if it can't stand there.
@@ -59,7 +61,9 @@ pub enum Command {
         building: BuildingId,
         upgrade: String,
     },
-    /// Stop a building's research and get its price back.
+    /// Pay for a building's next level.
+    Improve { building: BuildingId },
+    /// Stop a building's research, or work on its level, and get the price back.
     CancelResearch { building: BuildingId },
     /// Buy an upgrade for each of some battalions.
     Upgrade {

@@ -18,7 +18,7 @@ pub struct Rules {
     pub river: Cycle,
     /// Points for powers that each player has at first.
     pub starting_points: u32,
-    /// How much experience in battle earns a point. A battalion destroyed is 100.
+    /// How much experience in battle earns a point.
     pub point_every: u32,
 }
 

@@ -170,7 +170,7 @@ impl HeroStats {
     }
 }
 
-fn ticks(seconds: Fx) -> u32 {
+pub(crate) fn ticks(seconds: Fx) -> u32 {
     (seconds * Fx::from_int(TICKS_PER_SECOND as i32)).floor() as u32
 }
 
@@ -401,20 +401,12 @@ impl Sim {
                 seconds,
             } => {
                 let count = (self.fallen_near(at, range) / each.max(1)).min(most);
-                let stats = self.data.battalions.get(&ability.raises).cloned();
-                let Some(mut stats) = stats.filter(|_| count > 0) else {
+                if count == 0 {
                     return;
-                };
-                self.take_graves(at, range, count * each);
-                // They are nobody's to feed.
-                stats.command_points = 0;
-                for place in 0..count as i32 {
-                    let beside = at + Vec2::from_ints(8 * (place - 1), 6);
-                    self.spawn(player, &stats, beside, Vec2::from_ints(0, 1));
-                    if let Some(called) = self.battalions.last_mut() {
-                        called.fades = Some(ticks(seconds));
-                    }
                 }
+                self.take_graves(at, range, count * each);
+                let beside = at + Vec2::from_ints(0, 6);
+                self.call(player, &ability.raises, count, beside, seconds);
             }
         }
         if let Some(hero) = self.battalions.iter_mut().find(|b| b.id == id) {
@@ -511,6 +503,10 @@ impl Sim {
                 let own = leaders.entry(building.owner).or_default();
                 own.push((middle, leads.range, gives));
             }
+        }
+        for (owner, at, range, gives) in self.blessings() {
+            let own = leaders.entry(owner).or_default();
+            own.push((at, range, gives));
         }
         for battalion in &mut self.battalions {
             let near = leaders.get(&battalion.owner).into_iter().flatten();

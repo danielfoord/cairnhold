@@ -38,6 +38,7 @@ mod tops;
 mod training;
 mod upgrades;
 mod veterans;
+mod volley;
 mod wall;
 
 use sight::Sight;
@@ -48,7 +49,7 @@ pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{
-    Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Swarm, Venom,
+    Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Swarm, Venom, Volley,
 };
 pub use economy::{Claim, Income};
 pub use ending::{Ending, Tally};
@@ -244,6 +245,7 @@ impl Sim {
         self.improve();
         self.repair();
         self.flee();
+        self.aim_poison();
         self.chase();
         self.besiege();
         self.work();
@@ -372,6 +374,9 @@ impl Sim {
                 for battalion in self.chosen(player, &battalions) {
                     battalion.poison_blades();
                 }
+            }
+            Command::ShootPoison { battalions, target } => {
+                self.order_poison(player, &battalions, target);
             }
             Command::SwapWeapons { battalions } => {
                 for battalion in self.chosen(player, &battalions) {

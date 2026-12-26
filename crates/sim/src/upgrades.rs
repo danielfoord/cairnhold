@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::{
     Against, Armour, Attack, Battalion, BattalionId, Building, BuildingId, DamageType, Faction, Fx,
-    PlayerId, Sim, TICKS_PER_SECOND,
+    PlayerId, Poison, Sim, TICKS_PER_SECOND,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -36,6 +36,9 @@ pub struct Gain {
     pub fire: Option<Fx>,
     #[serde(default)]
     pub armour: Option<Armour>,
+    /// What their blows leave in those they hit.
+    #[serde(default)]
+    pub poison: Option<Poison>,
 }
 
 /// Research that is going on in a building.
@@ -143,6 +146,13 @@ impl Battalion {
         };
         if let Some(damage) = gain.attack {
             self.stats.attack.damage = damage + self.ranks_damage();
+            // Poisoned blades are different ones, which do the same to everybody.
+            if self.stats.poison.is_none() || self.venomous.is_some() {
+                self.stats.against = gain.against;
+            }
+        }
+        if let Some(poison) = gain.poison {
+            self.stats.poison = Some(poison);
             self.stats.against = gain.against;
         }
         if let Some(armour) = gain.armour {

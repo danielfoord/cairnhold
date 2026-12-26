@@ -9,7 +9,7 @@ use crate::sight::sees;
 use crate::steering::Crowd;
 use crate::{
     Attack, Battalion, BattalionId, BuildingId, Cell, DamageType, Destination, Fx, Map, Passage,
-    PlayerId, Sim, Stance, TICKS_PER_SECOND, Vec2,
+    PlayerId, Poison, Sim, Stance, TICKS_PER_SECOND, Vec2,
 };
 
 /// Metres within which a soldier goes for an enemy.
@@ -236,6 +236,10 @@ impl Sim {
                 continue;
             };
             battalion.target = Some(id);
+            if battalion.volley.as_ref().is_some_and(|v| v.begun.is_some()) {
+                battalion.hold(at - from);
+                continue;
+            }
             if battalion.fighting * 3 >= battalion.soldiers.len() && !battalion.is_charging() {
                 // Enough are fighting: hold the line.
                 battalion.destination = None;
@@ -334,7 +338,9 @@ impl Sim {
                 Fx::ONE
             };
             self.hurt_from(id, place.slot, attack.times(part), side, Some(by));
-            self.poison(id, place.slot, by);
+            if let Some(poison) = self.battalion(by).and_then(|b| b.stats.poison) {
+                self.poison(id, place.slot, poison, by);
+            }
         }
         for (building, attack, by) in knocks {
             self.batter(building, attack, by);
@@ -381,20 +387,33 @@ impl Battalion {
 }
 
 impl Sim {
-    /// Leaves the poison of a battalion's blades in someone they hit.
-    fn poison(&mut self, id: BattalionId, slot: usize, by: BattalionId) {
-        let Some(poison) = self.battalion(by).and_then(|b| b.stats.poison) else {
+    /// Leaves poison in someone whom a battalion hit, and in those of their side who
+    /// stand near enough.
+    pub(crate) fn poison(&mut self, id: BattalionId, slot: usize, poison: Poison, by: BattalionId) {
+        let poisoned = Some(Poisoned {
+            damage: poison.damage,
+            ticks_left: ticks(poison.seconds),
+            by,
+        });
+        let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
         };
-        let ticks_left = ticks(poison.seconds);
-        let find = self.battalions.binary_search_by_key(&id, |b| b.id);
-        let hit = find.ok().map(|index| &mut self.battalions[index]);
-        if let Some(soldier) = hit.and_then(|b| b.soldiers.get_mut(slot)) {
-            soldier.poisoned = Some(Poisoned {
-                damage: poison.damage,
-                ticks_left,
-                by,
-            });
+        let hit = &mut self.battalions[index];
+        let owner = hit.owner;
+        let Some(soldier) = hit.soldiers.get_mut(slot) else {
+            return;
+        };
+        soldier.poisoned = poisoned;
+        let at = soldier.position;
+        if poison.spread == Fx::ZERO {
+            return;
+        }
+        for battalion in self.battalions.iter_mut().filter(|b| b.owner == owner) {
+            for soldier in &mut battalion.soldiers {
+                if (soldier.position - at).length() <= poison.spread {
+                    soldier.poisoned = poisoned;
+                }
+            }
         }
     }
 

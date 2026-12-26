@@ -26,6 +26,7 @@ use crate::{
     powers::{Aiming, PowerButton, PowersPlugin, Toggle},
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
+    soldiers::Drawn,
     training::{Action, TrainingPlugin},
     walls::DrawnWall,
 };
@@ -511,6 +512,46 @@ fn a_power_is_chosen_aimed_and_used() {
     game.click(ground, MouseButton::Left);
     assert!(ready(&game) > cairnhold_sim::Fx::ZERO);
     assert!(!aims(&game));
+}
+
+#[test]
+fn poison_is_aimed_at_an_enemy_with_a_click() {
+    let mut sim = crate::first_match();
+    let archers = sim.data().battalions["burrcaster"].clone();
+    let north = cairnhold_sim::Vec2::from_ints(0, 1);
+    let own = sim.battalions().iter().find(|b| b.owner() == PLAYER);
+    let near = own.unwrap().position();
+    let id = sim.spawn(PLAYER, &archers, near, north);
+    let ahead = near + north * cairnhold_sim::Fx::from_int(20);
+    let enemy = sim.data().battalions["bridgeward"].clone();
+    let enemy = sim.spawn(PlayerId(1), &enemy, ahead, north);
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&[id], None);
+    // Soldiers aren't drawn here, so one stands in for the enemy.
+    let ground = Vec2::new(640.0, 300.0);
+    let world = game.0.world_mut();
+    let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
+    let (camera, eye) = cameras.single(world).unwrap();
+    let chest = camera
+        .viewport_to_world(eye, ground)
+        .unwrap()
+        .get_point(40.0);
+    let place = Transform::from_translation(chest - Vec3::Y);
+    world.spawn((Drawn::for_test(0, enemy, 0.0, None), place));
+    game.wait();
+
+    let aims = |game: &Game| game.0.world().resource::<Aiming>().0.is_some();
+    let button = game.button(&Action::Volley);
+    game.click(button, MouseButton::Left);
+    assert!(aims(&game));
+    game.click(Vec2::new(300.0, 300.0), MouseButton::Left);
+    assert!(aims(&game), "nobody is there");
+    let can = |game: &Game| game.sim().battalion(id).unwrap().can_shoot_poison();
+    assert_eq!(can(&game), Some(true));
+    game.click(ground, MouseButton::Left);
+    assert!(!aims(&game));
+    assert_eq!(game.sim().battalion(id).unwrap().target(), Some(enemy));
+    assert_eq!(can(&game), Some(false));
 }
 
 #[test]

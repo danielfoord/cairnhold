@@ -13,7 +13,8 @@ use crate::{
     hud::{About, GAP, Interface, LEFT, panel, tip_line},
     loading::loaded,
     menu::{FAINT, Menu, TEXT, button_look, label},
-    selection::{PLAYER, ground_under},
+    selection::{PLAYER, Selection, enemy_at, ground_under},
+    soldiers::Drawn,
     terrain::{drawn_height, point},
 };
 
@@ -27,9 +28,16 @@ const IN_VIEW: f32 = 0.7;
 
 pub struct PowersPlugin;
 
-/// The power that the next click uses.
+/// What the next click is for.
 #[derive(Resource, Default)]
-pub struct Aiming(pub Option<String>);
+pub struct Aiming(pub Option<Aim>);
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Aim {
+    Power(String),
+    /// A volley of poison from the selected archers.
+    Poison,
+}
 
 #[derive(Resource, Default)]
 struct Open(bool);
@@ -73,7 +81,7 @@ impl Plugin for PowersPlugin {
                     clear_marks,
                     mark_zones,
                     mark_outposts,
-                    aim.run_if(resource_exists::<Menu>.and_then(loaded)),
+                    (aim, aim_poison).run_if(resource_exists::<Menu>.and_then(loaded)),
                 )
                     .chain()
                     .before(TransformSystems::Propagate),
@@ -209,7 +217,7 @@ fn press(
         current.0.order(PLAYER, Command::ChoosePower { power });
     } else if is_ready(&current.0, power) {
         placing.stop();
-        aiming.0 = Some(power.clone());
+        aiming.0 = Some(Aim::Power(power.clone()));
     }
 }
 
@@ -395,6 +403,57 @@ fn rain(f: &mut Builder, sim: &Sim, zone: &Zone, at: Vec2, left: f32) {
     }
 }
 
+/// Marks the enemy under the pointer, and has the selected archers shoot poison at them
+/// on a click.
+fn aim_poison(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    paint: Res<MarkPaint>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
+    drawn: Query<(&Drawn, &GlobalTransform)>,
+    (menu, selection): (Res<Menu>, Res<Selection>),
+    interface: Interface,
+    mut current: ResMut<Match>,
+    mut aiming: ResMut<Aiming>,
+) {
+    if aiming.0 != Some(Aim::Poison) {
+        return;
+    }
+    let gives_up = keys.just_pressed(KeyCode::Escape) || buttons.just_pressed(MouseButton::Right);
+    if gives_up || selection.battalions().is_empty() {
+        aiming.0 = None;
+        return;
+    }
+    if menu.is_open() || interface.is_under_pointer() {
+        return;
+    }
+    let Some(pointer) = window.cursor_position() else {
+        return;
+    };
+    let (camera, eye) = *camera;
+    let Some(target) = enemy_at(pointer, &current.0, camera, eye, &drawn) else {
+        return;
+    };
+    if let Some(enemy) = current.0.battalion(target) {
+        let at = Vec2::new(enemy.position().x.to_f32(), enemy.position().y.to_f32());
+        let mut f = Builder {
+            coarse: true,
+            ..default()
+        };
+        circle(&mut f, current.0.map(), at, 6.0, REFUSED);
+        draw(&mut commands, &mut meshes, &paint, f);
+    }
+    if buttons.just_pressed(MouseButton::Left) {
+        let battalions = selection.battalions().iter().copied().collect();
+        let order = Command::ShootPoison { battalions, target };
+        current.0.order(PLAYER, order);
+        aiming.0 = None;
+    }
+}
+
 /// Shows where the power would work, and uses it on a click.
 fn aim(
     mut commands: Commands,
@@ -409,7 +468,7 @@ fn aim(
     mut current: ResMut<Match>,
     mut aiming: ResMut<Aiming>,
 ) {
-    let Some(power) = aiming.0.clone() else {
+    let Some(Aim::Power(power)) = aiming.0.clone() else {
         return;
     };
     if keys.just_pressed(KeyCode::Escape) || buttons.just_pressed(MouseButton::Right) {

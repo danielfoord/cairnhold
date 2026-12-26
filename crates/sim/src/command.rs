@@ -29,6 +29,11 @@ pub enum Command {
     },
     /// Have battalions put poison on their blades, if they have any and it is ready.
     PoisonBlades { battalions: Vec<BattalionId> },
+    /// Have battalions shoot poison at an enemy one, if they can and it is ready.
+    ShootPoison {
+        battalions: Vec<BattalionId>,
+        target: BattalionId,
+    },
     /// Have battalions that carry both blades and bows change to the other.
     SwapWeapons { battalions: Vec<BattalionId> },
     /// Send battalions after an enemy one, until it is gone.

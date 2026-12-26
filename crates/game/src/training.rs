@@ -3,8 +3,8 @@
 
 use bevy::{light::NotShadowCaster, prelude::*, ui_widgets::Activate};
 use cairnhold_sim::{
-    Ability, BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command, Effect,
-    Gain, GameData, Map, Rally, Sim, Stance,
+    Ability, Battalion, BattalionId, BattalionStats, Building, BuildingId, CannotUpgrade, Command,
+    Effect, Gain, GameData, Map, Rally, Sim, Stance,
 };
 
 use crate::{
@@ -14,6 +14,7 @@ use crate::{
     hud::{About, GAP, RIGHT, panel, study_name, tip_line},
     menu::{FAINT, Menu, TEXT, button_in, button_look, label},
     models,
+    powers::{Aim, Aiming},
     selection::{MarkLook, PLAYER, Selection},
     terrain::drawn_height,
 };
@@ -42,6 +43,8 @@ pub enum Action {
     /// Change between blades and bows.
     Swap,
     Poison,
+    /// Has the next click pick an enemy to shoot poison at.
+    Volley,
     /// Of a hero, by its name.
     Ability(BattalionId, String),
 }
@@ -68,6 +71,8 @@ enum Shown {
         bows: Option<bool>,
         /// For those with poison for their blades, whether anyone can use it now.
         poison: Option<bool>,
+        /// The same for those who can shoot poison.
+        volley: Option<bool>,
         offers: Vec<Offer>,
         /// What the selected heroes can use.
         abilities: Vec<(BattalionId, Ability)>,
@@ -181,7 +186,8 @@ fn show_panel(
         Some(Shown::Battalions {
             stance: stances.iter().all(|&s| s == first).then_some(first),
             bows: bows(sim, &selection),
-            poison: poison(sim, &selection),
+            poison: any_ready(sim, &selection, Battalion::can_poison),
+            volley: any_ready(sim, &selection, Battalion::can_shoot_poison),
             offers: offers(sim, &selection),
             abilities: abilities(sim, &selection),
         })
@@ -200,12 +206,20 @@ fn show_panel(
         stance,
         bows,
         poison,
+        volley,
         offers,
         abilities,
     }) = &*shown
     {
         commands.entity(panel).with_children(|panel| {
-            battalion_buttons(panel, sim, (*stance, *bows, *poison), offers, abilities);
+            battalion_buttons(
+                panel,
+                sim,
+                (*stance, *bows),
+                (*poison, *volley),
+                offers,
+                abilities,
+            );
         });
     }
     let Some(building) = building.filter(|_| matches!(*shown, Some(Shown::Building(_)))) else {
@@ -309,7 +323,8 @@ fn show_panel(
 fn battalion_buttons(
     panel: &mut ChildSpawnerCommands,
     sim: &Sim,
-    (current, bows, poison): (Option<Stance>, Option<bool>, Option<bool>),
+    (current, bows): (Option<Stance>, Option<bool>),
+    (poison, volley): (Option<bool>, Option<bool>),
     offers: &[Offer],
     abilities: &[(BattalionId, Ability)],
 ) {
@@ -344,6 +359,19 @@ fn battalion_buttons(
         panel.spawn((
             Action::Poison,
             About("For 20 seconds their blows go on hurting. Once a minute.".into()),
+            button_look(percent(100), JustifyContent::Center),
+            children![label(text, 14.0, color)],
+        ));
+    }
+    if let Some(ready) = volley {
+        let (text, color) = if ready {
+            ("Poison arrows", TEXT)
+        } else {
+            ("Poison arrows (soon)", WARNING)
+        };
+        panel.spawn((
+            Action::Volley,
+            About("Then click an enemy: one volley that goes on hurting. Every 45 seconds.".into()),
             button_look(percent(100), JustifyContent::Center),
             children![label(text, 14.0, color)],
         ));
@@ -388,10 +416,14 @@ fn battalion_buttons(
     panel.spawn(tip_line(tip));
 }
 
-/// Whether any of the chosen with poison for their blades can use it now.
-fn poison(sim: &Sim, selection: &Selection) -> Option<bool> {
+/// Whether any of the chosen who can do something can do it now.
+fn any_ready(
+    sim: &Sim,
+    selection: &Selection,
+    can: fn(&Battalion) -> Option<bool>,
+) -> Option<bool> {
     let chosen = selection.battalions().iter();
-    let ready = chosen.filter_map(|&id| sim.battalion(id)?.can_poison());
+    let ready = chosen.filter_map(|&id| can(sim.battalion(id)?));
     ready.reduce(|a, b| a || b)
 }
 
@@ -544,6 +576,9 @@ fn about_upgrade(data: &GameData, upgrade: &str) -> String {
                 armour: Some(_), ..
             } => "Better armour",
             Gain { fire: Some(_), .. } => "Burning shots",
+            Gain {
+                poison: Some(_), ..
+            } => "Poisoned blows",
             _ => "Stronger blows",
         };
     }
@@ -726,6 +761,7 @@ fn act(
     click: On<Activate>,
     actions: Query<&Action>,
     selection: Res<Selection>,
+    mut aiming: Option<ResMut<Aiming>>,
     mut current: ResMut<Match>,
 ) {
     let command = match actions.get(click.entity).cloned() {
@@ -748,6 +784,13 @@ fn act(
         Ok(Action::Poison) => Command::PoisonBlades {
             battalions: selection.battalions().iter().copied().collect(),
         },
+        Ok(Action::Volley) => {
+            let ready = any_ready(&current.0, &selection, Battalion::can_shoot_poison);
+            if let Some(aiming) = aiming.as_mut().filter(|_| ready == Some(true)) {
+                aiming.0 = Some(Aim::Poison);
+            }
+            return;
+        }
         Ok(Action::Swap) => Command::SwapWeapons {
             battalions: selection.battalions().iter().copied().collect(),
         },

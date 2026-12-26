@@ -187,3 +187,51 @@ fn burning_arrows_do_more() {
     let more = lost(burning) / lost(plain);
     assert!((1.1..1.25).contains(&more), "{more} times as much");
 }
+
+#[test]
+fn venom_goes_on_hurting_but_spares_buildings() {
+    let mut sim = open_ground();
+    let stags = spawn(&mut sim, THEM, "rootstag", 60);
+    let blades = |sim: &Sim| {
+        let stats = sim.battalion(stags).unwrap().stats();
+        (stats.attack.damage, stats.against.buildings)
+    };
+    sim.fit_out(stags);
+    let stats = sim.battalion(stags).unwrap().stats();
+    let poison = stats.poison.unwrap();
+    assert_eq!(
+        (poison.damage, poison.seconds),
+        (Fx::from_int(6), Fx::ratio(15, 2))
+    );
+    // Flint edges alone do twice as much to buildings.
+    assert_eq!(blades(&sim), (Fx::from_int(200), 100));
+
+    let mut victim = sim.data().battalions["bridgeward"].clone();
+    victim.health = Fx::from_int(5000);
+    victim.morale = Fx::from_int(10_000);
+    let at = Vec2::from_ints(66, 40);
+    let victims = sim.spawn(US, &victim, at, Vec2::from_ints(-1, 0));
+    wait(&mut sim, 6);
+    let sick = |sim: &Sim| {
+        let soldiers = sim.battalion(victims).unwrap().soldiers().iter();
+        soldiers.filter(|s| s.is_poisoned()).count()
+    };
+    assert!(sick(&sim) > 0);
+}
+
+#[test]
+fn venom_needs_the_highest_level() {
+    let mut sim = open_ground();
+    sim.grant(THEM, 5000);
+    let (corner, turns) = (Cell::new(50, 60), 0);
+    let ring = sim
+        .found(THEM, "stag_ring", Site { corner, turns })
+        .unwrap();
+    let can = |sim: &Sim| sim.can_research(THEM, ring, "thorn_venom");
+    assert_eq!(can(&sim), Err(CannotUpgrade::NeedsLevel(3)));
+    for seconds in [30, 60] {
+        sim.order(THEM, Command::Improve { building: ring });
+        wait(&mut sim, seconds + 1);
+    }
+    assert_eq!(can(&sim), Ok(()));
+}

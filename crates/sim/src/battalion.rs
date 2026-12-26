@@ -38,6 +38,15 @@ pub(crate) struct Poisoned {
     pub by: BattalionId,
 }
 
+/// Poisoned shots at an enemy.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Aimed {
+    pub at: BattalionId,
+    /// Once they are near enough: the soldiers who still have to shoot, with the tick on
+    /// which they do, and the tick on which all are done.
+    pub begun: Option<(Vec<(u32, u64)>, u64)>,
+}
+
 /// How a battalion reacts to enemies when it has no orders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Stance {
@@ -85,6 +94,8 @@ pub struct Battalion {
     pub(crate) swapped: bool,
     /// While there is poison on their blades, the ticks left and their own reach.
     pub(crate) venomous: Option<(u32, Fx)>,
+    /// Poisoned shots that it was told to take.
+    pub(crate) volley: Option<Aimed>,
     pub(crate) stance: Stance,
     /// Whether it is in a swarm that makes it stronger.
     pub(crate) swarms: bool,
@@ -186,6 +197,7 @@ impl Battalion {
             told: false,
             swapped: false,
             venomous: None,
+            volley: None,
             stance: Stance::default(),
             post: position,
             march: None,
@@ -320,6 +332,7 @@ impl Battalion {
     }
 
     pub(crate) fn attack(&mut self, target: BattalionId) {
+        self.volley = None;
         self.siege = None;
         self.stop();
         self.target = Some(target);
@@ -485,6 +498,7 @@ mod tests {
             attack_every: Fx::ONE,
             poison: None,
             venom: None,
+            volley: None,
             from_behind: 0,
             trample_behind: 0,
             wide_back: false,

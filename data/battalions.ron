@@ -304,6 +304,13 @@
             speed: 30.0,
             every: 2.425,
         )),
+        volley: Some((
+            poison: (damage: 4.0, seconds: 7.5),
+            range: 50.0,
+            aim: 1.0,
+            lasts: 2.0,
+            reload: 45.0,
+        )),
         upgrades: {
             "ember_burrs": (fire: Some(20.0)),
             "ironbark": (armour: Some(HeavySwarmArcher)),
@@ -342,6 +349,7 @@
         upgrades: {
             "flint_edges": (attack: Some(200.0), against: (buildings: 200)),
             "ember_burrs": (fire: Some(30.0)),
+            "thorn_venom": (poison: Some((damage: 6.0, seconds: 7.5, spread: 1.15))),
         },
     ),
     // One giant, alone.

@@ -729,12 +729,13 @@ const LEVELS: [Levels; 8] = [
 ];
 
 /// What needs a level, and which.
-const NEEDS: [(&str, &str, usize); 7] = [
+const NEEDS: [(&str, &str, usize); 8] = [
     ("weir_range", "pitch_arrows", 3),
     ("hammer_mill", "ford_plate", 2),
     ("thorn_hollow", "thornhedge", 2),
     ("thorn_hollow", "stonebough", 3),
     ("stag_ring", "rootstag", 2),
+    ("stag_ring", "thorn_venom", 3),
     ("ember_hoard", "flint_edges", 2),
     ("ember_hoard", "ember_burrs", 3),
 ];
@@ -866,4 +867,32 @@ fn swarms_are_those_of_the_source() {
         let can = ["mossbound", "burrcaster"].contains(&unit.as_str());
         assert_eq!(swarm, can.then_some((100, 160, 150, 125)), "{unit}");
     }
+}
+
+#[test]
+fn poisons_have_the_numbers_of_the_source() {
+    let data = GameData::builtin().unwrap();
+    let of = |p: cairnhold_sim::Poison| {
+        let spread = times(p.spread, 100);
+        (times(p.damage, 1), times(p.seconds, 1000), spread)
+    };
+    // `GoblinArcherPoisonArrowsBowWarhead` and `SpecialAbilityPoisonArrows`.
+    let archers = data.battalions["burrcaster"].volley.unwrap();
+    assert_eq!(of(archers.poison), (4, 7500, 0));
+    let ours = [archers.range, archers.aim, archers.lasts, archers.reload];
+    assert_eq!(ours.map(|n| times(n, 10)), [500, 10, 20, 450]);
+    // `WildSpiderRiderVenomSword`.
+    let gain = &data.battalions["rootstag"].upgrades["thorn_venom"];
+    let (damage, milliseconds, spread) = of(gain.poison.unwrap());
+    assert_eq!((damage, milliseconds), (6, 7500));
+    assert!((114..=115).contains(&spread), "{spread}");
+    // `Upgrade_WildSpiderVenomSackScience` and `Upgrade_WildSpiderVenomSacks`.
+    let venom = &data.upgrades["thorn_venom"];
+    let (research, each) = (times(venom.research_time, 1), times(venom.time, 1));
+    assert_eq!(
+        (venom.research_cost, research, venom.cost, each),
+        (1000, 30, 200, 30)
+    );
+    let others = data.battalions.iter().filter(|(_, b)| b.volley.is_some());
+    assert_eq!(others.count(), 1);
 }

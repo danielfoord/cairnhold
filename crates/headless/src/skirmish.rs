@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use cairnhold_ai::Ai;
+use cairnhold_ai::{Ai, Skill};
 use cairnhold_sim::{Faction, PlayerId, Sim, TICKS_PER_SECOND};
 
 /// Seconds between rows of the table.
@@ -62,7 +62,7 @@ pub fn table(minutes: u64, seed: u64) -> String {
     let factions = [Faction::Valemark, Faction::HollowCourt];
     let mut sim = Sim::skirmish(seed, factions);
     let ids = [PlayerId(0), PlayerId(1)];
-    let mut players = ids.map(Ai::new);
+    let mut players = ids.map(|id| Ai::new(id, Skill::Hard));
     let mut text = String::from(
         "| Time | Player | Money | Income a minute | Farms | Buildings | Battalions | Upgrades |\n\
          | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n",
@@ -114,9 +114,10 @@ struct Outcome {
     seconds: u64,
 }
 
-fn decide(seed: u64, factions: Pairing) -> Outcome {
+fn decide(seed: u64, factions: Pairing, skills: [Skill; 2]) -> Outcome {
     let mut sim = Sim::skirmish(seed, factions);
-    let mut players = [PlayerId(0), PlayerId(1)].map(Ai::new);
+    let [a, b] = skills;
+    let mut players = [Ai::new(PlayerId(0), a), Ai::new(PlayerId(1), b)];
     let second = u64::from(TICKS_PER_SECOND);
     while sim.tick() < TOO_LONG * 60 * second {
         cairnhold_ai::step(&mut sim, &mut players);
@@ -166,7 +167,9 @@ pub fn matches(rounds: u64) -> String {
         .into_iter()
         .flat_map(|pairing| (0..rounds).map(move |seed| (seed, pairing)))
         .collect();
-    let outcomes = share_out(&work, |&(seed, pairing)| decide(seed, pairing));
+    let outcomes = share_out(&work, |&(seed, pairing)| {
+        decide(seed, pairing, [Skill::Hard; 2])
+    });
     let mut text = String::from(
         "| South | North | South won | North won | Draws | Usual length |\n\
          | --- | --- | ---: | ---: | ---: | ---: |\n",
@@ -191,6 +194,54 @@ pub fn matches(rounds: u64) -> String {
     text
 }
 
+/// Matches between computer players of different levels, as a table in Markdown. Each
+/// pair of levels plays with all factions and from both starts.
+pub fn levels(rounds: u64) -> String {
+    let pairs = [
+        [Skill::Medium, Skill::Easy],
+        [Skill::Hard, Skill::Medium],
+        [Skill::Hard, Skill::Easy],
+    ];
+    let (a, b) = (Faction::Valemark, Faction::HollowCourt);
+    let mut work = Vec::new();
+    for pair in pairs {
+        for factions in [[a, a], [b, b], [a, b], [b, a]] {
+            for seed in 0..rounds {
+                // Whether the better one starts in the north.
+                work.extend([false, true].map(|swapped| (seed, factions, pair, swapped)));
+            }
+        }
+    }
+    let outcomes = share_out(&work, |&(seed, factions, [better, worse], swapped)| {
+        let skills = if swapped {
+            [worse, better]
+        } else {
+            [better, worse]
+        };
+        let winner = decide(seed, factions, skills).winner;
+        winner.map(|player| (player == 1) == swapped)
+    });
+    let mut text = String::from(
+        "| Better | Worse | Matches | Better won | Worse won | Draws |\n\
+         | --- | --- | ---: | ---: | ---: | ---: |\n",
+    );
+    for ([better, worse], outcomes) in pairs.iter().zip(outcomes.chunks(rounds as usize * 8)) {
+        let count = |wanted| outcomes.iter().filter(|o| **o == wanted).count();
+        let all = outcomes.len();
+        let won = count(Some(true));
+        let _ = writeln!(
+            text,
+            "| {} | {} | {all} | {won} ({}%) | {} | {} |",
+            better.name(),
+            worse.name(),
+            won * 100 / all,
+            count(Some(false)),
+            count(None)
+        );
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +253,20 @@ mod tests {
         assert_eq!(rows.len(), 4);
         assert!(rows[0].starts_with("| 0:30 | Valemark |"), "{}", rows[0]);
         assert!(rows[3].starts_with("| 1:00 | HollowCourt |"), "{}", rows[3]);
+    }
+
+    /// `--levels` compares all levels in many more matches.
+    #[test]
+    fn a_hard_player_beats_an_easy_one() {
+        let (a, b) = (Faction::Valemark, Faction::HollowCourt);
+        let work = [([a, a], 0), ([b, b], 1), ([a, b], 1), ([b, a], 0)];
+        let won = share_out(&work, |&(factions, better)| {
+            let mut skills = [Skill::Easy; 2];
+            skills[better] = Skill::Hard;
+            decide(0, factions, skills).winner == Some(better)
+        });
+        let count = won.iter().filter(|won| **won).count();
+        assert!(count >= 3, "{won:?}");
     }
 
     #[test]

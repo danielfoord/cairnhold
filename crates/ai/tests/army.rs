@@ -1,6 +1,6 @@
 //! What a computer player does with an army.
 
-use cairnhold_ai::{Ai, step};
+use cairnhold_ai::{Ai, Skill, step};
 use cairnhold_sim::{
     BattalionId, Cell, Faction, Fx, Map, PlayerId, Sim, TICKS_PER_SECOND, Vec2, View,
 };
@@ -55,7 +55,7 @@ fn a_match_reaches_a_result() {
         [Faction::Valemark; 2],
     ] {
         let mut sim = Sim::skirmish(1, factions);
-        let mut players = [Ai::new(A), Ai::new(B)];
+        let mut players = [Ai::new(A, Skill::Hard), Ai::new(B, Skill::Hard)];
         let fortresses = |sim: &Sim| {
             let all = sim.buildings().iter();
             all.filter(|b| b.stats().haven).count()
@@ -84,7 +84,7 @@ fn it_breaks_through_walls() {
     let inside = home(sim.view(B)) + at(0, 18);
     let is_open = |sim: &Sim| sim.map().for_player(A).connects(at(124, 200), inside);
     assert!(!is_open(&sim));
-    let mut players = [Ai::new(A)];
+    let mut players = [Ai::new(A, Skill::Hard)];
     for _ in 0..8 {
         play(&mut sim, &mut players, 30);
         if is_open(&sim) {
@@ -100,7 +100,7 @@ fn it_runs_from_an_army_that_is_much_larger() {
     army(&mut sim, A, "bridgeward", 5, 120, 80);
     army(&mut sim, B, "thornhedge", 14, 104, 112);
     let start = home(sim.view(A));
-    let mut players = [Ai::new(A)];
+    let mut players = [Ai::new(A, Skill::Hard)];
     let distance = |sim: &Sim| {
         let own = sim.battalions().iter().filter(|b| b.owner() == A);
         let all: Vec<_> = own.map(|b| (b.position() - start).length()).collect();
@@ -118,7 +118,7 @@ fn it_meets_enemies_at_its_farms() {
     let farm = sim.found(A, "millstead", site.unwrap()).unwrap();
     army(&mut sim, A, "bridgeward", 3, 130, 50);
     let raiders = spawn(&mut sim, B, "mossbound", 90, 30);
-    play(&mut sim, &mut [Ai::new(A)], 45);
+    play(&mut sim, &mut [Ai::new(A, Skill::Hard)], 45);
     let farm = sim.building(farm).unwrap().position();
     let far = |at: Vec2| (at - farm).length() > Fx::from_int(50);
     // They may have rallied since, but somewhere else.
@@ -132,6 +132,118 @@ fn it_takes_outposts() {
     let site = sim.nearest_site(PlayerId::NOBODY, "toll_post", at(100, 40), 0);
     let post = sim.found(PlayerId::NOBODY, "toll_post", site.unwrap());
     army(&mut sim, A, "bridgeward", 3, 130, 50);
-    play(&mut sim, &mut [Ai::new(A)], 50);
+    play(&mut sim, &mut [Ai::new(A, Skill::Hard)], 50);
     assert_eq!(sim.building(post.unwrap()).unwrap().owner(), A);
+}
+
+#[test]
+fn it_uses_the_weapons_that_suit_the_enemy() {
+    for (enemy, bows) in [("reedguard", true), ("bridgeward", false)] {
+        let mut sim = field();
+        let riders = spawn(&mut sim, B, "rootstag", 90, 96);
+        let moss = spawn(&mut sim, B, "mossbound", 100, 96);
+        spawn(&mut sim, A, enemy, 95, 106);
+        play(&mut sim, &mut [Ai::new(B, Skill::Hard)], 2);
+        assert_eq!(
+            sim.battalion(riders).unwrap().has_bow_out(),
+            bows,
+            "{enemy}"
+        );
+        assert_eq!(sim.battalion(moss).unwrap().can_poison(), Some(false));
+    }
+}
+
+#[test]
+fn new_battalions_wait_until_they_can_follow_together() {
+    let mut sim = field();
+    let mut players = [Ai::new(A, Skill::Hard)];
+    army(&mut sim, A, "bridgeward", 9, 80, 80);
+    play(&mut sim, &mut players, 12);
+    let start = home(sim.view(A));
+    let far = |sim: &Sim, id| {
+        (sim.battalion(id).unwrap().position() - start)
+            .length()
+            .to_f32()
+    };
+    let (x, y) = (start.x.to_f32() as i32, start.y.to_f32() as i32);
+    let first = spawn(&mut sim, A, "bridgeward", x + 25, y + 20);
+    play(&mut sim, &mut players, 8);
+    assert!(
+        far(&sim, first) < 60.0,
+        "went alone, {} m",
+        far(&sim, first)
+    );
+    for i in 0..4 {
+        spawn(&mut sim, A, "bridgeward", x - 15 + 13 * i, y + 34);
+    }
+    play(&mut sim, &mut players, 18);
+    assert!(
+        far(&sim, first) > 60.0,
+        "still there, {} m",
+        far(&sim, first)
+    );
+}
+
+/// A hard player with a hero who has every level.
+fn with_hero(hero: &str, faction: Faction) -> (Sim, BattalionId) {
+    let mut sim = field_of([faction, Faction::Valemark]);
+    let mut stats = sim.data().battalions[hero].clone();
+    // It starts with all that the last level needs.
+    for level in &mut stats.levels {
+        level.experience = Fx::ZERO;
+    }
+    let hero = sim.spawn(A, &stats, at(100, 100), at(0, 1));
+    (sim, hero)
+}
+
+#[test]
+fn heroes_use_what_they_can() {
+    for (hero, faction, ability, enemies) in [
+        ("ysolde_fenn", Faction::Valemark, "River Horn", true),
+        ("ysolde_fenn", Faction::Valemark, "Drill", false),
+        (
+            "antler_regent",
+            Faction::HollowCourt,
+            "Grasping Roots",
+            true,
+        ),
+        ("antler_regent", Faction::HollowCourt, "Raise Barrow", false),
+    ] {
+        for (skill, uses) in [(Skill::Hard, true), (Skill::Easy, false)] {
+            let (mut sim, hero) = with_hero(hero, faction);
+            let friend = if faction == Faction::Valemark {
+                "bridgeward"
+            } else {
+                "mossbound"
+            };
+            army(&mut sim, A, friend, 3, 88, 92);
+            if enemies {
+                spawn(&mut sim, B, "bridgeward", 100, 107);
+            }
+            play(&mut sim, &mut [Ai::new(A, skill)], 7);
+            let left = sim.battalion(hero).unwrap().ready_in(ability);
+            assert_eq!(left > Fx::ZERO, uses, "{ability}, {skill:?}");
+        }
+    }
+}
+
+#[test]
+fn it_chooses_powers_and_uses_them_where_they_help() {
+    let mut sim = field();
+    let mut players = [Ai::new(A, Skill::Hard)];
+    play(&mut sim, &mut players, 2);
+    assert_eq!(sim.points(A), 0, "the first points are spent");
+    sim.grant_points(A, 100);
+    play(&mut sim, &mut players, 8);
+    assert!(sim.has_power(A, "ford_riders") && sim.has_power(A, "broken_weir"));
+    // With nobody in sight, there is nothing to use them on.
+    assert_eq!(sim.power_ready_in(A, "arrow_rain"), Fx::ZERO);
+    let own = |sim: &Sim| sim.battalions().iter().filter(|b| b.owner() == A).count();
+    let before = own(&sim);
+    army(&mut sim, A, "bridgeward", 2, 90, 90);
+    army(&mut sim, B, "thornhedge", 8, 80, 104);
+    play(&mut sim, &mut players, 3);
+    assert!(sim.power_ready_in(A, "arrow_rain") > Fx::ZERO);
+    assert!(sim.power_ready_in(A, "ford_riders") > Fx::ZERO);
+    assert!(own(&sim) >= before + 5, "{} battalions", own(&sim));
 }

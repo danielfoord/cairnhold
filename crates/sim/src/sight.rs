@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, CannotUpgrade, Cell, Chest, Claim,
-    CommandPoints, Faction, Forecast, Fx, GameData, Map, Player, PlayerId, PowerEffect, Projectile,
-    Refusal, Sim, Site, Vec2,
+    Armour, Battalion, BattalionId, Building, BuildingId, CELL_SIZE, CannotTrain, CannotUpgrade,
+    CannotUse, Cell, Chest, Claim, CommandPoints, DamageType, Faction, Forecast, Fx, GameData, Map,
+    Player, PlayerId, PowerEffect, Projectile, Refusal, Sim, Site, Vec2,
 };
 
 /// Ticks between looks around.
@@ -133,6 +133,28 @@ impl<'a> View<'a> {
     /// The land that a new building would get, as far as the player knows.
     pub fn would_claim(&self, kind: &str, site: Site) -> Option<Claim> {
         self.sim.claim_among(self.buildings(), kind, site)
+    }
+
+    pub fn can_train(&self, building: BuildingId, kind: &str) -> Result<(), CannotTrain> {
+        self.sim.can_train(self.player, building, kind)
+    }
+
+    /// What the player would pay for a battalion now.
+    pub fn price(&self, kind: &str) -> Option<u32> {
+        self.sim.price(self.player, kind)
+    }
+
+    pub fn can_choose(&self, power: &str) -> Result<(), CannotUse> {
+        self.sim.can_choose(self.player, power)
+    }
+
+    pub fn can_use(&self, power: &str, at: Vec2) -> Result<(), CannotUse> {
+        self.sim.can_use(self.player, power, at)
+    }
+
+    /// The percentage of a type of damage that gets through an armour.
+    pub fn gets_through(&self, kind: DamageType, armour: Armour) -> u32 {
+        self.sim.damage.percent(kind, armour).unwrap_or(100)
     }
 
     pub fn can_upgrade(&self, battalion: BattalionId, upgrade: &str) -> Result<(), CannotUpgrade> {

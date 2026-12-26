@@ -1,62 +1,51 @@
 //! What to build, train and research, and in what order.
 
 use cairnhold_sim::{
-    BattalionStats, Building, BuildingStats, Command, Fx, Rally, TICKS_PER_SECOND, View,
+    BattalionStats, Building, BuildingStats, CannotTrain, Command, Fx, Rally, TICKS_PER_SECOND,
+    View,
 };
 
-use crate::{Ai, army::MUSTER, sites};
+use crate::{Ai, Sighting, army::MUSTER, sites};
 
 /// Ticks until it looks for a place again after finding none.
 const LOOK_AGAIN: u64 = 15 * TICKS_PER_SECOND as u64;
 
+/// What a battalion usually costs.
+const USUAL: u32 = 300;
+/// Money that shows that its halls can't spend what it earns.
+const RICH: u32 = 1200;
+/// Halls of a kind that it has at most.
+const ALIKE: usize = 3;
 /// Money that it keeps when it buys upgrades for battalions.
 const SPARE: u32 = 400;
 
-/// Something to have so many of.
+/// Something to have so many of. In a plan, the first one that isn't reached yet gets
+/// the money. Those after it only get some if it is waiting for something else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Goal {
+pub(crate) enum Goal {
     /// Buildings that earn from the land.
     Farms(usize),
     /// Kinds of buildings that train battalions, from the cheapest.
     Halls(usize),
-    /// Battalions, with those in training.
+    /// Battalions worth so many of the usual price, with those in training. Cheap ones
+    /// take more.
     Army(usize),
     /// Rams, engines and giants, for walls and fortresses.
     Engines(usize),
+    /// The side's hero, again and again.
+    Hero,
     /// Upgrades that are researched.
     Research(usize),
 }
-
-/// The first one that isn't reached yet gets the money. Those after it only get some
-/// if it is waiting for something else.
-const PLAN: [Goal; 20] = [
-    Goal::Farms(2),
-    Goal::Halls(1),
-    Goal::Army(3),
-    Goal::Farms(4),
-    Goal::Halls(2),
-    Goal::Army(5),
-    Goal::Farms(6),
-    Goal::Army(7),
-    Goal::Halls(3),
-    Goal::Farms(8),
-    Goal::Halls(4),
-    Goal::Engines(1),
-    Goal::Army(10),
-    Goal::Research(1),
-    Goal::Farms(10),
-    Goal::Research(2),
-    Goal::Engines(2),
-    Goal::Army(16),
-    Goal::Research(3),
-    Goal::Farms(16),
-];
 
 /// What came of trying to reach a goal.
 enum Step {
     Done,
     /// It needs this much more money than there is.
     Saving,
+    /// It placed a building. The rest of the plan has its turn in the next round, when
+    /// it is clear what this goal still needs.
+    Placed,
     /// It waits for something else, or can't be done.
     Waiting,
 }
@@ -135,19 +124,31 @@ impl Ai {
         let Some(mut house) = Household::of(view) else {
             return;
         };
-        for goal in PLAN {
+        let habits = self.skill.habits();
+        for &goal in habits.plan {
             let step = match goal {
                 Goal::Farms(count) => self.farm(&mut house, count, orders),
                 Goal::Halls(count) => self.open_hall(&mut house, count, orders),
-                Goal::Army(count) => train(&mut house, count, is_common, orders),
-                Goal::Engines(count) => train(&mut house, count, is_engine, orders),
+                Goal::Army(count) => {
+                    let worth = count as u32 * USUAL;
+                    self.train(&mut house, worth, |stats| stats.cost, is_common, orders)
+                }
+                Goal::Engines(count) => {
+                    self.train(&mut house, count as u32, |_| 1, is_engine, orders)
+                }
+                Goal::Hero => call_hero(&mut house, orders),
                 Goal::Research(count) => research(&mut house, count, orders),
             };
-            if matches!(step, Step::Saving) {
+            if matches!(step, Step::Saving | Step::Placed) {
                 break;
             }
         }
-        equip(&mut house, orders);
+        if habits.expands && house.purse >= RICH {
+            self.open_another_hall(&mut house, orders);
+        }
+        if habits.equips {
+            equip(&mut house, orders);
+        }
         mend(&house, orders);
         muster(&house, orders);
     }
@@ -188,6 +189,17 @@ impl Ai {
         }
     }
 
+    /// One more of the kind of hall that it has fewest of.
+    fn open_another_hall(&mut self, house: &mut Household, orders: &mut Vec<Command>) {
+        let halls = house.kinds(|stats| !stats.trains.is_empty() && !stats.haven);
+        let fewest = halls.iter().min_by_key(|(kind, _)| house.count(kind));
+        if let Some(&(kind, stats)) = fewest
+            && house.count(kind) < ALIKE
+        {
+            self.build(house, kind, stats, orders);
+        }
+    }
+
     fn build(
         &mut self,
         house: &mut Household,
@@ -202,11 +214,6 @@ impl Ai {
         if stats.cost > house.purse {
             return Step::Saving;
         }
-        // One place at a time, or two could be planned on the same ground.
-        let planned = |order: &Command| matches!(order, Command::Build { .. });
-        if orders.iter().any(planned) {
-            return Step::Waiting;
-        }
         let Some(site) = sites::find(house, kind, stats) else {
             self.no_place.insert(kind.into(), now + LOOK_AGAIN);
             return Step::Waiting;
@@ -214,7 +221,94 @@ impl Ai {
         house.purse -= stats.cost;
         let kind = kind.into();
         orders.push(Command::Build { kind, site });
-        Step::Waiting
+        Step::Placed
+    }
+
+    /// Trains whatever kind the army has fewest of, where nobody is in training. A
+    /// player who counters has more of what is good against the enemies they have seen.
+    fn train(
+        &self,
+        house: &mut Household,
+        most: u32,
+        worth: fn(&BattalionStats) -> u32,
+        wanted: fn(&BattalionStats) -> bool,
+        orders: &mut Vec<Command>,
+    ) -> Step {
+        let me = house.view.player();
+        let data = house.view.data();
+        let there = house.view.battalions();
+        let there = there.filter(|b| b.owner() == me && wanted(b.stats()));
+        let queued = house.own.iter().flat_map(|b| b.queue());
+        let queued = queued.filter_map(|t| data.battalions.get(&t.kind));
+        let queued = queued.filter(|stats| wanted(stats));
+        let mut size: u32 = there.map(|b| b.stats()).chain(queued).map(worth).sum();
+        let mut busy = Vec::new();
+        while size < most {
+            let idle = house.own.iter().filter(|b| b.is_finished());
+            let idle = idle.filter(|b| b.queue().is_empty() && !busy.contains(&b.id()));
+            let choices =
+                idle.flat_map(|b| b.stats().trains.iter().map(move |kind| (b.id(), kind)));
+            let choices = choices.filter_map(|(building, kind)| {
+                let stats = data.battalions.get(kind).filter(|stats| wanted(stats))?;
+                let hall = house.view.building(building)?;
+                if hall.lacks_level(kind).is_some() {
+                    return None;
+                }
+                let share =
+                    (house.fielded(kind) as i64 + 1) * 10_000 / self.merit(house.view, stats);
+                Some((share, stats.cost, kind, building, stats))
+            });
+            let choice = choices
+                .min_by_key(|&(share, cost, kind, building, _)| (share, cost, kind, building));
+            let Some((_, cost, kind, building, stats)) = choice else {
+                // If no hall can train any yet, one has to get better first.
+                let fits = |kind: &&String| data.battalions.get(*kind).is_some_and(wanted);
+                let halls = house.own.iter().copied().filter(|b| b.is_finished());
+                let halls: Vec<_> = halls
+                    .filter(|b| b.stats().trains.iter().any(|kind| fits(&kind)))
+                    .collect();
+                let locked = |b: &&Building| {
+                    let mut kinds = b.stats().trains.iter().filter(fits);
+                    kinds.all(|kind| b.lacks_level(kind).is_some())
+                };
+                return match halls.first() {
+                    Some(hall) if halls.iter().all(locked) => raise(house, hall, orders),
+                    _ => Step::Waiting,
+                };
+            };
+            if !house.view.command_points().fits(stats.command_points) {
+                // More farms make room.
+                return Step::Waiting;
+            }
+            if cost > house.purse {
+                return Step::Saving;
+            }
+            house.purse -= cost;
+            busy.push(building);
+            size += worth(stats);
+            let kind = kind.clone();
+            orders.push(Command::Train { building, kind });
+        }
+        Step::Done
+    }
+
+    /// How good a kind is against the enemies that the player has seen, for its price.
+    /// 100 if there is no telling.
+    fn merit(&self, view: View, stats: &BattalionStats) -> i64 {
+        let all: i64 = self.seen.values().map(|enemy| enemy.strength).sum();
+        if !self.skill.habits().counters || all == 0 {
+            return 100;
+        }
+        let attack = stats.ranged.map_or(stats.attack, |ranged| ranged.attack);
+        // The damage that gets through either way, in percent.
+        let average = |percent: &dyn Fn(&Sighting) -> u32| {
+            let sum = |enemy: &Sighting| i64::from(percent(enemy)) * enemy.strength;
+            (self.seen.values().map(sum).sum::<i64>() / all).max(10)
+        };
+        let dealt = average(&|enemy| view.gets_through(attack.kind, enemy.armour));
+        let taken = average(&|enemy| view.gets_through(enemy.kind, stats.armour));
+        // Never so one-sided that the enemy could answer it with a single kind.
+        (dealt * 100 / taken).clamp(40, 250)
     }
 }
 
@@ -235,65 +329,29 @@ fn raise(house: &mut Household, building: &Building, orders: &mut Vec<Command>) 
     Step::Waiting
 }
 
-/// Trains whatever kind the army has fewest of, where nobody is in training.
-fn train(
-    house: &mut Household,
-    count: usize,
-    wanted: fn(&BattalionStats) -> bool,
-    orders: &mut Vec<Command>,
-) -> Step {
-    let me = house.view.player();
-    let data = house.view.data();
-    let there = house.view.battalions();
-    let there = there.filter(|b| b.owner() == me && wanted(b.stats()));
-    let queued = house.own.iter().flat_map(|b| b.queue());
-    let queued = queued.filter(|t| data.battalions.get(&t.kind).is_some_and(wanted));
-    let mut size = there.count() + queued.count();
-    let mut busy = Vec::new();
-    while size < count {
-        let idle = house.own.iter().filter(|b| b.is_finished());
-        let idle = idle.filter(|b| b.queue().is_empty() && !busy.contains(&b.id()));
-        let choices = idle.flat_map(|b| b.stats().trains.iter().map(move |kind| (b.id(), kind)));
-        let choices = choices.filter_map(|(building, kind)| {
-            let stats = data.battalions.get(kind).filter(|stats| wanted(stats))?;
-            let hall = house.view.building(building)?;
-            if hall.lacks_level(kind).is_some() {
-                return None;
-            }
-            Some((house.fielded(kind), stats.cost, kind, building, stats))
-        });
-        let choice =
-            choices.min_by_key(|&(there, cost, kind, building, _)| (there, cost, kind, building));
-        let Some((_, cost, kind, building, stats)) = choice else {
-            // If no hall can train any yet, one has to get better first.
-            let fits = |kind: &&String| data.battalions.get(*kind).is_some_and(wanted);
-            let halls = house.own.iter().copied().filter(|b| b.is_finished());
-            let halls: Vec<_> = halls
-                .filter(|b| b.stats().trains.iter().any(|kind| fits(&kind)))
-                .collect();
-            let locked = |b: &&Building| {
-                let mut kinds = b.stats().trains.iter().filter(fits);
-                kinds.all(|kind| b.lacks_level(kind).is_some())
-            };
-            return match halls.first() {
-                Some(hall) if halls.iter().all(locked) => raise(house, hall, orders),
-                _ => Step::Waiting,
-            };
-        };
-        if !house.view.command_points().fits(stats.command_points) {
-            // More farms make room.
-            return Step::Waiting;
+/// Trains the side's hero, or brings them back.
+fn call_hero(house: &mut Household, orders: &mut Vec<Command>) -> Step {
+    let view = house.view;
+    let own = house.own.iter().filter(|b| b.is_finished());
+    let all = own.flat_map(|b| b.stats().trains.iter().map(move |kind| (kind, b.id())));
+    let is_hero = |kind: &String| {
+        let stats = view.data().battalions.get(kind);
+        stats.is_some_and(|stats| stats.hero.is_some())
+    };
+    let Some((kind, building)) = all.filter(|(kind, _)| is_hero(kind)).min() else {
+        return Step::Waiting;
+    };
+    match view.can_train(building, kind) {
+        Ok(()) => {
+            house.purse = house.purse.saturating_sub(view.price(kind).unwrap_or(0));
+            let kind = kind.clone();
+            orders.push(Command::Train { building, kind });
+            Step::Waiting
         }
-        if cost > house.purse {
-            return Step::Saving;
-        }
-        house.purse -= cost;
-        busy.push(building);
-        size += 1;
-        let kind = kind.clone();
-        orders.push(Command::Train { building, kind });
+        Err(CannotTrain::TooExpensive) => Step::Saving,
+        Err(CannotTrain::HeroIsHere) => Step::Done,
+        Err(_) => Step::Waiting,
     }
-    Step::Done
 }
 
 /// Researches from the cheapest on.
@@ -339,7 +397,7 @@ fn research(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> S
     Step::Waiting
 }
 
-/// Buys what is researched for battalions near home, with money that isn't needed.
+/// Buys what is researched for battalions, with money that isn't needed.
 fn equip(house: &mut Household, orders: &mut Vec<Command>) {
     let view = house.view;
     let me = view.player();

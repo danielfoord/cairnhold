@@ -13,7 +13,8 @@ use cairnhold_sim::GameData;
 const USAGE: &str = "usage: cairnhold-headless SCENARIO [--seed N] [--units FILE] [--out FILE]
        cairnhold-headless --matchups N [--units FILE] [--out FILE]
        cairnhold-headless --skirmish MINUTES [--seed N] [--out FILE]
-       cairnhold-headless --matches N [--out FILE]";
+       cairnhold-headless --matches N [--out FILE]
+       cairnhold-headless --levels N [--out FILE]";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Task {
@@ -25,6 +26,8 @@ enum Task {
     Matchups(u64),
     /// Whole matches between computer players, this many for each pairing.
     Matches(u64),
+    /// The same between levels of computer players.
+    Levels(u64),
     /// A match between two computer players.
     Skirmish {
         minutes: u64,
@@ -44,7 +47,7 @@ struct Options {
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let (mut scenario, mut seed, mut out) = (None, 0, None);
     let (mut matchups, mut units) = (None, None);
-    let (mut skirmish, mut matches) = (None, None);
+    let (mut skirmish, mut matches, mut levels) = (None, None, None);
     let number = |flag: &str, value: Option<String>| -> Result<u64, String> {
         let value = value.ok_or(format!("{flag} needs a number"))?;
         value
@@ -57,6 +60,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
             "--seed" => seed = number(&arg, args.next())?,
             "--matchups" => matchups = Some(number(&arg, args.next())?),
             "--matches" => matches = Some(number(&arg, args.next())?),
+            "--levels" => levels = Some(number(&arg, args.next())?),
             "--skirmish" => skirmish = Some(number(&arg, args.next())?),
             "--units" => units = Some(args.next().ok_or("--units needs a file")?.into()),
             "--out" => out = Some(args.next().ok_or("--out needs a file")?.into()),
@@ -66,13 +70,16 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
         }
     }
     let whole = skirmish.map(|minutes| Task::Skirmish { minutes, seed });
-    if let Some(task) = whole.or(matches.map(Task::Matches)) {
+    if let Some(task) = whole
+        .or(matches.map(Task::Matches))
+        .or(levels.map(Task::Levels))
+    {
         if scenario.is_some() || matchups.is_some() || units.is_some() {
             let problem = "goes without a scenario, --matchups or --units";
             return Err(format!("a whole match {problem}"));
         }
-        if task == Task::Matches(0) {
-            return Err("--matches must be above 0".into());
+        if matches!(task, Task::Matches(0) | Task::Levels(0)) {
+            return Err("--matches and --levels must be above 0".into());
         }
         return Ok(Options { task, units, out });
     }
@@ -110,6 +117,7 @@ fn run(options: &Options) -> Result<(), String> {
     let text = match &options.task {
         Task::Battle { scenario, seed } => battle(scenario, *seed, &data)?,
         Task::Matches(rounds) => skirmish::matches(*rounds),
+        Task::Levels(rounds) => skirmish::levels(*rounds),
         Task::Skirmish { minutes, seed } => skirmish::table(*minutes, *seed),
         Task::Matchups(rounds) => matchups::table(&data, *rounds)?,
     };

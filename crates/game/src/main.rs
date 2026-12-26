@@ -133,7 +133,7 @@ fn main() -> AppExit {
     let mut opponents = if is_scene {
         Vec::new()
     } else {
-        vec![Ai::new(PlayerId(1))]
+        vec![Ai::new(PlayerId(1), options.level.unwrap_or_default())]
     };
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))

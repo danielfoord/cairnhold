@@ -7,7 +7,7 @@ use cairnhold_sim::{
     River, TICKS_PER_SECOND, Vec2, View, Visibility,
 };
 
-use crate::{Ai, economy::Household};
+use crate::{Ai, economy::Household, gifts};
 
 /// Metres in front of the fortress where battalions gather.
 pub(crate) const MUSTER: Fx = Fx::from_int(24);
@@ -15,9 +15,10 @@ pub(crate) const MUSTER: Fx = Fx::from_int(24);
 const ROW: i32 = 5;
 const ROOM: Fx = Fx::from_int(14);
 
-/// Battalions that the first attack needs, and how many more after each that failed.
-const FIRST_ATTACK: usize = 5;
-const MORE: usize = 2;
+/// Strength that follows an army in the field, together. Fewer wait at home.
+const COMPANY: i64 = 800;
+/// Strength that it needs in addition after each attack that failed.
+const MORE: i64 = 600;
 /// Battalions that are enough for a lair.
 const FOR_A_LAIR: usize = 3;
 /// Seconds that it stays at home after a retreat.
@@ -57,31 +58,33 @@ enum Errand {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Army {
     pub mission: Mission,
-    /// Battalions the next attack needs.
-    needs: usize,
+    /// The strength that the next attack needs.
+    needs: i64,
     /// The tick before which it doesn't set out again after a retreat.
     rests_until: u64,
     errands: BTreeMap<BattalionId, Errand>,
+    /// Those who set out. The others are at home until they are enough to follow.
+    abroad: BTreeSet<BattalionId>,
     /// Those sent to take outposts.
     parties: BTreeMap<BattalionId, BuildingId>,
     /// When it last saw each of the places where it looks for the enemy.
     seen: BTreeMap<(i32, i32), u64>,
 }
 
-/// How much a battalion counts for in a fight. A whole one of the usual price is 300.
-fn strength(battalion: &Battalion) -> i64 {
+/// How much a battalion counts for in a fight: about its price, if it is whole.
+pub(crate) fn strength(battalion: &Battalion) -> i64 {
     let stats = battalion.stats();
-    let price = i64::from(stats.cost.clamp(200, 1500));
+    let price = i64::from(stats.cost.clamp(80, 1500));
     let left = battalion.soldiers().len() as i64;
     let rank = 10 + battalion.rank() as i64;
     price * left * rank / (i64::from(stats.soldiers) * 10)
 }
 
-fn total<'a>(battalions: impl Iterator<Item = &'a Battalion>) -> i64 {
+pub(crate) fn total<'a>(battalions: impl Iterator<Item = &'a Battalion>) -> i64 {
     battalions.map(strength).sum()
 }
 
-fn distance(a: Vec2, b: Vec2) -> Fx {
+pub(crate) fn distance(a: Vec2, b: Vec2) -> Fx {
     (a - b).length()
 }
 
@@ -97,6 +100,9 @@ fn middle_of(battalions: &[&Battalion]) -> Option<Vec2> {
 
 /// Whether it is worn out and should rest near the fortress.
 fn is_spent(battalion: &Battalion) -> bool {
+    if battalion.is_hero() {
+        return gifts::is_below(battalion, 40);
+    }
     let left = battalion.soldiers().len() * 100;
     left < battalion.stats().soldiers as usize * 35 && !battalion.stats().crewed
 }
@@ -107,12 +113,12 @@ fn is_hopeless(ours: i64, theirs: i64) -> bool {
 }
 
 /// Who and what the player sees, for one round of decisions.
-struct Field<'a> {
-    view: View<'a>,
-    own: Vec<&'a Battalion>,
-    enemies: Vec<&'a Battalion>,
+pub(crate) struct Field<'a> {
+    pub view: View<'a>,
+    pub own: Vec<&'a Battalion>,
+    pub enemies: Vec<&'a Battalion>,
     /// The enemy's, as far as the player knows.
-    targets: Vec<&'a Building>,
+    pub targets: Vec<&'a Building>,
 }
 
 impl<'a> Field<'a> {
@@ -127,7 +133,7 @@ impl<'a> Field<'a> {
         }
     }
 
-    fn enemies_near(&self, at: Vec2, range: Fx) -> impl Iterator<Item = &'a Battalion> + '_ {
+    pub fn enemies_near(&self, at: Vec2, range: Fx) -> impl Iterator<Item = &'a Battalion> + '_ {
         let near = move |b: &&&'a Battalion| distance(b.position(), at) <= range;
         self.enemies.iter().filter(near).copied()
     }
@@ -171,6 +177,7 @@ impl Ai {
         let alive: BTreeSet<_> = field.own.iter().map(|b| b.id()).collect();
         self.army.errands.retain(|id, _| alive.contains(id));
         self.army.parties.retain(|id, _| alive.contains(id));
+        self.army.abroad.retain(|id| alive.contains(id));
 
         let mut wanted: BTreeMap<BattalionId, Errand> = BTreeMap::new();
         let mut free: Vec<&Battalion> = Vec::new();
@@ -189,6 +196,7 @@ impl Ai {
         }
         let home = Household::of(view);
         let home = home.map(|house| (house.home.position(), house.home.site().facing()));
+        let habits = self.skill.habits();
         if let Some((home, facing)) = home {
             self.rest(
                 &field,
@@ -201,13 +209,43 @@ impl Ai {
             self.defend(&field, home, &mut free, &mut wanted);
         }
         self.look_around(&field);
-        self.choose_mission(&field, &free);
+        let (mut out, mut waiting) = self.muster(&free);
+        self.choose_mission(&field, &out);
+        if self.army.mission == Mission::Gather {
+            self.army.abroad.clear();
+            (out, waiting) = (free.clone(), Vec::new());
+        } else if self.army.abroad.is_empty() {
+            self.army.abroad = out.iter().map(|b| b.id()).collect();
+        }
+        gather(&field, home, &waiting, &mut wanted);
         match self.army.mission {
-            Mission::Gather => gather(&field, home, &free, &mut wanted),
-            Mission::Hunt(lair) => march(&field, &free, view.building(lair), None, &mut wanted),
-            Mission::Attack => self.attack(&field, home, &free, &mut wanted),
+            Mission::Gather => gather(&field, home, &out, &mut wanted),
+            Mission::Hunt(lair) => march(&field, &out, view.building(lair), None, &mut wanted),
+            Mission::Attack => self.attack(&field, home, &out, &mut wanted),
         }
         self.tell(&field, wanted, orders);
+        if habits.uses_powers {
+            let middle = middle_of(&free);
+            let search = middle.and_then(|middle| self.search(&field, middle, home));
+            gifts::use_abilities(&field, orders);
+            gifts::use_weapons(&field, orders);
+            gifts::use_powers(&field, search, orders);
+        }
+    }
+
+    /// Those who are with the army, and those who wait at home until they are enough to
+    /// follow it. All are with it before it sets out.
+    fn muster<'a>(&mut self, free: &[&'a Battalion]) -> (Vec<&'a Battalion>, Vec<&'a Battalion>) {
+        let abroad = &mut self.army.abroad;
+        if abroad.is_empty() {
+            return (free.to_vec(), Vec::new());
+        }
+        let is_new = |b: &&Battalion| !abroad.contains(&b.id());
+        let new = total(free.iter().copied().filter(is_new));
+        if new >= COMPANY {
+            abroad.extend(free.iter().map(|b| b.id()));
+        }
+        free.iter().partition(|b| abroad.contains(&b.id()))
     }
 
     /// Sends worn-out battalions to where they get new soldiers, unless they are in the
@@ -226,8 +264,13 @@ impl Ai {
             let resting = self.army.errands.get(&battalion.id()) == Some(&Errand::Go(at));
             let whole = battalion.stats().soldiers as usize;
             // Once there, it stays until most are back.
-            let rests =
-                is_spent(battalion) || resting && battalion.soldiers().len() * 5 < whole * 4;
+            let is_back = if battalion.is_hero() {
+                !gifts::is_below(battalion, 80)
+            } else {
+                battalion.soldiers().len() * 5 >= whole * 4
+            };
+            let tired = is_spent(battalion) || resting && !is_back;
+            let rests = tired && (battalion.is_hero() || self.skill.habits().rests);
             if rests {
                 wanted.insert(battalion.id(), Errand::Go(at));
             }
@@ -306,8 +349,9 @@ impl Ai {
         let ours = total(free.iter().copied());
         // A farm isn't worth the army. The fortress is.
         let at_home = |b: &&Battalion| distance(b.position(), home) <= THREAT;
-        if is_hopeless(ours, danger) && !threats.iter().any(at_home) {
-            self.retreat(field.view.tick(), free.len());
+        let weighs = self.skill.habits().weighs;
+        if weighs && is_hopeless(ours, danger) && !threats.iter().any(at_home) {
+            self.retreat(field.view.tick(), ours);
             return;
         }
         // An army in the field only turns back for a real attack.
@@ -330,10 +374,10 @@ impl Ai {
     }
 
     /// Goes home, to come back with more.
-    fn retreat(&mut self, now: u64, fighters: usize) {
+    fn retreat(&mut self, now: u64, strength: i64) {
         let army = &mut self.army;
         if army.mission == Mission::Attack {
-            army.needs = fighters.max(army.needs) + MORE;
+            army.needs = strength.max(army.needs) + MORE;
         }
         army.mission = Mission::Gather;
         army.rests_until = now + u64::from(REST * TICKS_PER_SECOND);
@@ -346,16 +390,19 @@ impl Ai {
             return;
         };
         let fighters = free.iter().filter(|b| !b.stats().crewed).count();
+        let whole = total(free.iter().copied().filter(|b| !b.stats().crewed));
         let near = free.iter().copied();
         let ours = total(near.filter(|b| distance(b.position(), middle) <= AROUND));
-        let hopeless = is_hopeless(ours, total(field.enemies_near(middle, AROUND)));
+        let habits = self.skill.habits();
+        let theirs = total(field.enemies_near(middle, AROUND));
+        let hopeless = habits.weighs && is_hopeless(ours, theirs);
         let least = match self.army.mission {
             Mission::Gather => 0,
             Mission::Hunt(_) => FOR_A_LAIR - 1,
             Mission::Attack => 2,
         };
         if self.army.mission != Mission::Gather && (hopeless || fighters < least) {
-            self.retreat(now, fighters);
+            self.retreat(now, whole);
             return;
         }
         let army = &mut self.army;
@@ -367,10 +414,10 @@ impl Ai {
         if army.mission == Mission::Attack || hopeless || now < army.rests_until {
             return;
         }
-        army.needs = army.needs.max(FIRST_ATTACK);
+        army.needs = army.needs.max(habits.first_attack);
         let points = field.view.command_points();
-        let full = points.used + 60 > points.allowed && fighters >= FIRST_ATTACK;
-        if fighters >= army.needs || full {
+        let full = points.used + 60 > points.allowed && whole >= habits.first_attack;
+        if whole >= army.needs || full {
             army.mission = Mission::Attack;
         } else if army.mission == Mission::Gather && fighters >= FOR_A_LAIR {
             let far = |b: &&Building| distance(b.position(), middle);

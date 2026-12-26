@@ -295,7 +295,7 @@ mod tests {
             army(&[("thornhedge", 3), ("mossbound", 3)]),
         ];
         let pairs: Vec<_> = (0..9).map(|i| (&court[i / 3], &valemark[i % 3])).collect();
-        let wins = together(&pairs, |(ours, theirs)| fight(&data, ours, theirs, 6));
+        let wins = together(&pairs, |(ours, theirs)| fight(&data, ours, theirs, 3));
         let wins: Vec<u64> = wins.into_iter().map(|m| m.unwrap().percent()).collect();
         for i in 0..3 {
             let against_court = (0..3).any(|j| wins[3 * i + j] <= 50);

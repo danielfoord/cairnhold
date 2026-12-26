@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use bevy::math::UVec2;
 
 use crate::settings::Preset;
+use cairnhold_ai::Skill;
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT]
+usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard]
 
   --screenshot  save one picture without opening a window, then quit
   --view        start the camera at a place, in metres, turned by degrees
@@ -22,7 +23,8 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --upgraded    start with every upgrade on every battalion
   --reveal      show the whole map, as --fight does
   --skip        start this many seconds into the match, such as 160 to see a flood come
-  --size        the window's size, such as 1920x1080";
+  --size        the window's size, such as 1920x1080
+  --level       how well the opponent plays. Medium if left out";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +51,7 @@ pub struct Options {
     pub reveal: bool,
     pub skip: u32,
     pub size: Option<UVec2>,
+    pub level: Option<Skill>,
 }
 
 impl Options {
@@ -81,6 +84,11 @@ impl Options {
                 "--upgraded" => options.upgraded = true,
                 "--town" => options.town = true,
                 "--select" => options.select = Some(value()?),
+                "--level" => {
+                    let name = value()?;
+                    let skill = Skill::parse(&name);
+                    options.level = Some(skill.ok_or(format!("unknown level: {name}"))?);
+                }
                 "--quality" => {
                     let name = value()?;
                     let preset = Preset::parse(&name);
@@ -134,6 +142,9 @@ mod tests {
         assert_eq!(size, Some(UVec2::new(1920, 1080)));
         assert_eq!(parse(&["--skip", "160"]).unwrap().skip, 160);
         assert!(parse(&["--select-all"]).unwrap().select_all);
+        let level = parse(&["--level", "hard"]).unwrap().level;
+        assert_eq!(level, Some(Skill::Hard));
+        assert!(parse(&["--level", "unfair"]).is_err());
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
         let view = options.view.unwrap();

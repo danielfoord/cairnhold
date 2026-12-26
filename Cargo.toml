@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sim", "crates/game", "crates/headless"]
+members = ["crates/sim", "crates/ai", "crates/game", "crates/headless"]
 resolver = "3"
 
 [workspace.package]
@@ -9,6 +9,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+cairnhold-ai = { path = "crates/ai" }
 cairnhold-sim = { path = "crates/sim" }
 # Pinned exactly: Bevy's API changes between releases.
 bevy = { version = "=0.20.1", default-features = false, features = ["3d", "jpeg", "ui"] }

@@ -32,6 +32,7 @@ mod walls;
 use std::time::Duration;
 
 use bevy::{camera::visibility::RenderLayers, prelude::*, window::WindowResizeConstraints};
+use cairnhold_ai::Ai;
 use cairnhold_sim::{
     Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
 };
@@ -65,6 +66,10 @@ const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
 #[derive(Resource)]
 struct Match(Sim);
 
+/// The players run by the computer.
+#[derive(Resource)]
+struct Opponents(Vec<Ai>);
+
 impl Match {
     /// What the player at this computer may see. Everything drawn comes from here.
     fn view(&self) -> cairnhold_sim::View<'_> {
@@ -81,6 +86,7 @@ fn main() -> AppExit {
         }
     };
 
+    let is_scene = options.is_scene();
     let windowless = options.bench || options.screenshot.is_some();
     let mut settings = if windowless {
         // The same picture on every computer.
@@ -124,6 +130,11 @@ fn main() -> AppExit {
             ..default()
         }));
     }
+    let mut opponents = if is_scene {
+        Vec::new()
+    } else {
+        vec![Ai::new(PlayerId(1))]
+    };
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
         .insert_resource(Match(if options.bench {
@@ -131,10 +142,14 @@ fn main() -> AppExit {
         } else {
             let mut sim = if options.fight {
                 full_armies()
-            } else {
+            } else if is_scene {
                 first_match()
+            } else {
+                Sim::skirmish(0, [Faction::Valemark, Faction::HollowCourt])
             };
-            add_neutrals(&mut sim);
+            if is_scene {
+                sim.add_neutrals();
+            }
             if options.fight {
                 start_fight(&mut sim);
             }
@@ -151,10 +166,11 @@ fn main() -> AppExit {
                 found_town(&mut sim);
             }
             for _ in 0..options.skip * TICKS_PER_SECOND {
-                sim.step();
+                cairnhold_ai::step(&mut sim, &mut opponents);
             }
             sim
         }))
+        .insert_resource(Opponents(opponents))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.62, 0.76, 1.0),
             brightness: 620.0,
@@ -268,23 +284,6 @@ fn found_fortress(sim: &mut Sim, player: PlayerId) {
     }
 }
 
-/// Puts outposts and lairs around the valley, as many on the way of each player.
-fn add_neutrals(sim: &mut Sim) {
-    for (kind, east, north, turns) in [
-        ("toll_post", 50, 48, 1),
-        ("toll_post", 50, 134, 1),
-        ("reaver_camp", 40, 90, 1),
-        ("reaver_camp", 160, 102, 3),
-        ("reaver_camp", 172, 70, 3),
-    ] {
-        let near = Vec2::from_ints(east, north);
-        if let Some(site) = sim.nearest_site(PlayerId::NOBODY, kind, near, turns) {
-            sim.found(PlayerId::NOBODY, kind, site)
-                .unwrap_or_else(|refusal| panic!("{refusal}"));
-        }
-    }
-}
-
 /// Gives the player one of each building, with some battalions on their way.
 fn found_town(sim: &mut Sim) {
     let player = PlayerId(0);
@@ -331,8 +330,8 @@ fn start_fight(sim: &mut Sim) {
     }
 }
 
-fn step_match(mut current: ResMut<Match>) {
-    current.0.step();
+fn step_match(mut current: ResMut<Match>, mut opponents: ResMut<Opponents>) {
+    cairnhold_ai::step(&mut current.0, &mut opponents.0);
 }
 
 fn spawn_light(mut commands: Commands) {

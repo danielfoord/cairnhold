@@ -1,0 +1,99 @@
+//! How a computer player grows.
+
+use cairnhold_ai::{Ai, step};
+use cairnhold_sim::{Faction, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
+
+const A: PlayerId = PlayerId(0);
+const B: PlayerId = PlayerId(1);
+const SIDES: [Faction; 2] = [Faction::Valemark, Faction::HollowCourt];
+
+fn play(sim: &mut Sim, players: &mut [Ai], seconds: u32) {
+    for _ in 0..seconds * TICKS_PER_SECOND {
+        step(sim, players);
+    }
+}
+
+fn farms(sim: &Sim, id: PlayerId) -> usize {
+    let own = sim.buildings().iter().filter(|b| b.owner() == id);
+    own.filter(|b| b.stats().income.is_some()).count()
+}
+
+fn battalions(sim: &Sim, id: PlayerId) -> usize {
+    sim.battalions().iter().filter(|b| b.owner() == id).count()
+}
+
+#[test]
+fn both_factions_build_farms_and_an_army() {
+    let mut sim = Sim::skirmish(1, SIDES);
+    let mut players = [Ai::new(A), Ai::new(B)];
+    play(&mut sim, &mut players, 90);
+    let early = [A, B].map(|id| (farms(&sim, id), battalions(&sim, id)));
+    play(&mut sim, &mut players, 270);
+    for (id, early) in [A, B].into_iter().zip(early) {
+        let now = (farms(&sim, id), battalions(&sim, id));
+        assert!(early.0 >= 2, "{id:?} has farms soon: {early:?}");
+        assert!(now.0 > early.0 && now.1 > early.1, "{early:?} to {now:?}");
+        assert!(now.1 >= 5, "{id:?}: {now:?}");
+        let halls = sim.buildings().iter().filter(|b| b.owner() == id);
+        let halls = halls.filter(|b| !b.stats().trains.is_empty()).count();
+        assert!(halls >= 3, "{id:?} has {halls}");
+    }
+}
+
+#[test]
+fn a_match_goes_the_same_way_every_time() {
+    let hash = || {
+        let mut sim = Sim::skirmish(5, SIDES);
+        play(&mut sim, &mut [Ai::new(A), Ai::new(B)], 120);
+        sim.state_hash()
+    };
+    assert_eq!(hash(), hash());
+}
+
+#[test]
+fn it_does_not_act_on_what_it_cannot_see() {
+    // What the enemy has is in other places, all of them out of its sight.
+    let with = |farm: (i32, i32), army: (i32, i32)| {
+        let mut sim = Sim::skirmish(1, SIDES);
+        let stats = sim.data().battalions["thornhedge"].clone();
+        let at = |(x, y)| Vec2::from_ints(x, y);
+        let guards = sim.spawn(B, &stats, at(army), Vec2::from_ints(0, -1));
+        let site = sim.nearest_site(B, "rootdelve", at(farm), 0);
+        let farm = sim.found(B, "rootdelve", site.unwrap()).unwrap();
+        let view = sim.view(A);
+        assert!(view.building(farm).is_none() && view.battalion(guards).is_none());
+        sim
+    };
+    let mut sim = with((150, 160), (30, 180));
+    let mut other = with((30, 150), (100, 170));
+    let (mut one, mut two) = (Ai::new(A), Ai::new(A));
+    for _ in 0..40 * TICKS_PER_SECOND {
+        let orders = one.think(sim.view(A));
+        assert_eq!(orders, two.think(other.view(A)), "at {}", sim.tick());
+        for command in orders {
+            sim.order(A, command.clone());
+            other.order(A, command);
+        }
+        sim.step();
+        other.step();
+    }
+}
+
+#[test]
+fn it_works_with_what_is_left_of_its_base() {
+    let mut sim = Sim::skirmish(1, SIDES);
+    let mut players = [Ai::new(A)];
+    play(&mut sim, &mut players, 100);
+    let fortress = sim.buildings().iter().find(|b| b.owner() == A).unwrap();
+    assert!(fortress.stats().haven);
+    let attack = cairnhold_sim::Attack {
+        damage: cairnhold_sim::Fx::from_int(30_000),
+        kind: cairnhold_sim::DamageType::Siege,
+    };
+    let id = fortress.id();
+    sim.hurt_building(id, attack);
+    let before = battalions(&sim, A);
+    play(&mut sim, &mut players, 100);
+    assert!(sim.building(id).is_none());
+    assert!(battalions(&sim, A) > before, "still trains");
+}

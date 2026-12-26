@@ -317,6 +317,12 @@ impl Battalion {
         }
     }
 
+    /// Whether it is this battalion's turn for something that each does once in `every`
+    /// ticks. They take turns, because all of them at once would hold up the game.
+    pub(crate) fn is_turn(&self, tick: u64, every: u64) -> bool {
+        (tick + u64::from(self.id.0)).is_multiple_of(every)
+    }
+
     /// Moves the formation. The soldiers follow it separately.
     pub(crate) fn step(&mut self, map: Passage) {
         self.turn();
@@ -444,6 +450,23 @@ mod tests {
         (0..battalion.soldiers.len())
             .map(|slot| battalion.slot(slot))
             .collect()
+    }
+
+    #[test]
+    fn battalions_take_turns() {
+        let battalions: Vec<_> = (0..40)
+            .map(|id| {
+                let mut battalion = battalion(1, 1);
+                battalion.id = BattalionId(id);
+                battalion
+            })
+            .collect();
+        let turns = |tick| battalions.iter().filter(move |b| b.is_turn(tick, 20));
+        // Two in each tick, and everyone once in 20.
+        assert!((100..120).all(|tick| turns(tick).count() == 2));
+        let mut had: Vec<_> = (100..120).flat_map(turns).map(|b| b.id).collect();
+        had.sort();
+        assert!(had.iter().copied().eq((0..40).map(BattalionId)));
     }
 
     #[test]

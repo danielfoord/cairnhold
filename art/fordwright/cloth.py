@@ -183,6 +183,24 @@ def rumple(p, closed, along, across, depth, part=1., lean=0., seed=0.):
     return p + out * (total * depth * part)[..., None]
 
 
+def soft_folds(p, depth, part=1., count=0, pitch=0., lean=0., wander=.5, bow=(0., 0.), seed=0.):
+    """Rounded folds in a sleeve. There are `count` of them round it that run down it, or they
+    go round it, `pitch` metres apart. `lean` turns them, in radians for each metre, and `bow`
+    bends those that go round."""
+    even = smooth(p, True, 12)  # Or tight bends would make spikes.
+    side = np.roll(even, -1, 1) - np.roll(even, 1, 1)
+    out = unit(np.cross(side, np.gradient(even, axis=0)))
+    if (out * (p - p.mean(1, keepdims=True))).sum(-1).mean() < 0:
+        out = -out
+    far = np.linalg.norm(np.diff(p, axis=0, prepend=p[:1]), axis=2).cumsum(0).mean(1)[:, None]
+    turn = np.arange(p.shape[1])[None] / p.shape[1] * 2 * np.pi
+    x, y, far = np.broadcast_arrays(np.cos(turn), np.sin(turn), far)
+    drift = (noise(np.stack([x * 1.2, y * 1.2, far * 8], -1) + seed, 1.) - .5) * 4 * np.pi * wander
+    phase = count * (turn + lean * far) + drift if count else far / pitch * 2 * np.pi + bow[0] * x + bow[1] * y + drift
+    much = .25 + 1.5 * noise(np.stack([x * (.6 + count * .22), y * (.6 + count * .22), far * 6], -1) + seed + 9, 1.)
+    return p + out * (((.5 + .5 * np.cos(phase)) ** 1.5 - .4) * much * depth * part)[..., None]
+
+
 def smooth(p, closed=True, times=1):
     for _ in range(times):
         side = (np.roll(p, 1, 1) + np.roll(p, -1, 1)) / 2 if closed else np.concatenate(

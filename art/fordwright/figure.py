@@ -1,7 +1,7 @@
 """How the Fordwright stands: joints, the body under the clothes, and hands on a mallet.
 
-Metres. They look along +Y, and their right is +X. Their weight is on the right leg, so
-that hip is higher and that shoulder lower.
+Metres. They look along +Y, and their right is +X. Their weight is on the right leg: that
+hip is higher and further out, and that shoulder lower. The left knee is bent and turned out.
 """
 
 import numpy as np
@@ -13,15 +13,15 @@ def at(*p):
     return np.array(p, float)
 
 
-HEAD = at(.004, .022, 1.6615)  # Between the eyes: 1.78 m to the crown.
-HEAD_TURN = np.radians([-4, 3, 9])  # Pitch, roll and yaw.
+HEAD = at(-.002, .022, 1.6615)  # Between the eyes: 1.78 m to the crown.
+HEAD_TURN = np.radians([-3, 5, -13])  # Pitch, roll and yaw.
 
-HIP = {1: at(.112, -.002, .932), -1: at(-.074, .004, .912)}
-KNEE = {1: at(.122, .022, .500), -1: at(-.150, .092, .492)}
-ANKLE = {1: at(.118, -.012, .088), -1: at(-.196, .052, .088)}
-TOES = {1: np.radians(13), -1: np.radians(-31)}  # Which way the feet point.
+HIP = {1: at(.130, -.004, .930), -1: at(-.052, .008, .888)}
+ANKLE = {1: at(.104, -.016, .088), -1: at(-.214, .104, .088)}
+THIGH, SHIN = .4327, .4133
+TOES = {1: np.radians(12), -1: np.radians(-36)}  # Which way the feet point.
 
-SHOULDER = {1: at(.192, -.012, 1.428), -1: at(-.186, -.004, 1.452)}
+SHOULDER = {1: at(.178, -.024, 1.405), -1: at(-.197, .008, 1.459)}
 
 # The mallet: from the lower hand towards the head.
 SHAFT = unit(at(-.74, .16, .65))
@@ -41,6 +41,7 @@ def bend(shoulder, wrist, a, b, pole):
     return shoulder + way * x + side * np.sqrt(max(a * a - x * x, 0))
 
 
+KNEE = {s: bend(HIP[s], ANKLE[s], THIGH, SHIN, at(np.sin(TOES[s]), np.cos(TOES[s]), 0)) for s in (1, -1)}
 LEAN = {1: -.010, -1: .020}  # How far the wrist is from square to the shaft.
 
 
@@ -214,10 +215,10 @@ def leg(p, side, more=0.):
 
 
 def trunk(p):
-    d = egg(p, (.004, -.010, 1.305), (.158, .112, .190))
-    d = smin(d, egg(p, (.012, -.002, 1.100), (.142, .106, .130)), .06)
-    d = smin(d, egg(p, (.020, -.012, .960), (.166, .118, .110)), .05)
-    d = smin(d, egg(p, (.000, .050, 1.335), (.125, .060, .075)), .05)  # Chest.
+    d = egg(p, (-.007, -.010, 1.305), (.158, .112, .190))
+    d = smin(d, egg(p, (.021, -.002, 1.100), (.142, .106, .130)), .06)
+    d = smin(d, egg(p, (.040, -.012, .956), (.166, .118, .110)), .05)
+    d = smin(d, egg(p, (-.009, .050, 1.335), (.125, .060, .075)), .05)  # Chest.
     d = smin(d, rod(p, SHOULDER[1] - (.03, 0, 0), SHOULDER[-1] + (.03, 0, 0), .0600, .0600), .05)
     for side in (1, -1):
         d = smin(d, rod(p, (side * .035, -.030, 1.520), SHOULDER[side] + (-side * .035, -.005, .012), .040, .040), .05)

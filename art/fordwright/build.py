@@ -17,7 +17,7 @@ import numpy as np  # noqa: E402
 import figure as F  # noqa: E402
 import head  # noqa: E402
 import looks  # noqa: E402
-from cloth import Drum, Solid, drape, finer, outside, rumple, smooth  # noqa: E402
+from cloth import Drum, Solid, drape, finer, outside, rumple, smooth, soft_folds  # noqa: E402
 from figure import at  # noqa: E402
 from kit import TAU, Part, carve, egg, noise, rng, rod, say, settle, slope, smax, smin, spline, unit  # noqa: E402
 
@@ -311,13 +311,13 @@ def dressed(p):
 
 
 solid = Solid(dressed, (-.52, -.34, .20), (.52, .40, 1.62), .008)
-WAIST = at(.012, -.002)
+WAIST = at(.024, -.002)
 
 
 def waist(turn, off, drop=0.):
     """The line of the belt. It tilts with the hips."""
     x = np.cos(turn)
-    return around(F.trunk, WAIST, 1.050 + .012 * x - drop, turn, off)
+    return around(F.trunk, WAIST, 1.050 + .027 * x - drop, turn, off)
 
 
 # --- Trousers and sleeves: tubes that are too long, so they crumple --------
@@ -361,50 +361,67 @@ for s in SIDES:
     off[-4:] = -.02
     p = finer(crumple(start, rest, off[:, None], held, steps=150, rounds=18, stiff=.14, weight=5., grip=.9))
     t = np.linspace(0, 1, len(p))[:, None]
-    p = rumple(p, True, .30, .045, .0060, .5 + .5 * t, lean=2. * s, seed=s)
+    p = rumple(smooth(p, True, 3), True, .30, .045, .0045, .5 + .5 * t, lean=2. * s, seed=s)
     knee_ = np.exp(-((t - .47) / .09) ** 2) * np.clip(.6 - np.sin(np.arange(p.shape[1]) / p.shape[1] * TAU), .1, 1)[None]
-    p = rumple(p, True, .022, .070, .0085, knee_ + 1.1 * np.clip((t - .74) / .16, 0, 1) * np.clip((1 - t) / .04, 0, 1), lean=1., seed=3 + s)
-    p = smooth(p)
+    p = soft_folds(p, .0080, knee_, pitch=.048, bow=(.8, .6), seed=3 + s)
+    p = soft_folds(p, .0095, head.ramp(t, .56, .78) * (1 - head.ramp(t, .82, .87)), count=11, lean=2.5 * s, wander=1., seed=6 + s)
+    middle = p.mean(1, keepdims=True)  # Below that it's tucked in, so it mustn't touch the outside.
+    p = p + (middle - p) * (.10 * head.ramp(t, .87, .92))[..., None]
+    p = smooth(p, True, 2)
     sheet(trouser[s], p, .0024, True, k=0.)
     LEGS.append(p.reshape(-1, 3))
 say("trousers")
 
 ROLL = {}
+SPINE = (F.SHOULDER[1][0] + F.SHOULDER[-1][0]) / 2  # The shoulders are to the left of the hips.
 for s in SIDES:
     way = F.WRIST[s] - F.ELBOW[s]
     a, b = F.ELBOW[s] + way * .10, F.ELBOW[s] + way * .30
     ROLL[s] = (a, b)
     top = F.SHOULDER[s] + at(-s * .040, 0, .004)
     start, rest = tube_of([top, F.SHOULDER[s] + at(s * .012, 0, -.012), F.SHOULDER[s] * .5 + F.ELBOW[s] * .5, F.ELBOW[s] + unit(F.ELBOW[s] - (top + b) / 2) * .004, a * .4 + b * .6],
-                          [.066, .070, .067, .063, .062, .057, .050], 96, .0070, 1.10, 1.06)
+                          [.064, .070, .070, .067, .068, .064, .048], 96, .0070, 1.07, 1.06)
     held = np.zeros(start.shape[:2])
     held[:4], held[-3:] = 1, 1
-    p = finer(crumple(start, rest, .006, held, steps=150, rounds=18, stiff=.08, weight=4.5, grip=.9))
+    p = finer(smooth(crumple(start, rest, .006, held, steps=150, rounds=18, stiff=.30, weight=4.5, grip=.9), True, 9))
     t = np.linspace(0, 1, len(p))[:, None]
-    ends = np.clip(t / .05, 0, 1) * np.clip((1 - t) / .05, 0, 1)
-    p = rumple(p, True, .16, .032, .0085, ends, lean=5. * s, seed=s)
+    step = lambda low, high: head.ramp(t, low, high)
+    # Long folds from the shoulder, that are gathered at both ends.
+    p = soft_folds(p, .0135, step(.02, .16) * (1 - .8 * step(.86, 1)), count=7, lean=2.2 * s, seed=s + 2)
+    p = soft_folds(p, .0050, 1 - step(.04, .34), count=17, lean=1. * s, wander=.8, seed=s + 5)
+    p = soft_folds(p, .0060, step(.62, .95), count=15, lean=-1.5 * s, wander=.9, seed=s + 8)
     bent = F.SHOULDER[s] * .5 + F.WRIST[s] * .5 - F.ELBOW[s]  # Towards the inside of the elbow.
     inner = np.clip((unit(p - p.mean(1, keepdims=True)) @ unit(bent)) * .7 + .5, .1, 1)
-    p = rumple(p, True, .018, .050, .0110, ends * inner * np.exp(-((t - .66) / .17) ** 2), lean=2., seed=5 + s)
-    p = rumple(p, True, .020, .060, .0060, ends * np.exp(-((t - .22) / .08) ** 2), seed=9 + s)
-    p = smooth(p)
+    p = soft_folds(p, .0090, inner ** 1.5 * np.exp(-((t - .70) / .13) ** 2), pitch=.044, bow=(1.2, -.8), wander=.7, seed=5 + s)
+    q = smooth(p, True, 14)
+    p = smooth(p, True, 2)
+    p = p + (q - p) * (.75 * step(.76, .90))[..., None]  # Even, where it goes into the cuff.
+    arm_ = lambda p: np.minimum(F.upper_arm(p, s), F.forearm(p, s))
+    for _ in range(3):  # Cloth that hangs too far below the elbow is taken in.
+        far = np.maximum(arm_(p) - .024, 0) * step(.35, .55)
+        p = smooth(p - slope(arm_, p) * (far - .012 * np.tanh(far / .012))[..., None])
+    p = p + (smooth(p, True, 8) - p) * (.8 * step(.62, .76))[..., None]
+    # Its end is inside the cuff.
+    axis, long = unit(way), np.linalg.norm(way)
+    down = (p - F.ELBOW[s]) @ axis
+    out = p - F.ELBOW[s] - axis * down[..., None]
+    most = .0492 + 1.5 * np.maximum(long * .21 - .024 - down, 0)
+    p = p - out * ((1 - np.minimum(most / np.linalg.norm(out, axis=-1), 1)) * step(.82, .89))[..., None]
     d = F.trunk(p)  # Under the tunic at the shoulder.
-    hide = np.clip((.200 - np.abs(p[..., 0])) / .018, 0, 1) * (d < .035)
+    hide = np.clip(((.200 if s == 1 else .234) - np.abs(p[..., 0])) / .018, 0, 1) * np.clip((.060 - d) / .015, 0, 1)
     p = p - slope(F.trunk, p) * (hide * np.maximum(d - .002, 0))[..., None]
     sheet(sleeve[s], p, .0016, True, k=0.)
     # The cuff, rolled up in three turns.
-    axis = unit(way)
-    long = np.linalg.norm(way)
     x, y, c = frame(axis)
     th = np.linspace(0, TAU, 220, False)
-    profile = np.array([(.052, .0445), (.0555, .0475), (.0545, .0535), (.0480, .0575), (.0400, .0585), (.0365, .0570), (.0350, .0590), (.0280, .0625),
-                        (.0170, .0640), (.0060, .0630), (-.0030, .0600), (-.0065, .0550), (-.0030, .0500)])
+    profile = np.array([(.0500, .0440), (.0522, .0465), (.0512, .0495), (.0460, .0512), (.0370, .0520), (.0335, .0512), (.0318, .0522), (.0260, .0540),
+                        (.0150, .0548), (.0060, .0542), (-.0010, .0522), (-.0030, .0492), (.0000, .0460)])
     profile = spline(profile, 60)
     wob = np.stack([np.cos(th), np.sin(th), 0 * th], -1)
     v = np.empty((60, 220, 3))
     for i, (along, r) in enumerate(profile):
         far = at(0, 0, i * .021)
-        wave = (noise(wob * [2.2, 2.2, 1] + far + s, 1.0) - .5) * .0070 + (np.abs(noise(wob * 7 + far * 3 + s * 3, 1.0) - .5) - .2) * -.0045
+        wave = (noise(wob * [2.2, 2.2, 1] + far + s, 1.0) - .5) * .0060 + (noise(wob * 5 + far * 2 + s * 3, 1.0) - .5) * .0035
         shift = (noise(wob * 1.6 + s * 5, 1.0) - .5) * .016
         centre = F.ELBOW[s] + axis * (long * .21 + along - .025)
         v[i] = centre + axis * shift[:, None] + (x * np.cos(th)[:, None] * 1.02 + y * np.sin(th)[:, None]) * (r + wave)[:, None]
@@ -414,11 +431,13 @@ say("sleeves")
 # --- Tunic -----------------------------------------------------------------
 
 STRAP = {}
+TIP = np.radians(8)  # The pack leans back, so that there's room for the hat.
+rear = lambda z: -.172 - (z - .850) * np.tan(TIP)  # Where its frame is.
 for s in SIDES:
-    path = [(.098, -.175, 1.440), (.100, -.120, 1.500), (.103, -.045, 1.545), (.106, .030, 1.520), (.108, .105, 1.430), (.114, .125, 1.320), (.142, .105, 1.215),
-            (.166, .020, 1.140), (.150, -.090, 1.060), (.128, -.165, .980)]
+    path = [(.100, rear(1.425) + .012, 1.425), (.101, -.160, 1.500), (.103, -.045, 1.545), (.106, .030, 1.520), (.108, .105, 1.430), (.114, .125, 1.320), (.142, .105, 1.215),
+            (.166, .020, 1.140), (.150, -.100, 1.060), (.130, rear(.985) + .012, .985)]
     c = spline(np.array(path) * [s, 1, 1], 150)
-    c[12:-14] = settle(F.trunk, c[12:-14], .0165, 9)
+    c[26:-16] = settle(F.trunk, c[26:-16], .0165, 9)
     STRAP[s] = smooth(c[:, None], False, 14)[:, 0]
 
 C, LOW, HIGH = 168, 46, 40  # Columns, and rows below and above the armpits.
@@ -480,6 +499,17 @@ creased = rumple(q[:2 * LOW], True, .20, .040, .0075, (free * (.45 + .55 * (1 - 
 creased = rumple(creased, True, .020, .075, .0080, (free * np.exp(-((t - .06) / .10) ** 2))[:2 * LOW], seed=6)
 fade = np.clip((2 * LOW - np.arange(2 * LOW)) / 24, 0, 1)[:, None, None]
 q[:2 * LOW] = q[:2 * LOW] * (1 - fade) + creased * fade
+# The shoulders are sewn: front and back meet there.
+for i in range(18):
+    row = q[-1 - i]
+    seam_ = (np.abs(row[:, 0] - SPINE) > .074)[:, None] * (1 - i / 18) ** 2
+    q[-1 - i] = row * (1 - seam_ / 2) + row[::-1] * seam_ / 2
+d = F.trunk(q[-18:])
+q[-18:] += slope(F.trunk, q[-18:]) * np.maximum(.010 - d, 0)[..., None]
+# It's held in by the belt.
+d, a = F.trunk(q), q[..., :2] - WAIST[:2]
+near = np.abs(q[..., 2] - 1.050 - .027 * a[..., 0] / np.linalg.norm(a, axis=-1))
+q = q - slope(F.trunk, q) * (np.maximum(d - .0140, 0) * (1 - head.ramp(near, .024, .055)))[..., None]
 missing = lambda f: ((f // (2 * C)).min(1) >= 2 * LOW - 1) & (((f % (2 * C)) < C).sum(1) % 4 != 0)
 sheet(tunic, q, .0030, True, missing=missing, flip=True)
 # Bound edges: the neck and the armholes.
@@ -498,26 +528,31 @@ say("tunic")
 
 # The shirt's collar, open at the throat.
 turn = np.linspace(np.pi / 2 + .20, np.pi / 2 + TAU - .20, 150)
-N0 = at(.001, -.022)
+N0 = at(-.004, -.024)
 rows_ = []
-for i, (z, off) in enumerate([(1.470, .008), (1.498, .008), (1.524, .008), (1.548, .009), (1.558, .0125), (1.555, .0170), (1.543, .0200), (1.531, .0230), (1.520, .0265)]):
+for i, (z, off) in enumerate([(1.440, .006), (1.480, .008), (1.518, .008), (1.542, .0085), (1.550, .0100), (1.548, .0125), (1.540, .0135)]):
     lean = .042 * np.clip(np.sin(turn), 0, 1) + .006 * np.clip(-np.sin(turn), 0, 1)
     point = np.exp(-((np.abs(turn - np.pi * 1.5) - np.pi + .22) / .22) ** 2)
-    zz = z - lean - (i > 4) * (i - 4) * .0085 * point
-    rows_.append(around(lambda p: rod(p, (.001, -.026, 1.40), (.003, -.010, 1.60), .0700, .0550), N0, zz, turn, off + .004 * point * (i > 4)))
+    zz = z - lean - (i > 4) * (i - 4) * .0040 * point
+    rows_.append(around(lambda p: rod(p, (-.004, -.030, 1.40), (-.004, -.014, 1.60), .0700, .0560), N0, zz, turn, off + .002 * point * (i > 4) + .006 * (i > 1) * np.clip(-np.sin(turn), 0, 1)))
 c = finer(np.array(rows_), False, 2)
 c = c + (noise(c * [1, 1, .4], 50)[..., None] - .5) * .004
+# Below the neck of the tunic it's tucked in.
+angle = lambda p: np.arctan2(p[..., 1] - N0[1], p[..., 0] - N0[0])
+order = np.argsort(angle(loop))
+tucked = 1 - head.ramp(c[..., 2] - np.interp(angle(c), angle(loop)[order], loop[order, 2], period=TAU), .004, .018)
+c = c - slope(F.trunk, c) * (tucked * np.maximum(F.trunk(c) - .0055, 0))[..., None]
 sheet(collar, c, .0016, False)
 
 
 def shirt(p):
-    d = np.abs(F.trunk(p) - .0050) - .0014
+    d = np.abs(F.trunk(p) + .0010) - .0014
     d = smax(d, .10 - np.linalg.norm((p - at(0, .02, 1.50)) * [1, .6, 1], axis=-1) * -1 - .20, .004)
-    slit = np.maximum(np.abs(p[..., 0] - .002) - .010 * np.clip((p[..., 2] - 1.375) / .08, 0, 1) - .0005, -p[..., 1])
-    return smax(d, -slit, .002) + (noise(p * [1, 1, .35], 60) - .5) * .003
+    slit = np.maximum(np.abs(p[..., 0] - .002) - .0260 * head.ramp(p[..., 2], 1.422, 1.452) - .0005, -p[..., 1])
+    return smax(d, -slit, .0015) + (noise(p * [1, 1, .35], 60) - .5) * .003 * np.clip((slit - .004) / .020, 0, 1)
 
 
-carve((-.16, -.14, 1.30), (.16, .16, 1.53), .0028, lambda p: smax(shirt(p), p[..., 2] - 1.500 + .25 * np.clip(p[..., 1], 0, 1), .003), collar)
+carve((-.16, -.14, 1.30), (.16, .16, 1.53), .0022, lambda p: smax(shirt(p), p[..., 2] - 1.500 + .25 * np.clip(p[..., 1], 0, 1), .003), collar)
 
 # --- Skirt of the tunic, and the apron -------------------------------------
 
@@ -786,15 +821,14 @@ say("belt")
 
 # --- Back load -------------------------------------------------------------
 
-BACK = -.178
 for s in SIDES:
-    pack_wood.tube([(s * .118, BACK + .012, .850), (s * .126, BACK, 1.05), (s * .122, BACK - .004, 1.28), (s * .108, BACK + .006, 1.600)], [.0155, .0165, .0155, .0125], sides=18, step=.007, ridge=.12, wobble=.012)
+    pack_wood.tube([(s * x, rear(z), z) for x, z in ((.118, .850), (.126, 1.05), (.122, 1.28), (.112, 1.545))], [.0155, .0165, .0155, .0125], sides=18, step=.007, ridge=.12, wobble=.012)
     if s == 1:  # A peg to rest loads on. On the left the planks are in the way.
-        pack_wood.tube([(s * .124, BACK + .02, .905), (s * .126, BACK - .08, .892), (s * .122, BACK - .150, .905)], [.0125, .0125, .0100], sides=14, step=.007, ridge=.12, wobble=.01)
-for z, r in ((.905, .0125), (1.110, .0115), (1.345, .0115), (1.545, .0105)):
-    pack_wood.tube([(-.155, BACK - .004, z + pick(-.006, .006)), (0, BACK - .012, z), (.155, BACK - .004, z + pick(-.006, .006))], [r, r * 1.05, r], sides=14, step=.007, ridge=.12, wobble=.012)
+        pack_wood.tube([(s * .124, rear(.9) + .02, .905), (s * .126, rear(.9) - .08, .892), (s * .122, rear(.9) - .150, .905)], [.0125, .0125, .0100], sides=14, step=.007, ridge=.12, wobble=.01)
+for z, r in ((.905, .0125), (1.110, .0115), (1.310, .0115), (1.485, .0105)):
+    pack_wood.tube([(-.150, rear(z) - .004, z + pick(-.006, .006)), (0, rear(z) - .010, z), (.150, rear(z) - .004, z + pick(-.006, .006))], [r, r * 1.05, r], sides=14, step=.007, ridge=.12, wobble=.012)
     for s in SIDES:  # Bound at each crossing.
-        c = at(s * .122, BACK - .004, z)
+        c = at(s * .122, rear(z) - .004, z)
         for w in (at(1, 0, 1), at(-1, 0, 1)):
             w = unit(w)
             for i in range(4):
@@ -802,11 +836,11 @@ for z, r in ((.905, .0125), (1.110, .0115), (1.345, .0115), (1.545, .0105)):
                 th = np.linspace(0, TAU, 18)
                 rope.tube(c + shift + w * np.cos(th)[:, None] * .0215 + at(0, 1, 0) * np.sin(th)[:, None] * .0215, [.0027, .0027], sides=6, step=.004, ridge=.1)
 
-LEAN = np.radians(21)
-ALONG = at(np.sin(LEAN), 0, np.cos(LEAN))
-ACROSS = at(np.cos(LEAN), 0, -np.sin(LEAN))
-OUTWARD = at(0, -1, 0)
-MIDDLE = at(.030, BACK - .064, 1.235)
+# The planks are over the right shoulder, so that the left of the back is free.
+ALONG = unit(at(np.tan(np.radians(12)), -np.tan(TIP), 1))
+OUTWARD = unit(at(0, -1, 0) - ALONG * (ALONG @ at(0, -1, 0)))
+ACROSS = np.cross(ALONG, OUTWARD)
+MIDDLE = at(.072, rear(1.270) - .041, 1.270)
 
 
 def plank(x, layer, long, wide, thick, shift, tilt, tone):
@@ -837,23 +871,23 @@ def plank(x, layer, long, wide, thick, shift, tilt, tone):
     move(planks, np.stack([ux, uy, OUTWARD], 1), MIDDLE + ACROSS * x + ALONG * shift + OUTWARD * layer, first)
 
 
-plank(-.072, .000, 1.33, .138, .025, .015, .4, .15)
-plank(.074, .001, 1.22, .142, .024, .055, -.5, .55)
-plank(-.050, .0275, 1.12, .150, .026, -.030, -1.1, .80)
-plank(.088, .0270, 1.40, .118, .024, .060, .8, .35)
-plank(.012, .0550, 1.26, .146, .027, .030, 1.4, .05)
+plank(-.052, .000, 1.20, .098, .025, .010, .3, .15)
+plank(.053, .001, 1.10, .100, .024, .040, -.4, .55)
+plank(-.044, .0275, 1.02, .108, .026, -.020, -.7, .80)
+plank(.058, .0270, 1.26, .086, .024, .050, .5, .35)
+plank(.004, .0550, 1.13, .112, .027, .020, 1.0, .05)
 
 
-def lashing(where, turns, tight=.0):
-    """Rope round the planks and the frame."""
+def lashing(where, turns, wide):
+    """Rope round the planks and the frame, where it's `wide`."""
     for i in range(turns):
         c = MIDDLE + ALONG * (where + (i - turns / 2) * .0135 + pick(-.002, .002))
-        w, d0, d1 = .158, -.064, .074
+        w, d0, d1 = .114, -.064, .074
         th = np.linspace(0, TAU, 60)
         sq = lambda x, e: np.sign(x) * np.abs(x) ** e
         x = sq(np.cos(th), .30) * w
         y = (d0 + d1) / 2 + sq(np.sin(th), .42) * (d1 - d0) / 2
-        x = np.where(y > .045, x * .86, x)
+        x = x * np.interp(y, [-.030, -.005, .045, .060], [wide / w, 1, 1, .84])
         line = c + ACROSS * x[:, None] + OUTWARD * y[:, None] + ALONG * (np.sin(th) * .004)[:, None]
         twisted(rope, line, .0052, sides=7, step=.004)
     c = MIDDLE + ALONG * where + OUTWARD * .083 + ACROSS * .03  # The knot.
@@ -866,25 +900,25 @@ def lashing(where, turns, tight=.0):
         twisted(rope, end, .0048, sides=7, step=.004)
 
 
-lashing(.330, 4)
-lashing(-.270, 5)
+lashing(.225, 4, .114)
+lashing(-.300, 5, .150)
 # A coil of rope, hung on the planks.
-COIL = at(-.035, BACK - .152, 1.180)
+COIL = MIDDLE - ALONG * .060 + OUTWARD * .090
 th = np.linspace(0, 9 * TAU, 9 * 40)
 wander = lambda f, k: (noise(np.c_[th * f, 0 * th, 0 * th + k], 1) - .5)
-rx, rz = .100 + .020 * wander(.31, 3), .128 + .020 * wander(.27, 9)
+rx, rz = .084 + .018 * wander(.31, 3), .112 + .018 * wander(.27, 9)
 line = COIL + np.stack([np.cos(th) * rx, -.018 + .075 * wander(.8, 1) + .006 * np.sin(th * .5), np.sin(th) * rz], -1)
 twisted(rope, line, .0066, sides=8, step=.0045)
 for i in range(5):  # Wound round the middle, and hung up by its end.
     a = np.linspace(0, TAU, 40)
-    c = COIL + at(-.004 + (i - 2) * .0135, -.018, .128)
+    c = COIL + at(-.004 + (i - 2) * .0135, -.018, .112)
     twisted(rope, c + np.stack([0 * a, np.cos(a) * .030, np.sin(a) * .031], -1), .0062, sides=7, step=.0045)
-twisted(rope, [COIL + at(0, -.02, .155), COIL + at(.012, -.004, .20), COIL + at(.030, .030, .245), COIL + at(.036, .038, .29)], .0062, sides=7, step=.0045)
+twisted(rope, [COIL + at(0, -.020, .138), COIL + at(.012, -.020, .19), COIL + at(.028, -.026, .235), COIL + at(.040, -.036, .285)], .0062, sides=7, step=.0045)
 
 for s in SIDES:
     c = STRAP[s]
     out = slope(F.trunk, c)
-    out[:10], out[-14:] = out[10], out[-15]
+    out[:26], out[-16:] = out[26], out[-17]
     out = smooth(out[:, None], False, 20)[:, 0]
     wide = np.interp(np.linspace(0, 1, 150), [0, .12, .2, .62, .72, 1], [.024, .034, .046, .046, .030, .028])
     ribbon(straps, c + out * .0030, out, wide, np.interp(wide, [.028, .046], [.0045, .0080]), k=.3)
@@ -991,8 +1025,8 @@ def straw_hat(turn, s, lift=0.):
         r = np.where(s > REACH[-1], PROFILE[-1, 0] + (s - REACH[-1]) * .98, r)
         brim = np.clip((r - .100) / .150, 0, 1.2)
         z = z + brim ** 1.4 * (-.013 * np.cos(2 * turn + .4) + .008 * np.cos(3 * turn - 1.1) + .010 * np.sin(turn - .3)) - .020 * brim ** 2 * np.exp(-((np.angle(np.exp(1j * (turn - 3.9)))) / .45) ** 2)
-        z = z + .030 * brim ** 1.5 * np.exp(-(np.angle(np.exp(1j * (turn + 1.25))) / .60) ** 2)  # Pushed up by the planks.
-        r = r * (1 - .16 * brim * np.exp(-(np.angle(np.exp(1j * (turn + 1.35))) / .65) ** 2))
+        z = z + .014 * brim ** 1.5 * np.exp(-(np.angle(np.exp(1j * (turn + 1.25))) / .60) ** 2)  # Loads have pushed it up.
+        r = r * (1 - .06 * brim * np.exp(-(np.angle(np.exp(1j * (turn + 1.35))) / .65) ** 2))
         crown = np.clip(s / .05, 0, 1) * np.clip((REACH[-1] * .45 - s) / .05, 0, 1)
         r = r * (1 - .07 * crown * np.exp(-((np.angle(np.exp(1j * (turn - 1.1)))) / .5) ** 2) + .012 * np.cos(turn * 3 + 1) * crown)
         z = z - .010 * np.exp(-(s / .045) ** 2) * np.exp(-((np.cos(turn) * r) / .035) ** 2)
@@ -1082,12 +1116,16 @@ say("hat")
 # --- Shavings --------------------------------------------------------------
 
 
-def curl(p, axis, r, turns, wide):
+def curl(p, axis, r, turns, wide, up=None):
+    """A shaving at a point. With `up` it lies on the surface there."""
     a, b, c = frame(axis)
     th = np.linspace(0, turns * TAU, int(turns * 22))
     rr = r * (1 - .10 * th / TAU)
     out = a * np.cos(th)[:, None] + b * np.sin(th)[:, None]
-    ribbon(shavings, np.asarray(p) + out * rr[:, None] + c * (th / TAU * wide * 1.15)[:, None], out, wide * np.interp(th, [0, 1, th[-1] - 1, th[-1]], [.3, 1, 1, .3]), .0007, k=pick(0, 1))
+    line = np.asarray(p) + out * rr[:, None] + c * (th / TAU * wide * 1.15)[:, None]
+    if up is not None:
+        line = line + up * (.0015 + wide / 2 * abs(c @ up) - ((line - p) @ up).min())
+    ribbon(shavings, line, out, wide * np.interp(th, [0, 1, th[-1] - 1, th[-1]], [.3, 1, 1, .3]), .0007, k=pick(0, 1))
 
 
 for s, places in ((1, [(.020, .100, .070), (-.022, .135, .066), (.030, .060, .082)]), (-1, [(-.015, .118, .070), (.030, .085, .072)])):
@@ -1099,8 +1137,8 @@ for u0, v0 in ((-.70, .44), (.42, .112)):
     curl(c[0], rng.normal(size=3), pick(.007, .010), pick(1.4, 2.2), pick(.006, .009))
 for a, r in ((.9, .20), (2.6, .17), (4.4, .19), (5.4, .21)):
     s0 = np.interp(r, PROFILE[:, 0], REACH)
-    c, o_ = straw_hat(np.array([a]), np.array([s0]), np.array([.007]))
-    curl((c[0] @ hat_turn.T + HAT) @ HEAD_FRAME.T + F.HEAD, rng.normal(size=3), pick(.006, .009), pick(1.3, 2.2), pick(.005, .008))
+    c, o_ = straw_hat(np.array([a]), np.array([s0]))
+    curl((c[0] @ hat_turn.T + HAT) @ HEAD_FRAME.T + F.HEAD, rng.normal(size=3), pick(.006, .009), pick(1.3, 2.2), pick(.005, .008), o_[0] @ hat_turn.T @ HEAD_FRAME.T)
 say("shavings")
 
 # --- Materials -------------------------------------------------------------

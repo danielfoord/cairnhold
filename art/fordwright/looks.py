@@ -4,36 +4,46 @@ from kit import Shader
 
 
 def skin():
-    """`flow` has how red it is, how much hair grows in it, and whether it's a nail."""
+    """`flow` has how red it is, how much hair grows in it, and whether it's a nail. `k` has
+    creases and tired skin."""
     s = Shader("Skin")
-    pos = s.geometry("Position")
+    pos, k = s.geometry("Position"), s.attr("k")
     split = s.node("SeparateXYZ", {0: s.attr("flow")})
     red, hair, nail = split.outputs
-    broad, fine, pores = s.noise(pos, 26, 6), s.noise(pos, 240, 5), s.noise(pos, 900, 3)
-    c = s.mix(broad, (.330, .160, .088), (.470, .255, .150))
-    c = s.mix(s.math("MULTIPLY", s.math("MINIMUM", red, 1.), .50), c, (.340, .105, .072))
-    c = s.mix(s.ramp(s.noise(pos, 170, 2), (.62, 0.), (.72, .45)), c, (.210, .092, .048))  # Freckles and spots.
-    c = s.mix(s.math("MULTIPLY", hair, .72), c, (.075, .052, .040))
-    c = s.mix(s.math("MULTIPLY", s.ramp(s.cavity(.006), (.2, .75), (.9, 0.)), .8), c, (.130, .045, .026))
-    c = s.mix(nail, c, (.520, .330, .240))
-    s.set(Base_Color=c, Roughness=s.mix(nail, s.ramp(fine, (.3, .50), (.7, .68)), (.30,) * 3), Specular_IOR_Level=.28,
-          Subsurface_Weight=.14, Subsurface_Radius=(1., .35, .18), Subsurface_Scale=.006)
-    s.bump(s.math("ADD", s.math("MULTIPLY", fine, .7), s.math("MULTIPLY", pores, .5)), .0007)
+    broad, patches, fine = s.noise(pos, 17, 5), s.noise(pos, 75, 5, rough=.7), s.noise(pos, 420, 5, rough=.7)
+    pores = s.node("TexVoronoi", {"Vector": pos, "Scale": 1500.}).outputs["Distance"]
+    pit = s.math("MULTIPLY", s.ramp(pores, (.05, 1.), (.38, 0.)), s.ramp(patches, (.35, .2), (.65, 1.)))
+    c = s.mix(broad, (.300, .176, .118), (.430, .268, .186))
+    c = s.mix(s.ramp(patches, (.36, .58), (.60, 0.)), c, (.250, .116, .074))
+    c = s.mix(s.math("MULTIPLY", s.math("MINIMUM", red, 1.), s.ramp(patches, (.30, .50), (.70, .85))), c, (.400, .148, .108))
+    c = s.mix(s.ramp(s.noise(pos, 150, 2), (.64, 0.), (.72, .50)), c, (.200, .098, .058))  # Freckles and spots.
+    c = s.mix(s.math("MULTIPLY", hair, .72), c, (.120, .092, .078))
+    c = s.mix(s.math("MULTIPLY", k, .62), c, (.150, .070, .050))
+    c = s.mix(s.math("MULTIPLY", pit, .07), c, (.140, .060, .040))
+    c = s.mix(s.math("MULTIPLY", s.ramp(s.cavity(.006), (.2, .75), (.9, 0.)), .6), c, (.120, .048, .032))
+    c = s.mix(nail, c, (.480, .320, .240))
+    s.set(Base_Color=c, Roughness=s.mix(nail, s.ramp(fine, (.3, .56), (.7, .76)), (.36,) * 3), Specular_IOR_Level=.30,
+          Subsurface_Weight=.09, Subsurface_Radius=(1., .35, .18), Subsurface_Scale=.004)
+    s.bump(s.math("SUBTRACT", s.math("ADD", fine, s.math("MULTIPLY", patches, .6)), s.math("MULTIPLY", pit, .38)), .0009)
     return s.m
 
 
 def eye():
-    """`k` is the angle from the middle of the pupil."""
+    """`k` is the angle from the middle of the pupil, and `flow` ends with the height."""
     s = Shader("Eye")
     k = s.attr("k")
-    fibres = s.noise(s.attr("flow"), 7, 4, (1, 1, .25))
-    iris = s.mix(fibres, (.060, .105, .095), (.200, .260, .215))
-    iris = s.mix(s.ramp(k, (.20, 1.), (.32, 0.)), iris, (.190, .115, .045))
-    white = s.mix(s.ramp(s.noise(s.geometry("Position"), 330, 5, (1, .2, 1)), (.52, 0.), (.66, .5)), (.62, .57, .51), (.45, .15, .11))
+    split = s.node("SeparateXYZ", {0: s.attr("flow")})
+    around = s.node("CombineXYZ", {0: split.outputs[0], 1: split.outputs[1], 2: s.math("MULTIPLY", k, .25)}).outputs[0]
+    fibres = s.noise(around, 7, 4)
+    iris = s.mix(fibres, (.040, .062, .052), (.135, .165, .125))
+    iris = s.mix(s.ramp(k, (.20, .8), (.32, 0.)), iris, (.130, .078, .032))
+    white = s.mix(s.ramp(s.noise(s.geometry("Position"), 330, 5, (1, .2, 1)), (.50, 0.), (.66, .55)), (.300, .258, .218), (.270, .090, .066))
+    white = s.mix(s.ramp(k, (.62, 0.), (1.15, .75)), white, (.260, .150, .115))
     c = s.mix(s.ramp(k, (.470, 0.), (.520, 1.)), iris, white)
-    c = s.mix(s.ramp(k, (.420, 0.), (.475, .85), (.520, 0.)), c, (.018, .024, .022))
+    c = s.mix(s.ramp(k, (.420, 0.), (.475, .85), (.525, 0.)), c, (.014, .018, .016))
     c = s.mix(s.ramp(k, (.165, 1.), (.190, 0.)), c, (.002, .002, .002))
-    s.set(Base_Color=c, Roughness=.05, Specular_IOR_Level=.6, Coat_Weight=1., Coat_Roughness=.02)
+    c = s.mix(s.ramp(split.outputs[2], (.04, 0.), (.30, .82)), c, (.012, .008, .006))  # The shadow of the upper lid.
+    s.set(Base_Color=c, Roughness=.10, Specular_IOR_Level=.5, Coat_Weight=.6, Coat_Roughness=.04)
     return s.m
 
 
@@ -41,8 +51,8 @@ def hair():
     """`k` goes from dark to grey."""
     s = Shader("Hair")
     k = s.attr("k")
-    s.set(Base_Color=s.ramp(k, (0., (.030, .017, .010)), (.42, (.085, .052, .031)), (.75, (.260, .220, .180)), (1., (.560, .530, .480))),
-          Roughness=.38, Specular_IOR_Level=.5, Sheen_Weight=.1)
+    s.set(Base_Color=s.ramp(k, (0., (.026, .016, .010)), (.42, (.080, .054, .036)), (.75, (.210, .180, .150)), (1., (.420, .390, .345))),
+          Roughness=.52, Specular_IOR_Level=.35, Sheen_Weight=.1)
     return s.m
 
 
@@ -51,20 +61,20 @@ def linen(name, low, high, thread):
     s = Shader(name)
     split = s.node("SeparateXYZ", {0: s.attr("flow")})
     pos = s.geometry("Position")
-    worn, fine = s.noise(pos, 8, 6), s.noise(pos, 190, 4)
+    worn, fine = s.noise(pos, 8, 6), s.noise(pos, 260, 6, rough=.7)
     wave = lambda v: s.math("SINE", s.math("MULTIPLY", v, 3600))
     weave = s.math("ADD", wave(split.outputs[0]), wave(split.outputs[1]))
     slub = s.noise(s.attr("flow"), 60, 3, (12, 1, 1))
     c = s.mix(worn, low, high)
     c = s.mix(s.ramp(slub, (.55, 0.), (.80, .35)), c, thread)
-    ridge = s.ramp(s.geometry("Pointiness"), (.52, 0.), (.60, .36))  # Faded where it rubs.
+    ridge = s.ramp(s.geometry("Pointiness"), (.52, 0.), (.64, .16))  # Faded where it rubs.
     c = s.mix(s.math("MULTIPLY", ridge, s.ramp(fine, (.35, .2), (.65, 1.))), c, thread)
     z = s.node("SeparateXYZ", {0: pos}).outputs[2]
     dust = s.math("MULTIPLY", s.ramp(z, (.30, .75), (.78, 0.)), s.ramp(worn, (.35, .1), (.62, 1.)))
     c = s.mix(dust, c, (.130, .098, .062))
     c = s.mix(s.ramp(s.cavity(.05), (.10, .72), (.80, 0.)), c, tuple(x * .22 for x in low))
-    s.set(Base_Color=c, Roughness=.86, Sheen_Weight=.30, Sheen_Roughness=.5)
-    s.bump(s.math("ADD", s.math("MULTIPLY", weave, .12), s.math("ADD", fine, s.math("MULTIPLY", slub, .5))), .0011)
+    s.set(Base_Color=c, Roughness=.94, Specular_IOR_Level=.25, Sheen_Weight=.22, Sheen_Roughness=.5)
+    s.bump(s.math("ADD", s.math("MULTIPLY", weave, .05), s.math("ADD", s.math("MULTIPLY", fine, 1.4), s.math("MULTIPLY", slub, .6))), .0014)
     return s.m
 
 
@@ -79,7 +89,7 @@ def leather(name, low, high):
     c = s.mix(s.math("MULTIPLY", s.math("MINIMUM", k, 1.), .85), c, tuple(x * .22 for x in low))
     c = s.mix(s.math("MULTIPLY", s.ramp(s.geometry("Pointiness"), (.52, 0.), (.60, .6)), .8), c, tuple(min(x * 1.5, 1) for x in high))
     c = s.mix(s.ramp(s.cavity(.025), (.15, .85), (.80, 0.)), c, tuple(x * .15 for x in low))
-    s.set(Base_Color=c, Roughness=s.ramp(grain, (.3, .46), (.7, .70)), Specular_IOR_Level=.4)
+    s.set(Base_Color=c, Roughness=s.ramp(grain, (.3, .54), (.7, .76)), Specular_IOR_Level=.32)
     s.bump(s.math("ADD", grain, s.math("MULTIPLY", scratch, .6)), .0014)
     return s.m
 
@@ -106,8 +116,8 @@ def boots():
     c = s.mix(s.ramp(k, (.4, 0.), (.6, .6)), c, (.030, .014, .008))
     c = s.mix(s.math("GREATER_THAN", k, 1.5), c, (.380, .290, .170))
     c = s.mix(s.ramp(s.cavity(.02), (.15, .85), (.80, 0.)), c, (.010, .006, .004))
-    c, rough, mud = muddy(s, pos, c, s.ramp(grain, (.3, .38), (.7, .62)))
-    s.set(Base_Color=c, Roughness=rough)
+    c, rough, mud = muddy(s, pos, c, s.ramp(grain, (.3, .56), (.7, .78)))
+    s.set(Base_Color=c, Roughness=rough, Specular_IOR_Level=.3)
     s.bump(s.math("ADD", grain, s.math("MULTIPLY", mud, s.math("MULTIPLY", s.noise(pos, 60, 6), 3))), .0016)
     return s.m
 

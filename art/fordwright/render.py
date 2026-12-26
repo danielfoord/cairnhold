@@ -15,11 +15,13 @@ scene = bpy.context.scene
 VIEWS = {
     "hero": ((1.25, 5.2, 1.35), (-.03, .05, .955), 85, .72),
     "front": ((0, 5.4, 1.2), (-.03, .05, .955), 85, .72),
-    "back": ((1.9, -5.0, 1.75), (-.02, 0, .955), 85, .72),
+    "back": ((-.7, -5.3, 1.75), (-.02, 0, .955), 85, .72),
     "side": ((5.35, .35, 1.25), (0, .08, .955), 85, .72),
     "left": ((-5.35, .75, 1.25), (0, .08, .955), 85, .72),
     "bust": ((.42, 2.3, 1.62), (-.05, .08, 1.48), 75, .9),
-    "face": ((.16, 1.55, 1.60), (-.002, .06, 1.655), 125, .9),
+    "face": ((1.16, 1.06, 1.61), (.018, .055, 1.652), 125, .9),
+    "face_front": ((.355, 1.53, 1.63), (.010, .055, 1.652), 125, .9),
+    "face_side": ((1.55, -.32, 1.500), (.010, .055, 1.652), 125, .9),
     "hands": ((.10, 1.75, 1.42), (.06, .26, 1.13), 85, 1.2),
     "mallet": ((-1.25, 1.75, 1.85), (-.40, .38, 1.56), 85, 1.1),
     "belt": ((-.95, 1.6, 1.15), (-.06, .06, .93), 80, 1.1),
@@ -118,7 +120,54 @@ scene.render.image_settings.file_format = "PNG"
 camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
 scene.collection.objects.link(camera)
 scene.camera = camera
-for name in views or VIEWS:
+
+
+def daylight():
+    """Sun on short grass, as in the game."""
+    for ob in [o for o in scene.objects if o.type == "LIGHT"]:
+        bpy.data.objects.remove(ob)
+    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+    sun.data.energy, sun.data.angle, sun.data.color = 3.6, .012, (1., .94, .84)
+    sun.rotation_euler = Vector((-.55, -.50, -1.)).to_track_quat("-Z", "Y").to_euler()
+    scene.collection.objects.link(sun)
+    sky = wt.nodes["Background"]
+    for link in list(sky.inputs[0].links):
+        wt.links.remove(link)
+    sky.inputs[0].default_value, sky.inputs[1].default_value = (.42, .60, .90, 1), .75
+    m = bpy.data.materials.new("Grass")
+    m.use_nodes = True
+    t = m.node_tree
+    p = t.nodes["Principled BSDF"]
+    where = t.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+
+    def spots(scale, low, high, a, b):
+        n = t.nodes.new("ShaderNodeTexNoise")
+        n.inputs["Scale"].default_value, n.inputs["Detail"].default_value = scale, 8
+        ramp = t.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = low, high
+        ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (*a, 1), (*b, 1)
+        t.links.new(where, n.inputs["Vector"])
+        t.links.new(n.outputs[0], ramp.inputs[0])
+        return n.outputs[0], ramp.outputs[0]
+
+    blades, tone = spots(26, .35, .68, (.030, .062, .012), (.120, .185, .042))
+    _, dry = spots(1.1, .42, .66, (1., 1., 1.), (1.45, 1.12, .95))
+    both = t.nodes.new("ShaderNodeVectorMath")
+    both.operation = "MULTIPLY"
+    bump = t.nodes.new("ShaderNodeBump")
+    bump.inputs["Distance"].default_value = .05
+    t.links.new(tone, both.inputs[0])
+    t.links.new(dry, both.inputs[1])
+    t.links.new(both.outputs[0], p.inputs["Base Color"])
+    t.links.new(blades, bump.inputs["Height"])
+    t.links.new(bump.outputs[0], p.inputs["Normal"])
+    p.inputs["Roughness"].default_value = .95
+    ground.data.materials[0] = m
+
+
+for name in sorted(views or VIEWS, key=lambda v: v == "game"):  # It changes the light, so it's last.
+    if name == "game":
+        daylight()
     at, to, lens, aspect = VIEWS[name]
     camera.location = at
     camera.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler()

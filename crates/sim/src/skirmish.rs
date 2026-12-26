@@ -3,15 +3,17 @@
 use crate::{Faction, PlayerId, Sim, Vec2};
 
 /// Where the players' fortresses go: metres east and north, and quarter turns.
-const STARTS: [(i32, i32, u8); 2] = [(146, 30, 2), (124, 138, 0)];
+const STARTS: [(i32, i32, u8); 2] = [(296, 60, 2), (80, 252, 0)];
 
 /// Outposts and lairs around the valley, as many on the way of each player.
-const NEUTRALS: [(&str, i32, i32, u8); 5] = [
-    ("toll_post", 50, 48, 1),
-    ("toll_post", 50, 134, 1),
-    ("reaver_camp", 40, 90, 1),
-    ("reaver_camp", 160, 102, 3),
-    ("reaver_camp", 172, 70, 3),
+/// None is nearer to a start than the nearest of the source's map for two.
+const NEUTRALS: [(&str, i32, i32, u8); 6] = [
+    ("toll_post", 300, 250, 3),
+    ("toll_post", 76, 62, 1),
+    ("reaver_camp", 312, 196, 3),
+    ("reaver_camp", 64, 116, 1),
+    ("reaver_camp", 120, 70, 0),
+    ("reaver_camp", 256, 242, 2),
 ];
 
 pub(crate) fn starts() -> impl Iterator<Item = Vec2> {
@@ -66,6 +68,45 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Cell, Fx, Ground, Map};
+
+    /// The source's map for two, Fords of Isen II, is 375 m by 313 m. Its starts are 287 m
+    /// apart, and the nearest lair is 134 m from one.
+    #[test]
+    fn the_valley_is_as_roomy_as_the_source() {
+        let sim = Sim::skirmish(0, [Faction::Valemark, Faction::HollowCourt]);
+        assert_eq!(sim.map().size(), Vec2::from_ints(376, 312));
+        let starts: Vec<Vec2> = starts().collect();
+        let apart = (starts[0] - starts[1]).length().to_f32();
+        assert!((285.0..292.0).contains(&apart), "{apart} m");
+        for start in starts {
+            let lairs = sim.buildings().iter().filter(|b| b.stats().lair.is_some());
+            let near = lairs.map(|b| (b.position() - start).length()).min();
+            assert!(near.unwrap() >= Fx::from_int(130), "a lair at {near:?}");
+        }
+    }
+
+    #[test]
+    fn both_starts_have_the_same_open_land() {
+        for seed in 0..4 {
+            let map = Map::river_valley(seed);
+            let (wide, deep) = (map.width(), map.height());
+            let cells: Vec<Cell> = (0..deep)
+                .flat_map(|y| (0..wide).map(move |x| Cell::new(x, y)))
+                .collect();
+            let same = cells.iter().filter(|cell| {
+                let other = Cell::new(wide - 1 - cell.x, deep - 1 - cell.y);
+                map.ground(**cell) == map.ground(other)
+            });
+            let percent = same.count() * 100 / cells.len();
+            assert!(percent >= 99, "seed {seed}: {percent}%");
+            for start in starts() {
+                let near = |c: &&Cell| (c.center() - start).length() < Fx::from_int(50);
+                let mut near = cells.iter().filter(near);
+                assert!(near.all(|c| map.ground(*c) == Ground::Grass), "seed {seed}");
+            }
+        }
+    }
 
     #[test]
     fn both_players_start_with_the_same() {

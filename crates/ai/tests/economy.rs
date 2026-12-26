@@ -1,6 +1,6 @@
 //! How a computer player grows.
 
-use cairnhold_ai::{Ai, step};
+use cairnhold_ai::{Ai, Skill, step};
 use cairnhold_sim::{Faction, PlayerId, Sim, TICKS_PER_SECOND, Vec2};
 
 const A: PlayerId = PlayerId(0);
@@ -27,7 +27,7 @@ fn both_factions_build_farms_and_an_army() {
     // One at a time, as two would fight.
     for id in [A, B] {
         let mut sim = Sim::skirmish(1, SIDES);
-        let mut players = [Ai::new(id)];
+        let mut players = [Ai::new(id, Skill::Hard)];
         play(&mut sim, &mut players, 90);
         let early = (farms(&sim, id), battalions(&sim, id));
         play(&mut sim, &mut players, 270);
@@ -45,7 +45,11 @@ fn both_factions_build_farms_and_an_army() {
 fn a_match_goes_the_same_way_every_time() {
     let hash = || {
         let mut sim = Sim::skirmish(5, SIDES);
-        play(&mut sim, &mut [Ai::new(A), Ai::new(B)], 420);
+        play(
+            &mut sim,
+            &mut [Ai::new(A, Skill::Hard), Ai::new(B, Skill::Hard)],
+            420,
+        );
         sim.state_hash()
     };
     assert_eq!(hash(), hash());
@@ -67,7 +71,7 @@ fn it_does_not_act_on_what_it_cannot_see() {
     };
     let mut sim = with((150, 160), (30, 180));
     let mut other = with((30, 150), (100, 170));
-    let (mut one, mut two) = (Ai::new(A), Ai::new(A));
+    let (mut one, mut two) = (Ai::new(A, Skill::Hard), Ai::new(A, Skill::Hard));
     for _ in 0..40 * TICKS_PER_SECOND {
         let orders = one.think(sim.view(A));
         assert_eq!(orders, two.think(other.view(A)), "at {}", sim.tick());
@@ -83,7 +87,7 @@ fn it_does_not_act_on_what_it_cannot_see() {
 #[test]
 fn it_works_with_what_is_left_of_its_base() {
     let mut sim = Sim::skirmish(1, SIDES);
-    let mut players = [Ai::new(A)];
+    let mut players = [Ai::new(A, Skill::Hard)];
     play(&mut sim, &mut players, 100);
     let fortress = sim.buildings().iter().find(|b| b.owner() == A).unwrap();
     assert!(fortress.stats().haven);
@@ -103,7 +107,7 @@ fn it_works_with_what_is_left_of_its_base() {
 fn it_buys_the_levels_that_its_battalions_need() {
     let mut sim = Sim::skirmish(1, SIDES);
     sim.grant(B, 20_000);
-    let mut players = [Ai::new(B)];
+    let mut players = [Ai::new(B, Skill::Medium)];
     let trains = |sim: &Sim, kind: &str| {
         let name = &sim.data().battalions[kind].name;
         let mut own = sim.battalions().iter().filter(|b| b.owner() == B);
@@ -118,4 +122,29 @@ fn it_buys_the_levels_that_its_battalions_need() {
         }
     }
     panic!("{:?}", kinds.map(|kind| trains(&sim, kind)));
+}
+
+#[test]
+fn it_has_farms_and_a_hall_before_its_hero() {
+    for faction in [Faction::Valemark, Faction::HollowCourt] {
+        for skill in Skill::ALL {
+            let mut sim = Sim::skirmish(0, [faction; 2]);
+            let id = PlayerId(0);
+            play(&mut sim, &mut [Ai::new(id, skill)], 90);
+            let trains = |b: &&cairnhold_sim::Building| {
+                b.owner() == id && !b.stats().haven && !b.stats().trains.is_empty()
+            };
+            let least = if skill == Skill::Easy { 1 } else { 2 };
+            assert!(farms(&sim, id) >= least, "{faction:?} {skill:?}");
+            assert!(
+                sim.buildings().iter().any(|b| trains(&b)),
+                "{faction:?} {skill:?}"
+            );
+            assert!(
+                !sim.battalions()
+                    .iter()
+                    .any(|b| b.owner() == id && b.is_hero())
+            );
+        }
+    }
 }

@@ -145,7 +145,7 @@ impl DamageTable {
         Ok(table)
     }
 
-    fn percent(&self, kind: DamageType, armour: Armour) -> Option<u32> {
+    pub(crate) fn percent(&self, kind: DamageType, armour: Armour) -> Option<u32> {
         self.0.get(&kind)?.get(&armour).copied()
     }
 

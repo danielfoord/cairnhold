@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
-use crate::{BattalionStats, BuildingId, Fx, Led, Passage, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, BuildingId, Fx, Led, Passage, PlayerId, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -104,8 +104,6 @@ pub struct Battalion {
     pub(crate) routed: bool,
     pub(crate) experience: Fx,
     pub(crate) rank: usize,
-    /// What its rank gives, once it has one.
-    pub(crate) gives: Option<Rank>,
     pub(crate) led: Option<Led>,
     /// What the fallen nearby add to the damage it does, in percent.
     pub(crate) fed: u32,
@@ -113,8 +111,6 @@ pub struct Battalion {
     pub(crate) fades: Option<u32>,
     /// Ticks until each ability that a hero used can be used again.
     pub(crate) reloads: BTreeMap<String, u32>,
-    /// Full health before any level added to it.
-    pub(crate) own_health: Fx,
     /// Ticks until the next replacement.
     pub(crate) replace_in: u32,
     /// How many of its soldiers had an enemy near them in the last tick.
@@ -195,12 +191,10 @@ impl Battalion {
             routed: false,
             experience: Fx::ZERO,
             rank: 0,
-            gives: None,
             led: None,
             fed: 0,
             fades: None,
             reloads: BTreeMap::new(),
-            own_health: stats.health,
             replace_in: 0,
             fighting: 0,
             route: None,
@@ -453,6 +447,9 @@ mod tests {
 
     fn battalion(soldiers: u32, files: u32) -> Battalion {
         let stats = BattalionStats {
+            ranks: String::new(),
+            levels: Vec::new(),
+            bounty: 0,
             name: "Test".into(),
             faction: Faction::Valemark,
             cost: 100,

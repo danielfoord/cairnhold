@@ -174,7 +174,17 @@ impl Ai {
         let missing = missing.filter(|(kind, _)| house.count(kind) == 0);
         match missing.copied().next() {
             Some((kind, stats)) => self.build(house, kind, stats, orders),
-            None => Step::Done,
+            None => {
+                // One that can't train anybody yet is no use.
+                let locked = house.own.iter().copied().find(|b| {
+                    let trains = &b.stats().trains;
+                    let mut kinds = halls.iter().take(count);
+                    kinds.any(|(kind, _)| *kind == b.kind())
+                        && b.is_finished()
+                        && trains.iter().all(|kind| b.lacks_level(kind).is_some())
+                });
+                locked.map_or(Step::Done, |hall| raise(house, hall, orders))
+            }
         }
     }
 
@@ -208,6 +218,23 @@ impl Ai {
     }
 }
 
+/// Buys a building's next level.
+fn raise(house: &mut Household, building: &Building, orders: &mut Vec<Command>) -> Step {
+    let Some(next) = building.next_rank().filter(|next| next.cost > 0) else {
+        return Step::Waiting;
+    };
+    if building.study().is_some() {
+        return Step::Waiting;
+    }
+    if next.cost > house.purse {
+        return Step::Saving;
+    }
+    house.purse -= next.cost;
+    let building = building.id();
+    orders.push(Command::Improve { building });
+    Step::Waiting
+}
+
 /// Trains whatever kind the army has fewest of, where nobody is in training.
 fn train(
     house: &mut Household,
@@ -229,12 +256,29 @@ fn train(
         let choices = idle.flat_map(|b| b.stats().trains.iter().map(move |kind| (b.id(), kind)));
         let choices = choices.filter_map(|(building, kind)| {
             let stats = data.battalions.get(kind).filter(|stats| wanted(stats))?;
+            let hall = house.view.building(building)?;
+            if hall.lacks_level(kind).is_some() {
+                return None;
+            }
             Some((house.fielded(kind), stats.cost, kind, building, stats))
         });
         let choice =
             choices.min_by_key(|&(there, cost, kind, building, _)| (there, cost, kind, building));
         let Some((_, cost, kind, building, stats)) = choice else {
-            return Step::Waiting;
+            // If no hall can train any yet, one has to get better first.
+            let fits = |kind: &&String| data.battalions.get(*kind).is_some_and(wanted);
+            let halls = house.own.iter().copied().filter(|b| b.is_finished());
+            let halls: Vec<_> = halls
+                .filter(|b| b.stats().trains.iter().any(|kind| fits(&kind)))
+                .collect();
+            let locked = |b: &&Building| {
+                let mut kinds = b.stats().trains.iter().filter(fits);
+                kinds.all(|kind| b.lacks_level(kind).is_some())
+            };
+            return match halls.first() {
+                Some(hall) if halls.iter().all(locked) => raise(house, hall, orders),
+                _ => Step::Waiting,
+            };
         };
         if !house.view.command_points().fits(stats.command_points) {
             // More farms make room.
@@ -279,6 +323,9 @@ fn research(house: &mut Household, count: usize, orders: &mut Vec<Command>) -> S
     let Some(&(building, upgrade)) = next else {
         return Step::Waiting;
     };
+    if building.lacks_level(upgrade).is_some() {
+        return raise(house, building, orders);
+    }
     let price = view.data().upgrades.get(upgrade).map(|u| u.research_cost);
     let Some(price) = price else {
         return Step::Waiting;

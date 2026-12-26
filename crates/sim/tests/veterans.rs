@@ -41,16 +41,25 @@ fn kill(sim: &mut Sim, id: BattalionId, count: usize) {
 #[test]
 fn fighting_gives_experience_and_rank() {
     let mut sim = field();
-    let archers = spawn(&mut sim, US, "weirbow", 40);
+    // They live long enough to shoot everyone.
+    let mut stats = sim.data().battalions["weirbow"].clone();
+    stats.health = Fx::from_int(20_000);
+    let (at, east) = (Vec2::from_ints(40, 40), Vec2::from_ints(1, 0));
+    let archers = sim.spawn(US, &stats, at, east);
     let idle = spawn(&mut sim, US, "weirbow", 160);
-    spawn(&mut sim, THEM, "mossbound", 64);
+    // One such battalion is worth 40, and a rank takes 50.
+    let mut stubborn = sim.data().battalions["mossbound"].clone();
+    stubborn.morale = Fx::from_int(10_000);
+    for x in [56, 64] {
+        sim.spawn(THEM, &stubborn, Vec2::from_ints(x, 40), Vec2::ZERO - east);
+    }
     let mut last = Fx::ZERO;
     while sim.battalion(archers).unwrap().rank() == 0 {
         sim.step();
         let now = sim.battalion(archers).unwrap().experience();
         assert!(now >= last);
         last = now;
-        assert!(sim.tick() < 2000, "only {now:?} experience");
+        assert!(sim.tick() < 4000, "only {now:?} experience");
     }
     assert_eq!(sim.battalion(idle).unwrap().experience(), Fx::ZERO);
 }

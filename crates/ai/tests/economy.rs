@@ -98,3 +98,24 @@ fn it_works_with_what_is_left_of_its_base() {
     assert!(sim.building(id).is_none());
     assert!(battalions(&sim, A) > before, "still trains");
 }
+
+#[test]
+fn it_buys_the_levels_that_its_battalions_need() {
+    let mut sim = Sim::skirmish(1, SIDES);
+    sim.grant(B, 20_000);
+    let mut players = [Ai::new(B)];
+    let trains = |sim: &Sim, kind: &str| {
+        let name = &sim.data().battalions[kind].name;
+        let mut own = sim.battalions().iter().filter(|b| b.owner() == B);
+        own.any(|b| &b.stats().name == name)
+    };
+    // Levels 2, 2 and 3 of two halls.
+    let kinds = ["rootstag", "thornhedge", "stonebough"];
+    for _ in 0..60 {
+        play(&mut sim, &mut players, 10);
+        if kinds.iter().all(|kind| trains(&sim, kind)) {
+            return;
+        }
+    }
+    panic!("{:?}", kinds.map(|kind| trains(&sim, kind)));
+}

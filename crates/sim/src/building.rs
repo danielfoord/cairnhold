@@ -54,6 +54,16 @@ pub struct BuildingStats {
     /// What it gets for its use, from the first rank up.
     #[serde(default)]
     pub ranks: Vec<BuildingRank>,
+    /// The level that some of what it trains and researches needs, by their names in the
+    /// data. It starts at level 1, and each rank is one more.
+    #[serde(default)]
+    pub needs: BTreeMap<String, usize>,
+    /// What an enemy learns by bringing it down, before it has a rank.
+    #[serde(default)]
+    pub award: u32,
+    /// What a player with a tithe gets for bringing it down.
+    #[serde(default)]
+    pub bounty: u32,
     /// What it adds to its owner's limit.
     #[serde(default)]
     pub command_points: u32,
@@ -150,9 +160,14 @@ pub struct Building {
     /// Whether nothing has hit it yet.
     pub(crate) unhurt: bool,
     pub(crate) experience: u32,
+    pub(crate) rank: usize,
+    /// The last battalion that harmed it.
+    pub(crate) struck_by: Option<BattalionId>,
     pub(crate) repairing: bool,
-    /// The part of a coin that repairs still cost.
-    pub(crate) owed: Fx,
+    /// Ticks since it was last harmed.
+    pub(crate) calm: u32,
+    /// Whether its owner has just sold it.
+    pub(crate) sold: bool,
     /// For gates: whether the owner wants it shut.
     pub(crate) locked: bool,
     /// For gates: whether its owner's soldiers can pass. For walls and stairs:
@@ -581,8 +596,11 @@ impl Sim {
             health: Building::starting_health(health),
             unhurt: true,
             experience: 0,
+            rank: 0,
+            struck_by: None,
             repairing: false,
-            owed: Fx::ZERO,
+            calm: 0,
+            sold: false,
             locked: false,
             open: false,
             hold: None,

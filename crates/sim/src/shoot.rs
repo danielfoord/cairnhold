@@ -197,11 +197,11 @@ impl Sim {
             if let Some(id) = battalion.siege.filter(|_| ready && touches && stands) {
                 let wait = battalion.with_crew(ticks(battalion.stats.attack_every));
                 battalion.reload = (wait, wait);
-                blows.push((id, battalion.stats.attack));
+                blows.push((id, battalion.stats.attack, battalion.id));
             }
         }
-        for (building, attack) in blows {
-            self.hurt_building(building, attack);
+        for (building, attack, by) in blows {
+            self.batter(building, attack, by);
         }
     }
 
@@ -228,7 +228,7 @@ impl Sim {
             .collect();
         for (id, share) in buildings {
             for attack in rock.attacks() {
-                self.hurt_building(id, attack.times(share));
+                self.batter(id, attack.times(share), rock.by);
             }
         }
         let mut hits = Vec::new();
@@ -267,7 +267,7 @@ impl Sim {
                 }
                 Mark::Building(building) => {
                     for attack in projectile.attacks() {
-                        self.hurt_building(building, attack);
+                        self.batter(building, attack, projectile.by);
                     }
                     continue;
                 }

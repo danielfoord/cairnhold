@@ -4,7 +4,8 @@ use serde::Deserialize;
 
 use crate::fight::route;
 use crate::{
-    Attack, Battalion, BattalionId, Building, BuildingId, Destination, Fx, PlayerId, Sim, Vec2,
+    Attack, Battalion, BattalionId, Building, BuildingId, Destination, Fx, PlayerId, Sim,
+    TICKS_PER_SECOND, Vec2,
 };
 
 /// Metres from a building at which a battalion stops, and its soldiers go for it.
@@ -13,8 +14,14 @@ const AT_THE_WALL: Fx = Fx::from_int(4);
 const STORM: Fx = Fx::from_int(12);
 /// The part of its health that a building starts with.
 const FOUNDATIONS: Fx = Fx::ratio(1, 10);
-/// The part of its price that it costs to repair a building from nothing.
-const REPAIR_PRICE: Fx = Fx::HALF;
+/// The part of its price that a player gets for selling a building, in percent.
+const SOLD: u32 = 50;
+/// The part of its full health that a building gets back each second: by itself, once
+/// nothing has harmed it for a while, and in repair.
+const HEALS: Fx = Fx::ratio(3, 1000);
+const REPAIRS: Fx = Fx::ratio(2, 100);
+/// Ticks without harm after which it heals.
+const HEALS_AFTER: u32 = 3 * TICKS_PER_SECOND;
 /// Ticks between looks for a new way to a building.
 const NEW_ROUTE: u64 = 20;
 
@@ -22,8 +29,17 @@ const NEW_ROUTE: u64 = 20;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildingRank {
-    /// Money that it must have earned, or spent on training.
+    /// Money that it must have earned, for one that comes by itself.
+    #[serde(default)]
     pub experience: u32,
+    /// What it costs, for one that is bought.
+    #[serde(default)]
+    pub cost: u32,
+    /// Seconds that a bought one takes.
+    #[serde(default)]
+    pub time: Fx,
+    /// What an enemy learns by bringing it down.
+    pub award: u32,
     /// Health added.
     #[serde(default)]
     pub health: u32,
@@ -33,6 +49,9 @@ pub struct BuildingRank {
     /// What it earns, in percent.
     #[serde(default = "same")]
     pub income: u32,
+    /// The part of the damage that it takes, in percent.
+    #[serde(default = "same")]
+    pub taken: u32,
     /// Command points added.
     #[serde(default)]
     pub command_points: u32,
@@ -63,12 +82,16 @@ impl Building {
 
     /// 0 until it has earned one.
     pub fn rank(&self) -> usize {
-        let reached = |rank: &BuildingRank| rank.experience <= self.experience;
-        self.stats.ranks.partition_point(reached)
+        self.rank
     }
 
     fn gives(&self) -> Option<&BuildingRank> {
         self.stats.ranks[..self.rank()].last()
+    }
+
+    /// What an enemy learns by bringing it down.
+    fn award(&self) -> u32 {
+        self.gives().map_or(self.stats.award, |rank| rank.award)
     }
 
     /// How fast it trains, in percent.
@@ -81,10 +104,33 @@ impl Building {
         self.gives().map_or(100, |rank| rank.income)
     }
 
-    /// Adds to its experience. A new rank brings its extra health with it.
+    /// The rank that it would have next.
+    pub fn next_rank(&self) -> Option<&BuildingRank> {
+        self.stats.ranks.get(self.rank)
+    }
+
+    /// Whether it has the level that something it trains or researches needs. If not,
+    /// that level. A building starts at level 1.
+    pub fn lacks_level(&self, thing: &str) -> Option<usize> {
+        let level = self.stats.needs.get(thing).copied()?;
+        (level > self.rank + 1).then_some(level)
+    }
+
+    /// Adds to its experience, which may be enough for a rank that isn't bought.
     pub(crate) fn learn(&mut self, experience: u32) {
-        let before = self.full_health();
         self.experience += experience;
+        while let Some(next) = self.next_rank()
+            && next.cost == 0
+            && next.experience <= self.experience
+        {
+            self.rise();
+        }
+    }
+
+    /// Gives it its next rank. That brings its extra health with it.
+    pub(crate) fn rise(&mut self) {
+        let before = self.full_health();
+        self.rank += 1;
         self.health += self.full_health() - before;
     }
 
@@ -213,8 +259,33 @@ impl Sim {
         if building.is_free() {
             return;
         }
-        building.health -= self.damage.dealt(attack, building.stats.armour);
+        let taken = building.gives().map_or(100, |rank| rank.taken);
+        let dealt = self.damage.dealt(attack, building.stats.armour);
+        building.health -= dealt * Fx::ratio(taken as i32, 100);
         building.unhurt = false;
+        building.calm = 0;
+    }
+
+    /// The same by a battalion, which learns from it if the building falls.
+    pub(crate) fn batter(&mut self, id: BuildingId, attack: Attack, by: BattalionId) {
+        self.hurt_building(id, attack);
+        if let Ok(index) = self.buildings.binary_search_by_key(&id, |b| b.id) {
+            self.buildings[index].struck_by = Some(by);
+        }
+    }
+
+    /// Those who brought buildings down learn from it.
+    fn teach_besiegers(&mut self, fallen: &[BuildingId]) {
+        let gone = self
+            .buildings
+            .iter()
+            .filter(|b| fallen.contains(&b.id) && !b.sold);
+        let lessons: Vec<_> = gone
+            .filter_map(|b| Some((b.struck_by?, b.owner, b.award(), b.stats.bounty)))
+            .collect();
+        for (by, owner, award, bounty) in lessons {
+            self.teach(by, owner, Fx::from_int(award as i32), bounty);
+        }
     }
 
     /// Takes away buildings without health, and opens the ground under them.
@@ -229,12 +300,13 @@ impl Sim {
         if fallen.is_empty() {
             return;
         }
+        self.teach_besiegers(&fallen);
         let treasures = self.treasures(&fallen);
         let gone = self.buildings.iter().filter(|b| fallen.contains(&b.id));
         let (mut cells, mut rubble) = (Vec::new(), Vec::new());
         for building in gone {
             let under: Vec<_> = building.site.cells(building.stats.size).collect();
-            if building.stats.wall || building.stats.gate {
+            if (building.stats.wall || building.stats.gate) && !building.sold {
                 rubble.extend(&under);
             }
             cells.extend(under);
@@ -260,31 +332,47 @@ impl Sim {
         }
     }
 
-    /// Continues repairs. A building is whole again in at most the time it took to
-    /// build, for at most half its price.
+    /// What a player would get for selling a building, if they can.
+    pub fn sale_price(&self, player: PlayerId, id: BuildingId) -> Option<u32> {
+        let building = self.building(id).filter(|b| b.owner == player)?;
+        let is_bought = building.is_finished() && building.stats.cost > 0;
+        is_bought.then_some(building.stats.cost * SOLD / 100)
+    }
+
+    /// Takes a building away at the end of the tick, for part of its price.
+    pub(crate) fn sell(&mut self, player: PlayerId, id: BuildingId) {
+        let Some(price) = self.sale_price(player, id) else {
+            return;
+        };
+        let Some(building) = self.own_building(player, id) else {
+            return;
+        };
+        if building.sold {
+            return;
+        }
+        building.sold = true;
+        building.health = Fx::ZERO;
+        self.grant(player, price);
+    }
+
+    /// Continues repairs, and heals buildings that are left alone.
     pub(crate) fn repair(&mut self) {
+        let second = Fx::from_int(TICKS_PER_SECOND as i32);
         for building in &mut self.buildings {
-            if !building.repairing {
-                continue;
-            }
-            let Some(player) = self.players.get_mut(&building.owner) else {
-                continue;
-            };
-            let ticks = Fx::from_int(building.stats.build_ticks().max(1) as i32);
-            let price = Fx::from_int(building.stats.cost as i32) * REPAIR_PRICE;
-            building.owed += price / ticks;
-            let due = building.owed.floor() as u32;
-            if due > player.money {
-                // Out of money.
-                building.owed = Fx::ZERO;
-                building.repairing = false;
-                continue;
-            }
-            player.money -= due;
-            building.owed -= Fx::from_int(due as i32);
+            building.calm = building.calm.saturating_add(1);
             let full = building.full_health();
-            building.health = (building.health + full / ticks).min(full);
-            building.repairing = building.health < full;
+            if !building.is_finished() || building.sold || building.is_free() {
+                continue;
+            }
+            let mut each = Fx::ZERO;
+            if building.calm > HEALS_AFTER {
+                each += full * HEALS / second;
+            }
+            if building.repairing {
+                each += full * REPAIRS / second;
+            }
+            building.health = (building.health + each).min(full);
+            building.repairing &= building.health < full;
         }
     }
 

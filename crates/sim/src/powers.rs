@@ -39,8 +39,8 @@ pub struct Power {
 pub enum PowerEffect {
     /// Gives the player's soldiers this part of their full health back.
     Heal { percent: u32 },
-    /// The same for the player's buildings.
-    Mend { percent: u32 },
+    /// Gives the player's buildings so much health back.
+    Mend { health: Fx },
     /// Helps the player's battalions while they are there, like a leader.
     Bless {
         damage: u32,
@@ -50,7 +50,7 @@ pub enum PowerEffect {
     },
     /// Shows the player a place.
     Reveal { seconds: Fx },
-    /// Pays the player this part of the price of battalions that they destroy.
+    /// Pays the player this part of the bounty on what falls to them.
     Tithe { percent: u32 },
     /// Harms whoever is there after a warning. Someone gets the damage of each ring that
     /// they are in.
@@ -61,6 +61,9 @@ pub enum PowerEffect {
         /// The percentage that soldiers take of what buildings do.
         #[serde(default = "all")]
         on_soldiers: u32,
+        /// The same for fortresses.
+        #[serde(default = "all")]
+        on_fortresses: u32,
         /// Whether it harms the player's own side too.
         friends: bool,
     },
@@ -303,12 +306,12 @@ impl Sim {
                 }
                 None
             }
-            PowerEffect::Mend { percent } => {
+            PowerEffect::Mend { health } => {
                 let own = self.buildings.iter_mut().filter(|b| b.owner == player);
                 for building in own.filter(|b| b.is_finished()) {
                     if building.site.distance(building.stats.size, at) <= power.range {
                         let full = building.full_health();
-                        building.health = (building.health + full * part(*percent)).min(full);
+                        building.health = (building.health + *health).min(full);
                     }
                 }
                 None
@@ -363,6 +366,7 @@ impl Sim {
             kind,
             friends,
             on_soldiers,
+            on_fortresses,
             ..
         }) = does
         else {
@@ -383,7 +387,11 @@ impl Sim {
         }
         let buildings = self.buildings.iter().filter(|b| hits(b.owner));
         let buildings: Vec<(BuildingId, Fx)> = buildings
-            .map(|b| (b.id, damage(b.site.distance(b.stats.size, zone.at))))
+            .map(|b| {
+                let part = if b.stats.haven { on_fortresses } else { 100 };
+                let damage = damage(b.site.distance(b.stats.size, zone.at));
+                (b.id, damage * Fx::ratio(part as i32, 100))
+            })
             .collect();
         for (id, slot, damage) in soldiers.into_iter().filter(|hit| hit.2 > Fx::ZERO) {
             self.hurt(id, slot, Attack { damage, kind });
@@ -406,11 +414,14 @@ impl Sim {
             self.spawn(player, &stats, beside, Vec2::from_ints(0, 1));
             if let Some(called) = self.battalions.last_mut() {
                 called.fades = Some(ticks(seconds));
+                // As theirs, they learn nothing and nobody learns from them.
+                called.stats.levels.clear();
+                called.stats.bounty = 0;
             }
         }
     }
 
-    /// Counts harm done in battle towards a player's points. A whole battalion is 100.
+    /// Counts experience towards a player's points.
     pub(crate) fn earn_points(&mut self, player: PlayerId, experience: Fx) {
         let each = Fx::from_int(self.data.rules.point_every as i32);
         if let Some(player) = self.players.get_mut(&player) {
@@ -422,27 +433,19 @@ impl Sim {
         }
     }
 
-    /// Pays players who have a tithe for a battalion that someone else lost. Those that
-    /// were called cost nothing.
-    pub(crate) fn pay_tithes(&mut self) {
-        let lost: Vec<(PlayerId, u32)> = self
-            .battalions
-            .iter()
-            .filter(|b| b.soldiers.is_empty() && b.fades.is_none())
-            .map(|b| (b.owner, b.stats.cost))
-            .collect();
-        for (loser, cost) in lost {
-            for (_, player) in self.players.iter_mut().filter(|(id, _)| **id != loser) {
-                let powers = player.powers.keys();
-                let percent = powers
-                    .filter_map(|power| match self.data.powers.get(power)?.does {
-                        PowerEffect::Tithe { percent } => Some(percent),
-                        _ => None,
-                    })
-                    .sum::<u32>();
-                player.money += cost * percent / 100;
-            }
-        }
+    /// Pays a player for what fell to them, if a power of theirs does so.
+    pub(crate) fn pay_bounty(&mut self, player: PlayerId, bounty: u32) {
+        let Some(player) = self.players.get_mut(&player) else {
+            return;
+        };
+        let powers = player.powers.keys();
+        let percent: u32 = powers
+            .filter_map(|power| match self.data.powers.get(power)?.does {
+                PowerEffect::Tithe { percent } => Some(percent),
+                _ => None,
+            })
+            .sum();
+        player.money += bounty * percent / 100;
     }
 
     /// The help that places give, with whose they are and how far it reaches.

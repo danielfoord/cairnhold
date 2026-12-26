@@ -20,6 +20,8 @@
         reach: 2.0,
         attack_every: 1.5,
         morale: 110.0,
+        ranks: "troop",
+        bounty: 4,
         revenge: 20.0,
         upgrades: {
             "river_steel": (attack: Some(90.0), against: (foot: 200, heroes: 150)),
@@ -43,6 +45,8 @@
         reach: 3.5,
         attack_every: 1.5,
         morale: 100.0,
+        ranks: "troop",
+        bounty: 5,
         revenge: 400.0,
         braces: true,
         upgrades: {
@@ -67,6 +71,8 @@
         reach: 2.0,
         attack_every: 2.366,
         morale: 80.0,
+        ranks: "troop",
+        bounty: 4,
         revenge: 5.0,
         ranged: Some((
             attack: (damage: 25.0, kind: Arrow),
@@ -97,6 +103,8 @@
         reach: 2.0,
         attack_every: 1.5,
         morale: 110.0,
+        ranks: "horse",
+        bounty: 10,
         trample: Some((damage: 60.0, kind: Crush)),
         upgrades: {
             "river_steel": (attack: Some(70.0), against: (buildings: 200)),
@@ -121,6 +129,8 @@
         reach: 4.0,
         attack_every: 4.3,
         morale: 100.0,
+        ranks: "ram",
+        bounty: 10,
         crewed: true,
         grounded: true,
     ),
@@ -141,6 +151,8 @@
         reach: 2.0,
         attack_every: 9.2,
         morale: 100.0,
+        ranks: "thrower",
+        bounty: 50,
         ranged: Some((
             attack: (damage: 390.0, kind: Siege),
             range: 50.0,
@@ -178,6 +190,8 @@
             reload: 60.0,
         )),
         morale: 90.0,
+        ranks: "goblin",
+        bounty: 1,
         revenge: 20.0,
         upgrades: {
             "flint_edges": (attack: Some(40.0), against: (foot: 200, heroes: 150)),
@@ -201,6 +215,8 @@
         reach: 3.5,
         attack_every: 2.0,
         morale: 95.0,
+        ranks: "evil_troop",
+        bounty: 14,
         revenge: 250.0,
         braces: true,
         upgrades: {
@@ -225,6 +241,8 @@
         reach: 2.0,
         attack_every: 2.366,
         morale: 75.0,
+        ranks: "evil_troop",
+        bounty: 3,
         revenge: 6.0,
         ranged: Some((
             attack: (damage: 20.0, kind: Arrow),
@@ -255,6 +273,8 @@
         reach: 3.0,
         attack_every: 2.2,
         morale: 100.0,
+        ranks: "evil_elite",
+        bounty: 20,
         trample: Some((damage: 80.0, kind: Crush)),
         // They start with blades in hand.
         stowed: Some((
@@ -287,6 +307,8 @@
         reach: 4.0,
         attack_every: 3.0,
         morale: 1000.0,
+        ranks: "monster",
+        bounty: 250,
         ranged: Some((
             attack: (damage: 400.0, kind: Siege),
             range: 50.0,
@@ -315,24 +337,14 @@
         reach: 2.0,
         attack_every: 1.833,
         morale: 1000.0,
+        ranks: "ysolde_fenn",
+        bounty: 175,
         hero: Some((
             // Cost in percent of the price.
             returns: [
                 (level: 1, cost: 50, seconds: 60.0),
                 (level: 5, cost: 65, seconds: 120.0),
                 (level: 8, cost: 80, seconds: 180.0),
-            ],
-            levels: [
-                (experience: 0.0, damage: 100, health: 100),
-                (experience: 80.0, damage: 106, health: 102),
-                (experience: 160.0, damage: 111, health: 104),
-                (experience: 240.0, damage: 117, health: 106),
-                (experience: 900.0, damage: 123, health: 109),
-                (experience: 1560.0, damage: 129, health: 112),
-                (experience: 2220.0, damage: 134, health: 116),
-                (experience: 2780.0, damage: 140, health: 119),
-                (experience: 3340.0, damage: 146, health: 122),
-                (experience: 3900.0, damage: 157, health: 125),
             ],
             abilities: [
                 (
@@ -356,7 +368,7 @@
                     name: "Drill",
                     level: 7,
                     reload: 180.0,
-                    does: Drill(range: 15.0, experience: 100.0),
+                    does: Drill(range: 15.0, experience: 50.0),
                 ),
             ],
         )),
@@ -378,24 +390,14 @@
         reach: 2.0,
         attack_every: 1.2,
         morale: 1000.0,
+        ranks: "antler_regent",
+        bounty: 625,
         hero: Some((
             // Cost in percent of the price.
             returns: [
                 (level: 1, cost: 50, seconds: 40.0),
                 (level: 5, cost: 65, seconds: 80.0),
                 (level: 8, cost: 80, seconds: 120.0),
-            ],
-            levels: [
-                (experience: 0.0, damage: 100, health: 100),
-                (experience: 100.0, damage: 105, health: 103),
-                (experience: 200.0, damage: 111, health: 105),
-                (experience: 300.0, damage: 116, health: 109),
-                (experience: 800.0, damage: 121, health: 114),
-                (experience: 1300.0, damage: 126, health: 118),
-                (experience: 1800.0, damage: 132, health: 123),
-                (experience: 2900.0, damage: 137, health: 127),
-                (experience: 4000.0, damage: 142, health: 132),
-                (experience: 5100.0, damage: 153, health: 136),
             ],
             abilities: [
                 (
@@ -449,5 +451,7 @@
         reach: 2.0,
         attack_every: 1.5,
         morale: 10000.0,
+        ranks: "guard",
+        bounty: 5,
     ),
 }

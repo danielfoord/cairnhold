@@ -91,8 +91,7 @@ fn levels_make_a_hero_stronger_and_unlock_abilities() {
     assert!(abilities(&sim).is_empty());
     assert_eq!(health(&sim), Fx::from_int(3_200));
     teach(&mut sim, id, 2);
-    let gain = health(&sim) - Fx::from_int(3_264);
-    assert!(gain.abs() < Fx::ONE, "{gain:?}");
+    assert_eq!(health(&sim), Fx::from_int(3_260));
     assert_eq!(abilities(&sim), ["River Horn"]);
     teach(&mut sim, id, 5);
     assert_eq!(abilities(&sim), ["River Horn", "Hold the Line"]);
@@ -286,7 +285,7 @@ fn drill_teaches_battalions_nearby() {
     let far = put(&mut sim, US, "bridgeward", 130, 100);
     use_ability(&mut sim, hero, "Drill");
     let learned = |id| sim.battalion(id).unwrap().experience();
-    assert_eq!(learned(near), Fx::from_int(100));
+    assert_eq!(learned(near), Fx::from_int(50));
     assert_eq!([learned(far), learned(hero)], [Fx::ZERO; 2]);
     assert!(sim.battalion(near).unwrap().rank() > 0);
 }

@@ -10,7 +10,7 @@ use bevy::{
 };
 use cairnhold_sim::{
     Battalion, BattalionId, Building, BuildingId, BuildingStats, Faction, Forecast, Fx, GameData,
-    River, Sim, TICKS_PER_SECOND,
+    River, Sim, Study, TICKS_PER_SECOND,
 };
 
 use crate::{
@@ -342,11 +342,20 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     uses.join(". ")
 }
 
+/// What a building is working on.
+pub fn study_name(sim: &Sim, study: &Study) -> String {
+    let stats = study.upgrade.as_ref().map(|u| sim.data().upgrades.get(u));
+    match stats {
+        Some(stats) => stats.map_or(String::new(), |stats| stats.name.clone()),
+        None => "Next level".into(),
+    }
+}
+
 fn look(sim: &Sim, selection: &Selection) -> Shown {
     if let Some(building) = selected(sim, selection) {
         return Shown::Building {
             id: building.id(),
-            study: building.study().map(|study| study.upgrade.clone()),
+            study: building.study().map(|study| study_name(sim, study)),
             queue: building.queue().iter().map(|t| t.kind.clone()).collect(),
         };
     }
@@ -388,10 +397,7 @@ fn show_middle(
             panel.spawn(label(name, 18.0, TEXT));
             bar(panel, Measure::Building(*id), HEALTH, px(320));
             panel.spawn((Measure::Building(*id), label("", 14.0, GOLD)));
-            let study = study.iter().filter_map(|upgrade| {
-                let stats = sim.data().upgrades.get(upgrade)?;
-                Some((Action::StopResearch(*id), &stats.name))
-            });
+            let study = study.iter().map(|name| (Action::StopResearch(*id), name));
             let queue = queue.iter().enumerate().filter_map(|(place, kind)| {
                 let stats = sim.data().battalions.get(kind)?;
                 Some((Action::Cancel(*id, place), &stats.name))
@@ -558,7 +564,7 @@ fn description(sim: &Sim, battalion: &Battalion) -> String {
     }
     parts.extend(battalion.abilities().map(|ability| ability.name.clone()));
     if battalion.rank() > 0 && !battalion.is_hero() {
-        parts.push(format!("rank {}", battalion.rank()));
+        parts.push(format!("rank {}", battalion.rank() + 1));
     }
     let name = |upgrade: &str| {
         let stats = sim.data().upgrades.get(upgrade);

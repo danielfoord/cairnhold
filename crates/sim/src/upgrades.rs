@@ -41,8 +41,8 @@ pub struct Gain {
 /// Research that is going on in a building.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Study {
-    /// Its name in the data.
-    pub upgrade: String,
+    /// The upgrade's name in the data. None if the building itself is getting better.
+    pub upgrade: Option<String>,
     /// So far, in hundredths of a tick.
     done: u32,
     /// How much it takes, in the same.
@@ -64,6 +64,8 @@ pub enum CannotUpgrade {
     /// It is known, bought or on its way.
     Already,
     Busy,
+    /// The building must have this level first.
+    NeedsLevel(usize),
     NotResearched,
     TooExpensive,
 }
@@ -71,9 +73,10 @@ pub enum CannotUpgrade {
 impl std::fmt::Display for CannotUpgrade {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::NeedsLevel(level) => return write!(f, "Needs level {level}"),
             Self::NotHere => "Not possible here",
             Self::Already => "Already done",
-            Self::Busy => "Busy with other research",
+            Self::Busy => "Busy with other work",
             Self::NotResearched => "Not researched yet",
             Self::TooExpensive => "Not enough money",
         })
@@ -139,7 +142,7 @@ impl Battalion {
             return;
         };
         if let Some(damage) = gain.attack {
-            self.stats.attack.damage = damage;
+            self.stats.attack.damage = damage + self.ranks_damage();
             self.stats.against = gain.against;
         }
         if let Some(armour) = gain.armour {
@@ -176,8 +179,13 @@ impl Sim {
             .iter()
             .filter(|b| b.owner == player)
             .filter_map(|b| b.study.as_ref());
-        if self.knows(player, upgrade) || studies.any(|study| study.upgrade == upgrade) {
+        if self.knows(player, upgrade)
+            || studies.any(|study| study.upgrade.as_deref() == Some(upgrade))
+        {
             return Err(CannotUpgrade::Already);
+        }
+        if let Some(level) = building.lacks_level(upgrade) {
+            return Err(CannotUpgrade::NeedsLevel(level));
         }
         if building.study.is_some() {
             return Err(CannotUpgrade::Busy);
@@ -186,6 +194,43 @@ impl Sim {
             return Err(CannotUpgrade::TooExpensive);
         }
         Ok(())
+    }
+
+    /// Whether a player can buy a building's next level, and if not, why.
+    pub fn can_improve(&self, player: PlayerId, building: BuildingId) -> Result<(), CannotUpgrade> {
+        let building = self
+            .building(building)
+            .filter(|b| b.owner == player && b.is_finished());
+        let Some(building) = building else {
+            return Err(CannotUpgrade::NotHere);
+        };
+        let Some(next) = building.next_rank().filter(|next| next.cost > 0) else {
+            return Err(CannotUpgrade::NotHere);
+        };
+        if building.study.is_some() {
+            return Err(CannotUpgrade::Busy);
+        }
+        if next.cost > self.money(player) {
+            return Err(CannotUpgrade::TooExpensive);
+        }
+        Ok(())
+    }
+
+    /// Pays for a building's next level and starts on it.
+    pub(crate) fn improve_building(&mut self, player: PlayerId, building: BuildingId) {
+        if self.can_improve(player, building).is_err() {
+            return;
+        }
+        let next = self.building(building).and_then(|b| b.next_rank().copied());
+        let Some(next) = next else { return };
+        self.pay(player, next.cost);
+        if let Some(building) = self.own_building(player, building) {
+            building.study = Some(Study {
+                upgrade: None,
+                done: 0,
+                ticks: 100 * ticks(next.time),
+            });
+        }
     }
 
     /// Whether a player has researched an upgrade.
@@ -206,20 +251,25 @@ impl Sim {
         self.pay(player, cost);
         if let Some(building) = self.own_building(player, building) {
             building.study = Some(Study {
-                upgrade: upgrade.into(),
+                upgrade: Some(upgrade.into()),
                 done: 0,
                 ticks: 100 * ticks(time),
             });
         }
     }
 
-    /// Stops research and gives all its money back.
+    /// Stops research, or work on a level, and gives all its money back.
     pub(crate) fn cancel_research(&mut self, player: PlayerId, building: BuildingId) {
-        let study = self
-            .own_building(player, building)
-            .and_then(|building| building.study.take());
-        let stats = study.and_then(|study| self.data.upgrades.get(&study.upgrade));
-        if let Some(cost) = stats.map(|stats| stats.research_cost) {
+        let Some(building) = self.own_building(player, building) else {
+            return;
+        };
+        let level = building.next_rank().map(|next| next.cost);
+        let cost = match building.study.take().map(|study| study.upgrade) {
+            Some(Some(upgrade)) => self.data.upgrades.get(&upgrade).map(|u| u.research_cost),
+            Some(None) => level,
+            None => None,
+        };
+        if let Some(cost) = cost {
             self.grant(player, cost);
         }
     }
@@ -243,9 +293,10 @@ impl Sim {
             }
             let upgrade = study.upgrade.clone();
             building.study = None;
-            if let Some(stats) = self.data.upgrades.get(&upgrade) {
-                building.learn(stats.research_cost);
-            }
+            let Some(upgrade) = upgrade else {
+                building.rise();
+                continue;
+            };
             if let Some(player) = self.players.get_mut(&building.owner) {
                 player.researched.insert(upgrade);
             }

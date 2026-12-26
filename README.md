@@ -68,6 +68,8 @@ disk. Later builds take seconds.
 - Rotate: Q and E, or drag with the middle mouse button
 - Select: click, or drag a box. Shift adds or takes out. Escape clears.
 - Repair: click a damaged building, then Repair
+- Better halls: click one, then Raise to level 2. Some battalions and research need it
+- Sell: click a building, then Sell, for half its price
 - Attack: right click an enemy or an enemy building
 - Move: right click. Drag to choose which way to face.
 - Graphics settings: F10, or the button in the corner

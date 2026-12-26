@@ -54,10 +54,10 @@ buildings and all armour, and fails if ours differ. Change it only when the sour
 
 - With fewer of its crew left, an engine is slower. When the last falls, it is lost.
 - The Valemark has rams, though the men there have none, and builds them and
-  Spanbreakers at the Hammer Mill. Stoneboughs come from the Ember Hoard.
+  Spanbreakers at the Hammer Mill.
 - Morale and rout. It has nothing like them, and they end fights sooner.
-- Damage from the side and behind, the time a charge takes to build up, veterancy
-  and reinforcement don't use its numbers yet.
+- Damage from the side and behind, and the time a charge takes to build up, don't use its
+  numbers yet.
 - Melee reach of units without pikes is 2 m instead of 1.15 m, because our
   soldiers don't press as close together.
 - Rocks do half at the edge of their range, and knock down those within 2 m.
@@ -156,6 +156,28 @@ battalion takes 60, but Mossbound 40, Thornhedge 64, Rootstag 72 and Fordlance 8
 Up to nine can wait in a building, and cancelling gives the whole price back. Both
 of those are ours: the files don't say what theirs are.
 
+## Ranks
+
+What each soldier who falls teaches the battalion that struck last, and what ranks take
+and add for each soldier. See `data/ranks.ron`.
+
+| | Worth, by rank | Experience for ranks 2 to 5 | Each rank adds |
+| --- | --- | --- | --- |
+| Valemark on foot | 3, 4, 5, 6, 7 | 50, 100, 150, 200 | 20 health, 10 damage |
+| Fordlance | 8, 9, 10, 11, 12 | 95, 210, 315, 420 | 20 health, 10 damage |
+| Mossbound | 2, 4, 5, 6, 7 | 50, 100, 150, 200 | 20 health, 5 damage |
+| Thornhedge, Burrcaster | 3, 4, 5, 6, 7 | 50, 100, 150, 200 | 20 health, 5 damage |
+| Rootstag | 5, 6, 7, 8, 9 | 95, 210, 315, 420 | 20 health, 10 damage |
+| Stonebough | 30, 40, 50, 60, 70 | 70, 140, 210, 280 | 50 health, 30 damage, 20 for the last |
+
+- A ram is worth 15 and a trebuchet 10, shared out among the crew. They have no ranks.
+- A fortress is worth 150, a hall 50, 60 or 70 by its level, a farm 40, 50 or 60, a
+  piece of wall 10 and a lair 30.
+- Battalions that a power or a hero calls learn nothing and teach nothing.
+- Soldiers who fall are replaced one every 5 seconds within 20 m of a fortress. There it
+  has to buy that first, for a price that we don't have.
+- A rank's damage goes to blows and shots, not to running people down.
+
 ## Heroes
 
 | | Cost | Seconds | Health | Damage | Every | Command points |
@@ -165,9 +187,8 @@ of those are ours: the files don't say what theirs are.
 
 - Hero weapons do 120% to pikes, 200% to other units, less to those with better armour,
   and nothing to walls. Both heroes have the same armour, `Champion`.
-- There are ten levels. Each adds 10 damage, or 20 at the last, and 60 to 100 health. The
-  experience they take is doubled, because a battalion of soldiers is worth 45 there and
-  100 here.
+- There are ten levels. Each adds 10 damage, or 20 at the last, and 60 to 100 health. See
+  `data/ranks.ron`.
 - After 15 seconds without harm, 30 health heals each second.
 - Leaders help within 20 m. The marshal gives 50% more damage. The regent takes a quarter
   off the damage taken and gives 25% more experience. Theirs takes 25 points off the
@@ -182,7 +203,7 @@ Marshal Ysolde Fenn's abilities, after Boromir's:
 | ---: | --- | --- | ---: |
 | 2 | River Horn | Enemies within 10 m cower for 5 s | 90 s |
 | 5 | Hold the Line | A leader's help, as above | |
-| 7 | Drill | Battalions within 15 m gain 100 experience (50 there) | 180 s |
+| 7 | Drill | Battalions within 15 m gain 50 experience | 180 s |
 
 Ours alone: the horn lasts 10 s for enemies in the river, and battalions that the marshal leads
 lose no morale while they are told to hold. Drill is centred on the marshal, where the source
@@ -220,13 +241,17 @@ Fighting earns points, and points buy powers for the whole side. See `data/power
 - The prices, the times between uses, the ranges and the damage are from there. Soldiers
   take a quarter of an earthquake.
 - The bells give 50% more damage for 60 seconds.
-- A point takes 60 experience there, where a battalion of soldiers is worth 45. Here a
-  battalion is worth 100, so a point takes 122. Both sides start with 5 points.
-- Called riders stay for 120 seconds, like the allies there.
+- A point takes 60 experience. Both sides start with 5 points.
+- Clear Springs give half of their health back to those within 20 m, and Masons' Oath
+  4,000 health to buildings within 10 m. Moss halves the damage taken within 25 m for 5
+  minutes.
+- The tithe pays a bounty for each enemy who falls: 4 for a soldier, 10 for a rider, 250
+  for a giant, 75 to 250 for a hall and 1,250 for a fortress. They are in `data/`.
+- Five battalions of riders come, for 120 seconds. An earthquake does half to fortresses.
 
-Ours alone: the warning before a strike lands (4 and 6 seconds), how much is healed and
-mended (half), the range and time of Crow Eyes (30 m, 30 s), the tithe (10% of a battalion's price), how many riders come (2), what the moss gives (50% more damage, half the damage taken and twice the
-experience), and that an earthquake doesn't spare fortresses, which take half there.
+Not found in the files, so ours: the warning before a strike lands (4 and 6 seconds), and
+the range and time of Crow Eyes (30 m, 30 s). Clear Springs there also bring some of the
+fallen back, and the bells follow those who heard them. Stag Herd has Ford Riders' numbers.
 
 ## The valley
 
@@ -296,18 +321,29 @@ Ours alone:
 So only engines and giants bring a wall down. The armour that their outpost names isn't in
 the files, so a Toll Post has a farm's.
 
-Experience needed for each rank, added health, and faster training or higher income
-are theirs too, in `data/buildings.ron`. A Millstead and a
-Rootdelve pay 125% and then 150%. The forge's are 120% and then 112%, which looks like
-a mistake, so a Hammer Mill goes on to 125%.
+Halls get better when their next level is bought. It takes the place of research while it
+goes on. Each adds 1,500 health.
+
+| | Level 2 | Level 3 | Speed |
+| --- | --- | --- | --- |
+| Muster Hall, Moss Warren | 150, 30 s | 250, 30 s | 110%, 125% |
+| Weir Range | 500, 30 s | 650, 30 s: Pitch Arrows | 110%, 125% |
+| Ford Stables | 500, 30 s | 350, 60 s | 110%, 125% |
+| Hammer Mill | 1000, 30 s: Ford Plate | 500, 60 s | 120%, 112% |
+| Thorn Hollow | 300, 30 s: Thornhedge | 1500, 60 s: Stonebough | 110%, 125% |
+| Stag Ring | 500, 30 s: Rootstag | 500, 60 s | 110%, 125% |
+| Ember Hoard | 500, 30 s: Flint Edges | 1000, 60 s: Ember Burrs | 110%, 125% |
+
+- A Millstead and a Rootdelve get better by themselves once they have earned 1,500 and
+  3,000, and pay 125% and then 150%. A Rootdelve then takes half the damage.
+- A Hammer Mill gets slower at level 3. It looks like a mistake there, and we keep it.
+- A building heals 0.3% of its health a second once nothing has harmed it for 3 seconds.
+  Repairs add 2% a second and are free, as a porter's are. Ours need no porter.
+- Selling a building gives half its price back. What was in training is lost, which is
+  ours: the files don't say.
 
 Ours alone:
 
-- Buildings gain experience from the money they earn or the price of what they train.
-  In those files training gives none (`GiveNoXP`), and ranks have a price instead. So
-  the thresholds may not suit: a Muster Hall gets its first rank after one battalion,
-  a Moss Warren only after spending 2,400.
-- Repairs take at most the build time and cost at most half the price.
 - A building starts with a tenth of its health and gains the rest as it goes up.
 
 The ground under a building may rise 1 m, as there.

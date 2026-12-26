@@ -48,6 +48,8 @@
     // Engines learn nothing. Theirs are worth 15 and 10, which the crew shares.
     "ram": [(experience: 0.0, award: 1.5)],
     "thrower": [(experience: 0.0, award: 2.5)],
+    // Builders learn nothing.
+    "builder": [(experience: 0.0, award: 10.0)],
     "guard": [(experience: 0.0, award: 2.0)],
     "ysolde_fenn": [
         (experience: 0.0, award: 20.0),

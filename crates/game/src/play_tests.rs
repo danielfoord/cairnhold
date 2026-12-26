@@ -16,7 +16,7 @@ use cairnhold_sim::{BattalionId, BuildingId, PlayerId, Rally, Sim, Stance};
 
 use crate::{
     Match,
-    buildings::{BuildingsPlugin, Choice},
+    buildings::{BuildingsPlugin, Choice, IdleButton},
     camera::{CameraPlugin, Goal},
     ending::{self, EndingPlugin},
     hud::{HudPlugin, SMALLEST, Solid, Tip},
@@ -333,9 +333,46 @@ fn clicks_on_buttons_give_orders() {
     assert!(matches!(rally, Some(Rally::To(_))), "{rally:?}");
 }
 
+fn idle(game: &Game) -> Vec<BattalionId> {
+    let idle = crate::selection::idle_builders(game.sim());
+    idle.map(|b| b.id()).collect()
+}
+
+#[test]
+fn a_button_finds_the_idle_builder_who_then_repairs_what_is_clicked() {
+    let (mut sim, _) = busy_match();
+    let hall = own_building(&sim, "muster_hall");
+    let attack = cairnhold_sim::Attack {
+        damage: cairnhold_sim::Fx::from_int(500),
+        kind: cairnhold_sim::DamageType::Siege,
+    };
+    sim.hurt_building(hall, attack);
+    let mut game = Game::new(sim, SMALLEST);
+    let builders = idle(&game);
+    assert_eq!(builders.len(), 1);
+    let (_, button) = game.places::<IdleButton>()[0];
+    game.click(button.center(), MouseButton::Left);
+    let selected = game.0.world().resource::<Selection>().battalions().clone();
+    assert!(selected.iter().eq(&builders));
+
+    let works_on = |game: &Game| game.sim().battalion(builders[0]).unwrap().works_on();
+    for y in 0..12 {
+        for x in 0..14 {
+            let at = Vec2::new(280.0 + x as f32 * 40.0, 120.0 + y as f32 * 32.0);
+            game.click(at, MouseButton::Right);
+            if works_on(&game) == Some(hall) {
+                return;
+            }
+        }
+    }
+    panic!("nobody went to the hall");
+}
+
 #[test]
 fn a_building_goes_where_it_is_put() {
     let mut game = Game::new(crate::first_match(), SMALLEST);
+    let builders = idle(&game);
+    game.select(&builders, None);
     let world = game.0.world_mut();
     let mut choices = world.query::<(Entity, &Choice)>();
     let found = choices
@@ -366,6 +403,8 @@ fn a_building_goes_where_it_is_put() {
         if count(&game) > before {
             let built = game.sim().buildings().last().unwrap();
             assert_eq!((built.kind(), built.owner()), ("millstead", PLAYER));
+            let builder = game.sim().battalion(builders[0]).unwrap();
+            assert_eq!(builder.works_on(), Some(built.id()));
             return;
         }
     }
@@ -375,6 +414,8 @@ fn a_building_goes_where_it_is_put() {
 #[test]
 fn a_wall_goes_up_along_a_drag() {
     let mut game = Game::new(crate::first_match(), SMALLEST);
+    let builders = idle(&game);
+    game.select(&builders, None);
     let world = game.0.world_mut();
     let mut choices = world.query::<(Entity, &Choice)>();
     let found = choices.iter(world).find(|(_, choice)| choice.0 == "wall");

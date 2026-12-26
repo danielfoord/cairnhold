@@ -72,7 +72,14 @@ fn a_gate_takes_the_place_of_the_wall() {
     assert_eq!(sim.buildings().len(), 60);
     let money = sim.money(US);
     let (kind, site) = ("gate".into(), site());
-    sim.order(US, Command::Build { kind, site });
+    sim.order(
+        US,
+        Command::Build {
+            builders: vec![],
+            kind,
+            site,
+        },
+    );
     sim.step();
     assert_eq!(money - sim.money(US), 300);
     assert_eq!(sim.buildings().len(), 58);

@@ -57,6 +57,7 @@ pub enum Armour {
     Wall,
     /// Heroes.
     Champion,
+    Builder,
 }
 
 /// One blow or shot.
@@ -108,6 +109,7 @@ impl Armour {
             | Self::Thrower
             | Self::Giant
             | Self::Champion
+            | Self::Builder
             | Self::Hall
             | Self::Farm
             | Self::Shelter
@@ -117,7 +119,7 @@ impl Armour {
         }
     }
 
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Soldier,
         Self::Pikeman,
         Self::Archer,
@@ -143,6 +145,7 @@ impl Armour {
         Self::Fortress,
         Self::Wall,
         Self::Champion,
+        Self::Builder,
     ];
 }
 

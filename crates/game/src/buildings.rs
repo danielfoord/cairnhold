@@ -14,10 +14,10 @@ use crate::{
     builder::Builder,
     hud::{About, GAP, Interface, RIGHT, about_building, panel, tip_line},
     loading::{MakeWorld, loaded},
-    menu::{FAINT, Menu, TEXT, button_look, label},
+    menu::{FAINT, Menu, TEXT, button_in, button_look, label},
     models,
     powers::Aiming,
-    selection::{PLAYER, Selection, ground_under},
+    selection::{PLAYER, Selection, ground_under, idle_builders},
     terrain::{drawn_height, point},
     walls::{add_piece, draw_rubble, draw_walls, links, wall_cells},
 };
@@ -59,6 +59,14 @@ struct Price(u32);
 #[derive(Component)]
 struct BuildList;
 
+/// Selects the next builder with nothing to do.
+#[derive(Component)]
+pub struct IdleButton;
+
+/// How many of them there are.
+#[derive(Component)]
+struct IdleCount;
+
 #[derive(Component)]
 pub struct Choice(pub String);
 
@@ -82,6 +90,7 @@ impl Plugin for BuildingsPlugin {
         });
         app.insert_resource(Placing(plan))
             .add_observer(choose)
+            .add_observer(pick_idle)
             .add_systems(
                 MakeWorld,
                 (make_looks, (draw_buildings, draw_walls)).chain(),
@@ -333,6 +342,21 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
             ..default()
         }),
     );
+    commands.spawn((
+        IdleButton,
+        About("Selects the next one, who can then build. Key: B.".into()),
+        button_in(Node {
+            position_type: PositionType::Absolute,
+            bottom: px(GAP),
+            right: px(GAP),
+            width: px(RIGHT),
+            height: px(34),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        }),
+        children![(IdleCount, label("", 14.0, TEXT))],
+    ));
     commands.spawn(list).with_children(|list| {
         list.spawn(label("Build", 16.0, TEXT));
         for (kind, stats) in own {
@@ -364,18 +388,43 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     ));
 }
 
-/// The build list shows when nothing is selected.
+/// The build list shows when builders are selected, and the way to them when nothing is.
 fn show_list(
+    current: Res<Match>,
     selection: Res<Selection>,
     placing: Res<Placing>,
-    mut lists: Query<&mut Visibility, With<BuildList>>,
+    mut lists: Query<&mut Visibility, (With<BuildList>, Without<IdleButton>)>,
+    mut buttons: Query<&mut Visibility, With<IdleButton>>,
+    mut counts: Query<&mut Text, With<IdleCount>>,
 ) {
-    for mut visibility in &mut lists {
-        visibility.set_if_neq(if selection.is_empty() || placing.0.is_some() {
+    let shown = |shows: bool| {
+        if shows {
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        });
+        }
+    };
+    let builds = placing.0.is_some() || !selection.builders(&current.0).is_empty();
+    for mut visibility in &mut lists {
+        visibility.set_if_neq(shown(builds));
+    }
+    for mut visibility in &mut buttons {
+        visibility.set_if_neq(shown(selection.is_empty() && !builds));
+    }
+    let idle = idle_builders(&current.0).count();
+    for mut text in &mut counts {
+        text.set_if_neq(Text(format!("Idle builders: {idle}")));
+    }
+}
+
+fn pick_idle(
+    click: On<Activate>,
+    buttons: Query<&IdleButton>,
+    current: Res<Match>,
+    mut selection: ResMut<Selection>,
+) {
+    if buttons.contains(click.entity) {
+        selection.next_idle(&current.0);
     }
 }
 
@@ -421,6 +470,7 @@ fn place(
     reason: Single<(&mut Text, &mut TextColor, &mut Node), With<Reason>>,
     mut current: ResMut<Match>,
     mut placing: ResMut<Placing>,
+    selection: Res<Selection>,
 ) {
     for preview in &previews {
         commands.entity(preview).despawn();
@@ -520,8 +570,12 @@ fn place(
         ));
     }
     if answer.is_ok() && buttons.just_pressed(MouseButton::Left) {
-        let kind = plan.kind.clone();
-        current.0.order(PLAYER, Command::Build { kind, site });
+        let order = Command::Build {
+            builders: selection.builders(&current.0),
+            kind: plan.kind.clone(),
+            site,
+        };
+        current.0.order(PLAYER, order);
         // With Shift, more of the same.
         if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
             placing.0 = None;

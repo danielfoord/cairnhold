@@ -85,7 +85,8 @@ impl Ai {
         let now = view.tick();
         self.seen.retain(|_, enemy| enemy.tick + MEMORY > now);
         let is_enemy = |id: PlayerId| id != self.player && id != PlayerId::NOBODY;
-        for enemy in view.battalions().filter(|b| is_enemy(b.owner())) {
+        let fighters = view.battalions().filter(|b| !b.is_builder());
+        for enemy in fighters.filter(|b| is_enemy(b.owner())) {
             let stats = enemy.stats();
             let attack = stats.ranged.map_or(stats.attack, |ranged| ranged.attack);
             let sighting = Sighting {

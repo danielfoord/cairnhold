@@ -88,7 +88,8 @@ impl Skill {
 }
 
 /// Few farms, a small army and no hero.
-const EASY: [Goal; 9] = [
+const EASY: [Goal; 10] = [
+    Goal::Builders(2),
     Goal::Farms(1),
     Goal::Halls(1),
     Goal::Army(3),
@@ -101,7 +102,8 @@ const EASY: [Goal; 9] = [
 ];
 
 /// Everything, but in its own time.
-const MEDIUM: [Goal; 15] = [
+const MEDIUM: [Goal; 16] = [
+    Goal::Builders(2),
     Goal::Farms(2),
     Goal::Halls(1),
     Goal::Army(3),
@@ -120,7 +122,8 @@ const MEDIUM: [Goal; 15] = [
 ];
 
 /// Land first, and then all that money can buy.
-const HARD: [Goal; 24] = [
+const HARD: [Goal; 25] = [
+    Goal::Builders(2),
     Goal::Farms(2),
     Goal::Halls(1),
     Goal::Army(3),

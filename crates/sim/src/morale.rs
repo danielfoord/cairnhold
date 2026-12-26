@@ -73,8 +73,8 @@ impl Sim {
             .map(|b| (b.owner, b.position))
             .collect();
         for battalion in &mut self.battalions {
-            // An engine is worked until nobody is left.
-            if battalion.stats.crewed {
+            // An engine is worked until nobody is left, and builders just work.
+            if battalion.stats.crewed || battalion.stats.builds {
                 continue;
             }
             let at = battalion.position;

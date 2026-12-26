@@ -59,7 +59,8 @@ impl Sim {
             for other in crowd.near(from, Fx::from_int(3)) {
                 let (theirs, victim) = places[other];
                 let foot = &self.battalions[theirs];
-                if foot.owner == riders.owner || foot.stats.trample.is_some() {
+                let stands = foot.stats.trample.is_some() || foot.stats.builds;
+                if foot.owner == riders.owner || stands {
                     continue;
                 }
                 let way = from - positions[other];

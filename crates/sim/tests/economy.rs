@@ -1,6 +1,9 @@
 //! Earning and spending, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{Cell, Command, Faction, Map, PlayerId, Refusal, Sim, Site, TICKS_PER_SECOND};
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const STARTING_MONEY: u32 = 1500;
@@ -83,9 +86,12 @@ fn other_buildings_take_a_little_land() {
 fn buildings_cost_money_and_earn_only_once_finished() {
     let mut sim = open_ground();
     let kind = "millstead".to_string();
+    let site = site(30, 28);
+    let builders = builder(&mut sim, US, site);
     let order = Command::Build {
+        builders,
         kind,
-        site: site(30, 28),
+        site,
     };
     sim.order(US, order);
     sim.step();
@@ -103,7 +109,13 @@ fn nobody_builds_what_they_cannot_pay_for() {
     let refusal = sim.can_build(US, "bridgehold", place);
     assert_eq!(refusal, Err(Refusal::TooExpensive));
     let kind = "bridgehold".to_string();
-    sim.order(US, Command::Build { kind, site: place });
+    let builders = builder(&mut sim, US, place);
+    let order = Command::Build {
+        builders,
+        kind,
+        site: place,
+    };
+    sim.order(US, order);
     sim.step();
     assert!(sim.buildings().is_empty());
     assert_eq!(sim.money(US), STARTING_MONEY);

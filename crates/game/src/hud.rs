@@ -555,6 +555,21 @@ impl Measure {
 
 /// How a battalion is, and what it has.
 fn description(sim: &Sim, battalion: &Battalion) -> String {
+    if battalion.is_builder() {
+        let Some(building) = battalion.works_on().and_then(|id| sim.building(id)) else {
+            return if battalion.is_idle_builder() {
+                "Nothing to do".into()
+            } else {
+                "On the way".into()
+            };
+        };
+        let does = if building.is_finished() {
+            "Repairs"
+        } else {
+            "Builds"
+        };
+        return format!("{does} {}", building.stats().name);
+    }
     let mood = if battalion.is_routed() {
         "Routed".into()
     } else {

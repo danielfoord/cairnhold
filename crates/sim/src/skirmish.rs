@@ -3,8 +3,8 @@
 use crate::{Faction, Map, Place, PlayerId, Sim, Vec2};
 
 impl Sim {
-    /// A match in the river valley. Players 0 and 1 have a fortress each and no
-    /// battalions, as in the source, where there are only builders besides.
+    /// A match in the river valley. Players 0 and 1 have a fortress and two
+    /// builders each, as in the source.
     pub fn skirmish(seed: u64, factions: [Faction; 2]) -> Self {
         Self::skirmish_in(Place::Valley, seed, factions)
     }
@@ -19,7 +19,7 @@ impl Sim {
         sim
     }
 
-    /// Adds a player with a fortress at their start. There are two.
+    /// Adds a player with a fortress and builders at their start. There are two.
     pub fn settle(&mut self, player: PlayerId, faction: Faction) {
         self.join(player, faction);
         let Some(&(east, north, turns)) = self.map.place().fortresses().get(usize::from(player.0))
@@ -32,6 +32,22 @@ impl Sim {
             return;
         };
         self.found_near(player, &kind, Vec2::from_ints(east, north), turns);
+        self.bring_builders(player, faction);
+    }
+
+    /// Adds the builders that a player's fortress starts with.
+    fn bring_builders(&mut self, player: PlayerId, faction: Faction) {
+        let mut own = self.buildings.iter().filter(|b| b.owner == player);
+        let mut kinds = self.data.battalions.values();
+        let kind = kinds.find(|stats| stats.builds && stats.faction == faction);
+        let (Some(fortress), Some(kind)) = (own.next(), kind.cloned()) else {
+            return;
+        };
+        let (middle, facing) = (fortress.position(), fortress.site.facing());
+        for (right, ahead) in fortress.stats.builders.clone() {
+            let at = middle + facing.right() * right + facing * ahead;
+            self.spawn(player, &kind, at, facing);
+        }
     }
 
     /// Adds what belongs to nobody. The players there are by then know about it.
@@ -137,7 +153,11 @@ mod tests {
                 let own: Vec<_> = own.collect();
                 assert!(own.len() == 1 && own[0].stats().haven);
                 let own = sim.battalions().iter().filter(|b| b.owner() == id);
-                assert_eq!(own.count(), 0);
+                assert!(
+                    own.clone()
+                        .all(|b| b.is_builder() && b.stats().faction == faction)
+                );
+                assert_eq!(own.count(), 2);
             }
             let free = sim.buildings().iter();
             let free = free.filter(|b| b.owner() == PlayerId::NOBODY).count();

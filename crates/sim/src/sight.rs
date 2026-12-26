@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, Cell, Chest, Claim, CommandPoints,
-    Faction, Forecast, Fx, GameData, Map, Player, PlayerId, PowerEffect, Projectile, Refusal, Sim,
-    Site, Vec2,
+    Battalion, BattalionId, Building, BuildingId, CELL_SIZE, CannotUpgrade, Cell, Chest, Claim,
+    CommandPoints, Faction, Forecast, Fx, GameData, Map, Player, PlayerId, PowerEffect, Projectile,
+    Refusal, Sim, Site, Vec2,
 };
 
 /// Ticks between looks around.
@@ -135,6 +135,15 @@ impl<'a> View<'a> {
         self.sim.claim_among(self.buildings(), kind, site)
     }
 
+    pub fn can_upgrade(&self, battalion: BattalionId, upgrade: &str) -> Result<(), CannotUpgrade> {
+        self.sim.can_upgrade(self.player, battalion, upgrade)
+    }
+
+    /// Where fortresses can be at the start. Everyone knows the map.
+    pub fn starts(&self) -> impl Iterator<Item = Vec2> + use<> {
+        crate::skirmish::starts()
+    }
+
     /// Whether the player has researched an upgrade.
     pub fn knows(&self, upgrade: &str) -> bool {
         self.sim.knows(self.player, upgrade)
@@ -227,6 +236,18 @@ impl Sim {
     pub(crate) fn keep_looking(&mut self) {
         if self.tick % LOOK_EVERY == 1 {
             self.look();
+        }
+    }
+
+    /// Lets all players know what belongs to nobody, as they know the map.
+    pub(crate) fn show_neutrals(&mut self) {
+        for player in self.players.values_mut() {
+            for building in &self.buildings {
+                if building.owner == PlayerId::NOBODY {
+                    let copy = building.clone();
+                    player.sight.remembered.insert(building.id, copy);
+                }
+            }
         }
     }
 

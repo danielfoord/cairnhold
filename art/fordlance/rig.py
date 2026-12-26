@@ -17,7 +17,7 @@ import bones  # noqa: E402
 from bones import TAU, about, ease, keys, solve_leg, step, wave  # noqa: E402
 
 # Metres covered in a cycle. The game plays these clips by distance, so that hooves
-# don't slide: see FORDLANCE in crates/game/src/riders.rs.
+# don't slide: see crates/game/src/riders.rs.
 GALLOP, WALK = 5.2, 1.5
 
 SIDE = {"FR": 1, "FL": -1, "HR": 1, "HL": -1}

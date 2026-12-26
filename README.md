@@ -90,23 +90,24 @@ disk. Later builds take seconds.
 
 ## Models
 
-The Rootstag comes from a high-detail Blender model of two million triangles, also
-used for promotional pictures. That file is the source of truth. It isn't here,
-because it is over GitHub's size limit: ask the repository owner for it. `build.py`
-in `art/rootstag` made its first version, with no outside assets, and `render.py`
-takes its pictures.
+The Fordlance and the Rootstag come from high-detail Blender models of two to three
+million triangles, also used for promotional pictures. Those files are the source of
+truth. They aren't here, because they are over GitHub's size limit: ask the repository
+owner for them. `build.py` in `art/fordlance` and `art/rootstag` made their first
+versions, with no outside assets, and `render.py` takes their pictures. What the
+scripts share is in `art` itself.
 
-`rig.py` has its skeleton and its animations, for any level of detail. The game plays
+Each `rig.py` has a skeleton and its animations, for any level of detail. The game plays
 walks and gallops by the metres covered, and starts a blow early enough to land when
 the simulation strikes. Those numbers are in `crates/game/src/riders.rs` too, and a test
 compares them.
 
-After changing the model or an animation, make the game's version again
-with Blender 5.3 on a Mac:
+After changing a model or an animation, make the game's version again with Blender 5.3
+on a Mac, here for the Fordlance:
 
 ```sh
-blender -b rootstag.blend -P art/rootstag/derive.py -- \
-  "$PWD/crates/game/assets/models/rootstag.glb"
+blender -b fordlance.blend -P art/fordlance/derive.py -- \
+  "$PWD/crates/game/assets/models/fordlance.glb"
 ```
 
 Working rules are in [AGENTS.md](AGENTS.md).

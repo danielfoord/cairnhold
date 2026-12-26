@@ -120,8 +120,8 @@ def coat_k(p):
     nose = np.clip((q[:, 1] - .36) / .14, 0, 1) * (p[:, 1] > .9)
     blaze = (np.abs(q[:, 0]) < (.020 + .012 * noise(p, 20)) * np.clip((.50 - q[:, 1]) / .08, 0, 1)) & (q[:, 2] > 0) & (q[:, 1] < .43 + .05 * noise(p, 30)) & (
         q[:, 1] > .02) & (p[:, 1] > 1.0)
-    sock = p[:, 2] < .30 + .05 * noise(p, 14)
-    return np.where(blaze | sock, 2.0, np.maximum(low, nose))
+    sock = np.clip((.285 + .05 * noise(p * [1, 1, .15], 60) - p[:, 2]) / .03, 0, 1)
+    return np.where(blaze, 2.0, np.maximum(low, nose) + sock * (p[:, 2] < .5))
 
 
 VEINS = [[(.262, .40, 1.44), (.300, .52, 1.28), (.290, .60, 1.12), (.25, .60, .98)],
@@ -159,10 +159,10 @@ for x, y in FEET:
     def shape(p, x=x, y=y):
         q = p - np.array([x, y, 0])
         z = q[..., 2]
-        r = .088 - .30 * np.clip(z, 0, .12)
-        d = np.hypot(q[..., 0], (q[..., 1] - .035 + z * .55) * .90) - r
-        d = d + .0012 * np.sin(z * 420)
-        d = smax(d, np.maximum(-z, z - .098 - q[..., 1] * .25), .012)
+        r = .069 - .22 * np.clip(z, 0, .12)
+        d = np.hypot(q[..., 0], (q[..., 1] - .022 + z * .50) * np.where(q[..., 1] > .02, .86, .98)) - r
+        d = d + .0004 * np.sin(z * 330 + 6 * noise(p, 14)) - .003 * np.exp(-((z - .080) / .008) ** 2)
+        d = smax(d, np.maximum(-z, z - .088 - q[..., 1] * .30), .012)
         return smax(d, -(np.hypot(q[..., 0], (q[..., 1] + .055) * .8) - .024 - .02 * (z < .03)), .01)
     carve((x - .13, y - .15, -.02), (x + .13, y + .17, .15), .0028, shape, hoof)
 say("horse")
@@ -174,20 +174,33 @@ def strand(points, r, tone, sides=4, step=.022):
     hair.tube(points, [r, r, r * .8, r * .12], sides=sides, step=step, ridge=0, k=tone)
 
 
-for x, y in FEET:  # Long hair over the hooves.
+for x, y in FEET:  # Long hair over the hooves, in locks.
     fore = y > 0
-    back = (.462 if fore else -.830)
-    for _ in range(330):
-        a = rng.normal() * 1.25  # 0 is behind.
-        z = pick(.12, .36) if abs(a) < .7 else pick(.10, .20)
+    back = .462 if fore else -.830
+
+    def leg(z):  # Middle of the leg at a height.
+        return np.array([x, back + .028 + np.clip(.20 - z, 0, .12) * .62, z])
+
+    for n in range(120):
+        a = rng.normal() * .75 if n < 70 else pick(-np.pi, np.pi)  # 0 is behind.
+        behind = np.cos(a) > .35
+        z0 = pick(.13, .37) if behind else pick(.105, .165)
         out = np.array([np.sin(a), -np.cos(a), 0])
-        leg = np.array([x, back + .028 + np.clip(.20 - z, 0, .1) * .55, z])
-        p = leg + out * .046
-        drop = min(z - .015, pick(.12, .22))
-        flare = pick(.035, .085) * (1.1 if abs(a) < 1 else .75)
-        strand([p, p + out * flare * .5 - [0, 0, drop * .25], p + out * flare - [0, 0, drop * .65],
-                p + out * flare * 1.08 + rng.normal(size=3) * [.012, .012, 0] - [0, 0, drop]],
-               pick(.0016, .0030), 2 + pick(0, 1), step=.03)
+        end = pick(.012, .07) if behind else pick(.030, .075)
+        z0 = min(z0, end + pick(.16, .26))
+        swell = pick(.030, .055) if behind else pick(.016, .030)
+        twist = rng.normal(size=3) * [.012, .012, 0]
+        for _ in range(17):
+            z = z0 + rng.normal() * .012
+            b = a + rng.normal() * .16
+            o = np.array([np.sin(b), -np.cos(b), 0])
+            root = leg(z) + o * (.034 + .010 * (z < .2))
+            stray = rng.normal(size=3) * .005
+            low_ = leg(end)
+            strand([root, leg(z * .7 + end * .3) + o * (.050 + swell * .45) + stray,
+                    leg(z * .3 + end * .7) + out * (.054 + swell) + twist * .5 + stray,
+                    low_ + out * (.052 + swell * 1.05) + twist + stray * .4], pick(.0008, .0016),
+                   2 + pick(0, 1), step=.028)
 
 DOCK = np.array([0, -.965, 1.40])
 hair.tube([DOCK + [0, .10, .03], DOCK, DOCK + [0, -.07, -.09], DOCK + [0, -.09, -.24]],
@@ -482,13 +495,13 @@ for side in (-1, 1):
 # --- Rider: where the joints are -------------------------------------------
 
 J = {name: np.array(at, float) for name, at in {
-    "pelvis": (0, -.12, 1.70), "chest": (0, -.10, 2.02), "neck": (0, -.095, 2.22),
-    "head": (0, -.065, 2.360),
-    "R_shoulder": (.232, -.105, 2.115), "R_elbow": (.425, -.215, 1.860), "R_hand": (.448, .070, 1.800),
-    "L_shoulder": (-.232, -.105, 2.115), "L_elbow": (-.400, -.150, 1.850),
-    "L_hand": (-.300, .120, 1.800),
-    "R_hip": (.130, -.110, 1.68), "R_knee": (.415, .150, 1.390), "R_ankle": (.440, -.010, .950),
-    "R_toe": (.450, .185, .900)}.items()}
+    "pelvis": (0, -.12, 1.70), "chest": (0, -.10, 2.07), "neck": (0, -.095, 2.27),
+    "head": (0, -.055, 2.376),
+    "R_shoulder": (.222, -.110, 2.160), "R_elbow": (.372, -.205, 1.880), "R_hand": (.515, .050, 1.800),
+    "L_shoulder": (-.222, -.110, 2.160), "L_elbow": (-.335, -.140, 1.870),
+    "L_hand": (-.300, .115, 1.800),
+    "R_hip": (.125, -.110, 1.69), "R_knee": (.405, .150, 1.400), "R_ankle": (.425, -.020, .965),
+    "R_toe": (.455, .180, .955)}.items()}
 for name in ("hip", "knee", "ankle", "toe"):
     J["L_" + name] = J["R_" + name] * [-1, 1, 1]
 
@@ -497,25 +510,26 @@ for name in ("hip", "knee", "ankle", "toe"):
 
 def torso(p):
     m = H.mirrored(p)
-    d = smin(egg(p, (0, -.090, 2.035), (.195, .148, .190)), egg(p, (0, -.115, 1.83), (.152, .122, .150)), .06)
-    d = smin(d, egg(m, (.10, -.125, 2.09), (.115, .100, .085)), .05)
-    keel = rod(p, (0, .038, 2.10), (0, .040, 1.88), .008, .014)
+    d = smin(egg(p, (0, -.092, 2.060), (.188, .138, .205)), egg(p, (0, -.112, 1.84), (.158, .118, .170)), .09)
+    d = smin(d, egg(m, (.105, -.120, 2.135), (.110, .092, .080)), .06)
+    d = smin(d, egg(m, (.075, -.010, 2.075), (.085, .050, .085)), .07)
+    keel = rod(p, (0, .030, 2.14), (0, .030, 1.88), .006, .012)
     d = smin(d, keel, .055)
     fan = np.arctan2(p[..., 0], p[..., 2] - 1.70)
-    flute = .0036 * np.cos(fan * 34) * np.clip((p[..., 2] - 1.83) / .1, 0, 1) * np.clip(
-        (2.13 - p[..., 2]) / .06, 0, 1) * (np.abs(p[..., 0]) > .012)
+    flute = .0022 * np.cos(fan * 34) * np.clip((p[..., 2] - 1.83) / .1, 0, 1) * np.clip(
+        (2.18 - p[..., 2]) / .06, 0, 1) * (np.abs(p[..., 0]) > .012)
     return d - flute
 
 
-carve((-.25, -.30, 1.70), (.25, .12, 2.24), .0028,
-      lambda p: smax(torso(p), smax(1.755 - p[..., 2], p[..., 2] - 2.175, .01), .008), plate)
-for z, off in [(1.762, .004), (2.160, .002)]:
+carve((-.25, -.30, 1.70), (.25, .12, 2.29), .0028,
+      lambda p: smax(torso(p), smax(1.755 - p[..., 2], p[..., 2] - 2.225, .01), .008), plate)
+for z, off in [(1.762, .004), (2.210, .002)]:
     carve((-.25, -.30, z - .03), (.25, .12, z + .03), .0026,
           lambda p: np.hypot(torso(p) - off, p[..., 2] - z) - .0085, brass)
 # A band of waves across the breast.
 for n in range(2):
     x = np.linspace(-.150, .150, 90)
-    z = 2.085 - n * .020 + .0065 * np.sin(x * 105 + n * 1.5)
+    z = 2.140 - n * .020 + .0065 * np.sin(x * 105 + n * 1.5)
     o = np.c_[x, 0 * x - .09, z]
     line = o + reach(torso, o, np.tile([0, 1.0, 0], (90, 1)), .001, .3)[:, None] * [0, 1.0, 0]
     brass.tube(line[::2], [.0028, .0028], sides=8, step=.005, ridge=0)
@@ -532,45 +546,38 @@ gap = lambda p: smax(smax(p[..., 2] - 1.772, 1.618 + .05 * np.clip(np.abs(p[...,
                           .004), .035 - np.hypot(p[..., 0], (p[..., 2] - 1.605) * .55) * (p[..., 1] > -.1)
                      - 9 * (p[..., 1] <= -.1), .004)
 armour((-.32, -.40, 1.58), (.32, .16, 1.80), .0030, skirt, gap, plate, brass, .0035, .0060)
-collar = lambda p: rod(p, (0, -.108, 2.12), (0, -.088, 2.30), .098, .083) - lames(2.32 - p[..., 2], .036, .008)
-armour((-.14, -.24, 2.10), (.14, .06, 2.34), .0028, collar,
-       lambda p: np.maximum(2.13 - p[..., 2], p[..., 2] - 2.295), plate, brass, .0035, .0055)
+collar = lambda p: rod(p, (0, -.108, 2.17), (0, -.088, 2.33), .096, .076) - lames(2.35 - p[..., 2], .036, .008)
+armour((-.14, -.24, 2.15), (.14, .06, 2.37), .0028, collar,
+       lambda p: np.maximum(2.18 - p[..., 2], p[..., 2] - 2.315), plate, brass, .0035, .0055)
 
 
-def limb(a, b, ra, rb, part=plate, voxel=.0030, flute=0, ends=(0, 0), edges=True, squash=None):
-    """A tube of plate from one joint towards the next."""
-    x, y, axis = frame(b - a)
+def limb(a, b, front, profile, ends=(0, 0), part=plate, voxel=.0028, ridge=0.0, flute=0.0):
+    """Plate around a limb. `profile` has rows of (along, front, back, side) radii, so that
+    muscle can bulge on one side only."""
+    axis = unit(b - a)
+    fore = unit(np.array(front, float) - axis * (np.array(front, float) @ axis))
+    across = np.cross(axis, fore)
     long = np.linalg.norm(b - a)
+    table = np.array(profile, float)
+    fine = np.linspace(table[0, 0], table[-1, 0], 80)
+    table = np.c_[fine, blur(np.stack([np.interp(fine, table[:, 0], c) for c in table[:, 1:].T], 1), 0, 40)]
 
-    def shape(p):
+    def surface(p):
         q = p - a
-        s = q @ axis
-        u, v = q @ x, q @ y
-        r = ra + (rb - ra) * np.clip(s / long, 0, 1) + (squash(s / long) if squash else 0)
-        d = np.hypot(u, v) - r
-        if flute:
-            d = d - .0024 * np.cos(np.arctan2(v, u) * flute)
-        return smax(d * .95, np.maximum(ends[0] * long - s, s - ends[1] * long), .006)
+        along_ = q @ axis / long
+        u, v = q @ across, q @ fore
+        f_, b_, w = (np.interp(along_, table[:, 0], c) for c in table[:, 1:].T)
+        deep = b_ + (f_ - b_) / (1 + np.exp(-np.clip(v / .012, -30, 30)))
+        d = (np.hypot(u / w, v / deep) - 1) * np.minimum(w, deep)
+        d = d - ridge * np.exp(-np.abs(u) / .012) * (v > 0)
+        return d - flute * np.cos(np.arctan2(u, v) * 12) * np.clip(v / .03, 0, 1)
 
-    pad = max(ra, rb) + .03
-    carve(np.minimum(a, b) - pad, np.maximum(a, b) + pad, voxel, shape, part)
-    if edges:
-        for e in ends:
-            r = ra + (rb - ra) * e + (squash(e) if squash else 0)
-            th = np.linspace(0, TAU, 41)
-            ring = a + axis * long * e + (x * np.cos(th)[:, None] + y * np.sin(th)[:, None]) * r
-            brass.tube(ring, [.0055, .0055], sides=10, step=.006, ridge=0)
-
-
-def cap(at, axis, out, size, count, pitch, voxel=.0028):
-    """Round lames over a joint, stepping along `axis`, open on the side away from `out`."""
-    axis, out = unit(np.array(axis, float)), unit(np.array(out, float))
-    size = np.array(size, float)
-    surface = lambda p: egg(p, at, size) - lames((p - at) @ axis + pitch * 8, pitch, .009)
-    region = lambda p: np.maximum(np.abs((p - at) @ axis) - count * pitch / 2,
-                                  -.10 * size.min() - (p - at) @ out)
-    pad = size.max() + .04
-    armour(at - pad, at + pad, voxel, surface, region, plate, brass, .0035, .0060)
+    pad = table[:, 1:].max() + .03
+    low_, high_ = np.minimum(a, b) - pad, np.maximum(a, b) + pad
+    region = lambda p: np.maximum(ends[0] - (p - a) @ axis / long, (p - a) @ axis / long - ends[1]) * long
+    carve(low_, high_, voxel, lambda p: smax(surface(p), region(p), .004), part)
+    for e in ends:
+        carve(low_, high_, .0026, lambda p: np.hypot(surface(p) - .001, (p - a) @ axis - e * long) - .0052, brass)
 
 
 def wing(at, out, up, r):
@@ -595,52 +602,125 @@ for s, side in (("R", 1), ("L", -1)):
     hip, knee, ankle, toe = (J[f"{s}_{n}"] for n in ("hip", "knee", "ankle", "toe"))
     down = unit(elbow - shoulder)
     out = unit(np.array([side, -.05, .55]))
-    cap(shoulder + [side * .012, 0, -.004], -down, out, (.128, .136, .118), 5, .040)
-    limb(shoulder, elbow, .064, .054, flute=14, ends=(.30, .84))
-    limb(elbow, hand, .060, .040, flute=16, ends=(.18, .80), squash=lambda u: .008 * np.sin(np.pi * u))
-    cap(elbow, unit(hand - elbow) - down, -unit(hand - elbow) - down * -1 + [side * .5, 0, 0],
-        (.069, .069, .069), 3, .034)
-    wing(elbow + np.array([side * .058, 0, .0]), (side, -.10, .15), hand - shoulder, .066)
-    chain([shoulder + down * .02, elbow, elbow + (hand - elbow) * .9], [.054, .047, .034], k=30, sides=32)
-    # Gauntlet: a flared cuff and lames over the hand.
+    # Shoulder: one broad plate, and lames that follow the arm down.
+    outer = unit(out - down * (out @ down))
+    for n, (at_, size) in enumerate([(.140, .072), (.112, .080), (.082, .089), (.050, .098)]):
+        top = shoulder + down * at_
+        shell = lambda p: egg(p - top, (0, 0, 0), (size, size * 1.05, .085))
+        armour(top - .13, top + .13, .0026, shell,
+               lambda p: smax((p - top) @ down - .026, -.030 - (p - top) @ outer, .01), plate,
+               brass if n == 0 else None, .0030, .0050)
+    top = shoulder + np.array([side * .004, 0, .004])
+    shell = lambda p: egg(p - top, (0, 0, 0), (.112, .132, .092)) - .006 * np.exp(
+        -np.abs((p - top)[..., 1]) / .010)
+    armour(top - .19, top + .19, .0028, shell,
+           lambda p: smax(smax((p - top) @ down - .050, -.050 - (p - top) @ outer, .02),
+                          .060 - side * p[..., 0] + 0 * p[..., 1], .02), plate, brass, .0035, .0060)
+    front = hand - elbow
+    limb(shoulder, elbow, front, [(0, .056, .052, .052), (.4, .060, .054, .052), (.7, .052, .052, .049),
+                                  (1, .044, .046, .046)], (.42, .88))
+    limb(elbow, hand, -down, [(0, .046, .046, .046), (.22, .053, .050, .056), (.5, .046, .044, .048),
+                              (.8, .034, .034, .038), (1, .030, .030, .034)], (.15, .80), ridge=.003)
+    bend = unit(-unit(hand - elbow) + down)
+    tip = elbow + bend * .010
+    point = lambda p: smin(egg(p, tip, (.056, .056, .056)), rod(p, tip, tip + bend * .058, .030, .008), .035)
+    armour(tip - .11, tip + .11, .0024, point, lambda p: -.012 - (p - tip) @ bend, plate, brass, .0032, .0050)
+    wing(elbow + np.array([side * .050, 0, .0]) - bend * .012, (side, -.10, .15), -bend, .046)
+    chain([shoulder + down * .02, elbow, elbow + (hand - elbow) * .9], [.047, .041, .029], k=28, sides=32)
+    # Gauntlet: a flared cuff.
     way = unit(hand - elbow)
-    lathe(plate, hand - way * .125, way, [(-.045, .068), (-.043, .071), (0, .054), (.045, .043), (.07, .040)],
-          44, wave=lambda th: .03 * np.cos(th * 12))
-    lathe(brass, hand - way * .125, way, [(-.050, .066), (-.050, .074), (-.040, .073), (-.040, .066)], 44)
-    # Thigh, knee, shin and foot.
-    limb(hip, knee, .108, .080, flute=16, ends=(.12, .84))
-    cap(knee, unit(ankle - knee) + unit(knee - hip) * .3, np.array([side * .30, 1, .35]), (.086, .090, .086), 4, .036)
-    wing(knee + np.array([side * .076, -.012, 0]), (side, .05, .1), (0, 1, .5), .080)
-    limb(knee, ankle, .074, .050, flute=14, ends=(.14, .95),
-         squash=lambda u: .012 * np.sin(np.pi * np.clip(u * 1.2, 0, 1)))
-    for a, b, ra, rb in ((hip, knee, .092, .066), (knee, ankle, .062, .038)):
-        chain([a, (a + b) / 2, b], [ra, (ra + rb) / 2, rb], k=42, sides=32)
-    way = unit(toe - ankle)
+    lathe(plate, hand - way * .115, way, [(-.055, .056), (-.053, .058), (0, .044), (.040, .036), (.065, .036)], 44)
+    lathe(brass, hand - way * .115, way, [(-.059, .055), (-.059, .061), (-.050, .060), (-.050, .055)], 44)
+    # Thigh, and a shin with a calf behind it.
+    limb(hip, knee, (0, .4, 1), [(0, .100, .092, .096), (.3, .100, .094, .094), (.65, .083, .078, .078),
+                                 (.88, .066, .064, .064), (1, .060, .060, .060)], (.14, .86), flute=.0014)
+    limb(knee, ankle, (side * .12, 1, 0), [(0, .056, .054, .054), (.12, .054, .064, .058), (.32, .053, .080, .064),
+                                           (.55, .049, .066, .055), (.8, .042, .042, .041),
+                                           (1, .044, .042, .040)], (.13, .97), ridge=.005)
+    for a, b, ra, rb in ((hip, knee, .084, .054), (knee, ankle, .048, .034)):
+        chain([a, (a + b) / 2, b], [ra, (ra + rb) / 2, rb], k=40, sides=32)
+    # Knee: a cup that comes to a ridge, with a lame above and one below.
+    thigh, shin = unit(knee - hip), unit(ankle - knee)
+    bend = unit(thigh - shin)
+    line = unit(thigh + shin)
+    cross = np.cross(bend, line)
+    for way, size, off in ((-thigh, .070, .052), (shin, .064, .050)):
+        at_ = knee + way * off
+        armour(at_ - .12, at_ + .12, .0026, lambda p: np.linalg.norm(
+            (p - at_) - ((p - at_) @ way)[..., None] * way, axis=-1) - size - .10 * -((p - at_) @ way),
+            lambda p: np.maximum(np.abs((p - at_) @ way) - .020, .004 - (p - at_) @ bend), plate, None, .0028)
 
-    def foot(p, ankle=ankle, toe=toe, way=way):
-        s = (p - ankle) @ way
-        d = rod(p, ankle - way * .035 - [0, 0, .010], toe - [0, 0, .018], .052, .026, (1, 1, .85))
-        d = smin(d, rod(p, ankle + [0, 0, .04], ankle - [0, 0, .02], .049, .050), .03)
-        d = smin(d, rod(p, toe - [0, .02, .018], toe + way * .055 - [0, 0, .014], .020, .003), .02)
-        return smax(d - lames(s + .2, .032, .006), ankle[2] - .062 - p[..., 2] - s * .24, .006)
+    def cup(p):
+        q = p - knee
+        u, v, w = q @ cross, q @ line, q @ bend
+        d = egg(np.stack([u, v, w], -1), (0, 0, 0), (.066, .074, .074))
+        return d - .010 * np.exp(-np.abs(u) / .014) * np.clip(w / .04, 0, 1)
 
-    carve(np.minimum(ankle, toe) - .10, np.maximum(ankle, toe) + .10, .0026, foot, plate)
+    armour(knee - .12, knee + .12, .0024, cup, lambda p: smax(.002 - (p - knee) @ bend,
+           np.abs((p - knee) @ line) - .056, .01), plate, brass, .0034, .0050)
+    wing(knee + np.array([side * .062, 0, 0]) - bend * .008, (side, .05, .1), -bend, .052)
+
+    # Foot: a long, low shape on a leather sole. Along it, across it, and up from the sole.
+    ahead = unit((toe - ankle) * [1, 1, 0])
+    beside = np.cross(ahead, [0, 0, 1.0])
+    ground = ankle[2] - .092
+
+    def local(p):
+        q = p - ankle
+        return q @ ahead, q @ beside, p[..., 2] - ground
+
+    LONG = [-.068, -.050, -.020, .030, .080, .130, .175, .210, .238]
+    WIDE_ = [.012, .029, .036, .037, .043, .048, .044, .031, .006]
+    HIGH = [.030, .066, .100, .108, .084, .062, .048, .036, .018]
+
+    def foot(p):
+        s, w, h = local(p)
+        wide, high = np.interp(s, LONG, WIDE_), np.interp(s, LONG, HIGH)
+        up = np.maximum(h, 0)
+        d = ((np.abs(w) / wide) ** 2.3 + (up / high) ** 2.3) ** (1 / 2.3) - 1
+        d = d * np.minimum(wide, high) * .8
+        d = smin(d, rod(p, ankle + [0, 0, .06], ankle + [0, 0, -.012], .043, .041), .025)
+        d = d - np.where(s > .025, lames(s, .030, .0038), 0) - .003 * np.exp(-np.abs(w) / .008) * (s > .03)
+        return smax(smax(d, -h, .004), np.maximum(-.070 - s, s - .240), .004)
+
+    def sole(p):
+        s, w, h = local(p)
+        wide = np.interp(s, LONG, WIDE_) + .003
+        heel = -.026 + .014 * np.clip((s - .000) / .012, 0, 1)
+        return smax(np.maximum(np.abs(w) - wide, np.maximum(-.068 - s, s - .236)) * .8,
+                    np.maximum(h - .003, heel - h), .003)
+
+    lo, hi = ankle + ahead * .09 - [.17, .20, .13], ankle + ahead * .09 + [.17, .20, .10]
+    carve(lo, hi, .0022, foot, plate)
+    carve(lo, hi, .0026, sole, leather)
+    # Spur, with a star that turns.
+    heel = ankle + [0, 0, -.045]
+    brass.tube([heel + ahead * .012 + beside * .044, heel - ahead * .045 + beside * .034, heel - ahead * .070,
+                heel - ahead * .045 - beside * .034, heel + ahead * .012 - beside * .044], [.0055, .0055], sides=10,
+               step=.005, ridge=0, wide=((0, 0, 1), 1.6))
+    star = heel - ahead * .118 + [0, 0, .006]
+    brass.tube([heel - ahead * .070, star], [.0055, .0040], sides=10, ridge=0)
+    for a in np.linspace(0, TAU, 8, endpoint=False):
+        brass.tube([star, star + (ahead * np.cos(a) + np.array([0, 0, 1]) * np.sin(a)) * .022], [.0048, .0008],
+                   sides=6, step=.006, ridge=0)
     # Stirrup and its strap.
-    under = (ankle * .42 + toe * .58) - [0, 0, .062]
-    loop = under + np.array([(-.062, 0, 0), (.062, 0, 0), (.066, 0, .07), (.035, -.012, .150), (0, -.018, .172),
-                             (-.035, -.012, .150), (-.066, 0, .07), (-.062, 0, 0)])
-    brass.tube(loop, [.0085, .0085], sides=12, step=.006, ridge=0, wide=((0, 1, 0), 1.8))
-    brass.tube([loop[0], loop[1]], [.010, .010], sides=12, ridge=0, wide=((0, 1, 0), 3.2))
-    strap([loop[4], [side * .435, .05, 1.20], [side * .375, -.02, 1.44], [side * .25, -.05, 1.60]], .017, (0, 1, 0))
+    under = ankle + ahead * .105
+    under[2] = ground - .018
+    loop = under + np.array([(-.060, 0, 0), (.060, 0, 0), (.066, 0, .06), (.040, -.012, .135), (0, -.018, .160),
+                             (-.040, -.012, .135), (-.066, 0, .06), (-.060, 0, 0)])
+    brass.tube(loop, [.0065, .0065], sides=12, step=.006, ridge=0, wide=((0, 1, 0), 1.8))
+    brass.tube([loop[0], loop[1]], [.022, .022], sides=12, ridge=0, wide=((0, 1, 0), 4.0))
+    strap([loop[4], [side * .400, .06, 1.20], [side * .345, -.02, 1.44], [side * .25, -.05, 1.60]], .017, (0, 1, 0))
 say("limbs")
 
 # --- Rider: helm -----------------------------------------------------------
 
 C = J["head"]
+HELM = .89
 
 
 def bowl(p):
-    q = p - C
+    q = (p - C) / HELM
     d = egg(q, (0, -.005, .028), (.112, .134, .132))
     comb = smax(np.abs(q[..., 0]) - .004, np.hypot(q[..., 1] + .005, q[..., 2] - .010) - .172, .003)
     fan = np.arctan2(q[..., 0], q[..., 1])
@@ -649,7 +729,7 @@ def bowl(p):
 
 
 def brim(p):
-    q = p - C
+    q = (p - C) / HELM
     rho = np.hypot(q[..., 0] / .94, q[..., 1] - .008)
     droop = .016 - .30 * np.clip(rho - .105, 0, 1) - 1.1 * np.clip(rho - .105, 0, 1) ** 2
     droop = droop + .030 * np.clip(np.abs(q[..., 1]) / .25, 0, 1) ** 2
@@ -657,7 +737,7 @@ def brim(p):
 
 
 def face_guard(p):  # Comes to a point, like a beak.
-    q = p - C
+    q = (p - C) / HELM
     d = egg(q, (0, .008, -.060), (.102, .124, .128))
     d = smin(d, rod(q, (0, .120, -.030), (0, .108, -.130), .004, .012), .055)
     return d
@@ -668,11 +748,11 @@ carve(C - pad, C + pad, .0026, bowl, plate)
 carve(C - pad, C + pad, .0026,
       lambda p: smax(np.abs(brim(p)[0]) - .0035, np.maximum(brim(p)[1] - .232, .085 - brim(p)[1]), .002), plate)
 carve(C - pad, C + pad, .0026, lambda p: np.hypot(brim(p)[0], brim(p)[1] - .232) - .0075, brass)
-carve(C - pad, C + pad, .0024, lambda p: np.hypot(bowl(p), p[..., 2] - C[2] - .022) - .0070, brass)
+carve(C - pad, C + pad, .0024, lambda p: np.hypot(bowl(p), p[..., 2] - C[2] - .022 * HELM) - .0070, brass)
 
 
 def visor_edge(p):
-    q = p - C
+    q = (p - C) / HELM
     x = np.abs(q[..., 0])
     d = smax(q[..., 2] + .030 + .10 * x, -.140 - q[..., 2], .004)
     for z in (-.062, -.080, -.098):  # Slots to breathe through.
@@ -681,11 +761,11 @@ def visor_edge(p):
     return d
 
 
-visor_rim = lambda p: smax((p - C)[..., 2] + .030 + .10 * np.abs(p[..., 0]), -.140 - (p - C)[..., 2], .004)
+visor_rim = lambda p: smax((p - C)[..., 2] / HELM + .030 + .10 * np.abs(p[..., 0]) / HELM, -.140 - (p - C)[..., 2] / HELM, .004)
 carve(C - pad, C + pad, .0022, lambda p: smax(np.abs(face_guard(p)) - .0035, visor_edge(p), .002), plate)
 carve(C - pad, C + pad, .0024, lambda p: np.hypot(face_guard(p), visor_rim(p)) - .0060, brass)
-carve(C - pad, C + pad, .0050, lambda p: egg(p - C, (0, .0, -.03), (.090, .108, .110)), dark)
-chain([C - [0, .02, .02], C - [0, .025, .10], C - [0, .03, .19]], [.088, .080, .080], k=46, sides=60)
+carve(C - pad, C + pad, .0050, lambda p: egg((p - C) / HELM, (0, .0, -.03), (.090, .108, .110)), dark)
+chain([C - [0, .02, .02], C - [0, .025, .10], C - [0, .03, .19]], [.082, .082, .090], k=46, sides=60)
 
 
 def plume(root, path, wide, barbs, tone, part=feather):
@@ -706,7 +786,7 @@ def plume(root, path, wide, barbs, tone, part=feather):
                       ridge=0, k=tone + pick(-.12, .12))
 
 
-TOP = C + [0, -.085, .125]
+TOP = C + np.array([0, -.085, .125]) * HELM
 lathe(brass, TOP, [0, -.5, 1], [(-.03, .017), (.012, .015), (.022, .020), (.034, .015), (.04, .004)], 28)
 plume(TOP, [(0, 0, .02), (.010, -.07, .17), (.018, -.24, .29), (.030, -.46, .30), (.035, -.66, .20)], .062, 170, .85)
 plume(TOP, [(0, 0, .02), (-.02, -.09, .12), (-.05, -.24, .20), (-.08, -.42, .19), (-.10, -.56, .09)], .055, 150, .80)
@@ -719,7 +799,7 @@ say("helm")
 
 # --- Lance -----------------------------------------------------------------
 
-LANCE = unit(np.array([.030, .105, 1.0]))
+LANCE = unit(np.array([.004, .105, 1.0]))
 GRIP = J["R_hand"] + [.012, .030, 0]
 
 
@@ -761,8 +841,8 @@ for n in range(4):
     plate.tube(ring, [.0125, .0138, .0130, .0105], sides=14, step=.004, ridge=.05)
 for s_, at in (("R", J["R_hand"]), ("L", J["L_hand"])):
     way = unit(at - J[s_ + "_elbow"])
-    q = at - way * .012 + (np.array([.012, -.020, 0]) if s_ == "R" else 0)
-    carve(q - .09, q + .09, .0024, lambda p: egg(p, q, (.040, .050, .046)) - lames((p - q) @ way + .2, .020, .005), plate)
+    q = at - way * .012 + (np.array([.0, -.012, 0]) if s_ == "R" else 0)
+    carve(q - .09, q + .09, .0024, lambda p: egg(p, q, (.036, .046, .043)) - lames((p - q) @ way + .2, .020, .005), plate)
 for n in range(4):  # The left hand holds the reins.
     o = J["L_hand"] + [.0, .030, .034 - n * .022]
     plate.tube([o + [-.030, -.02, 0], o + [-.022, .030, 0], o + [.016, .036, 0], o + [.026, .0, 0]], [.0125, .0135, .0125, .010],
@@ -860,7 +940,7 @@ say("shield")
 
 # --- Cloak -----------------------------------------------------------------
 
-path = spline([(-.215, 2.165), (-.275, 2.06), (-.345, 1.93), (-.455, 1.825), (-.62, 1.775), (-.82, 1.735), (-1.00, 1.62),
+path = spline([(-.215, 2.215), (-.270, 2.09), (-.345, 1.93), (-.455, 1.825), (-.62, 1.775), (-.82, 1.735), (-1.00, 1.62),
                (-1.11, 1.42), (-1.17, 1.20)], 170)
 wide = np.interp(np.linspace(0, 1, 170), [0, .15, .35, .6, .8, 1], [.205, .25, .33, .41, .45, .47])
 u = np.linspace(-1, 1, 190)
@@ -914,7 +994,7 @@ def horse_coat():
     c = s.mix(dapple, c, (.150, .058, .024))
     c = s.mix(s.ramp(hairs, (.35, .45), (.6, 0.)), c, (.020, .007, .004))
     c = s.mix(s.math("MINIMUM", k, 1.), c, (.008, .006, .005))
-    c = s.mix(s.math("GREATER_THAN", k, 1.5), c, (.58, .53, .44))
+    c = s.mix(s.ramp(s.math("SUBTRACT", k, 1.), (.15, 0.), (.85, 1.)), c, (.50, .45, .37))
     c = s.mix(s.ramp(s.cavity(.05), (.2, .8), (.85, 0.)), c, (.010, .005, .003))
     s.set(Base_Color=c, Roughness=s.ramp(hairs, (.3, .40), (.7, .58)), Sheen_Weight=.12, Sheen_Roughness=.4,
           Specular_IOR_Level=.4)
@@ -926,7 +1006,7 @@ def hairy():
     s = Shader("Hair")
     k = s.attr("k")
     dark_ = s.ramp(k, (0., (.010, .006, .005)), (1., (.034, .018, .011)))
-    pale = s.ramp(s.math("SUBTRACT", k, 2.), (0., (.44, .38, .29)), (1., (.76, .70, .60)))
+    pale = s.ramp(s.math("SUBTRACT", k, 2.), (0., (.34, .29, .22)), (1., (.62, .56, .47)))
     s.set(Base_Color=s.mix(s.math("GREATER_THAN", k, 1.5), dark_, pale), Roughness=.42, Sheen_Weight=.15)
     return s.m
 

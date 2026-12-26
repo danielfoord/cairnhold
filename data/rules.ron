@@ -2,6 +2,9 @@
 // docs/balance.md.
 (
     starting_money: 1500,
+    // What each farm earns, in percent, when a player has 1, 2, 3 and so on. The last is
+    // for all numbers above.
+    farms: [100, 100, 100, 95, 90, 85, 80, 75, 71, 68, 66],
     // How many command points a player may use at first, and at most. Fortresses and
     // farms add to it: see buildings.ron.
     command_points: 100,

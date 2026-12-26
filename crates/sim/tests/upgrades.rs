@@ -76,7 +76,7 @@ fn research_once_then_buy_for_each_battalion() {
     let damage = |sim: &Sim, id| sim.battalion(id).unwrap().stats().attack.damage;
     assert_eq!(damage(&sim, a), Fx::from_int(40), "not ready yet");
     wait(&mut sim, 1);
-    assert_eq!(damage(&sim, a), Fx::from_int(80));
+    assert_eq!(damage(&sim, a), Fx::from_int(90));
     assert_eq!(damage(&sim, b), Fx::from_int(40), "not bought");
     assert_eq!(sim.money(US), 5200);
     assert!(sim.battalion(a).unwrap().has_better_weapons());
@@ -145,7 +145,7 @@ fn better_armour_lets_less_through() {
         let battalion = sim.battalion(id).unwrap();
         battalion.soldiers()[0].health.to_f32().round()
     });
-    assert_eq!(left, [115.0, 160.0]);
+    assert_eq!(left, [100.0, 150.0]);
     let armour = sim.battalion(plated).unwrap().stats().armour;
     assert_eq!(armour, Armour::HeavySoldier);
 }
@@ -172,10 +172,7 @@ fn burning_arrows_do_more() {
     };
     let (plain, burning) = (health_after(false), health_after(true));
     let lost = |left: f32| 8.0 * 600.0 - left;
-    assert!(
-        lost(burning) > 1.4 * lost(plain),
-        "{} against {}",
-        lost(burning),
-        lost(plain)
-    );
+    // 180% of 25 from an arrow, and a quarter of 32 from its flame.
+    let more = lost(burning) / lost(plain);
+    assert!((1.1..1.25).contains(&more), "{more} times as much");
 }

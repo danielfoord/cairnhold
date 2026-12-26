@@ -1,5 +1,7 @@
 //! Money: what players have, and what their buildings earn from the land.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use crate::{
@@ -88,14 +90,19 @@ impl Building {
         self.claim
     }
 
+    /// Whether it lives off the land.
+    fn is_farm(&self) -> bool {
+        self.stats.income.is_some() && !self.stats.haven && self.stats.outpost.is_none()
+    }
+
     /// What it earns each time, once it is finished.
     pub fn earns(&self) -> u32 {
         let income = self.stats.income.map_or(0, |income| income.amount);
-        if self.stats.outpost.is_some() {
-            // Tolls, whatever the land is like.
+        if !self.is_farm() {
+            // Whatever the land is like.
             return income;
         }
-        self.claim.of(income) * self.yields() / 100
+        self.claim.of(income * self.yields() * self.share) / 10_000
     }
 }
 
@@ -125,7 +132,36 @@ impl Sim {
         }
     }
 
+    /// What each farm of a player would earn with one more, in percent.
+    pub fn share_with_another(&self, player: PlayerId) -> u32 {
+        let own = |b: &&Building| b.owner == player && b.is_farm() && b.is_finished();
+        self.share_of(self.buildings.iter().filter(own).count() + 1)
+    }
+
+    fn share_of(&self, farms: usize) -> u32 {
+        let shares = &self.data.rules.farms;
+        shares[farms.clamp(1, shares.len()) - 1]
+    }
+
+    /// Lowers what farms earn for players who have many.
+    fn share_trade(&mut self) {
+        let mut farms: BTreeMap<PlayerId, usize> = BTreeMap::new();
+        for farm in self.buildings.iter().filter(|b| b.is_farm()) {
+            if farm.is_finished() {
+                *farms.entry(farm.owner).or_default() += 1;
+            }
+        }
+        let shares: BTreeMap<PlayerId, u32> = farms
+            .into_iter()
+            .map(|(owner, count)| (owner, self.share_of(count)))
+            .collect();
+        for building in &mut self.buildings {
+            building.share = shares.get(&building.owner).copied().unwrap_or(100);
+        }
+    }
+
     pub(crate) fn earn(&mut self) {
+        self.share_trade();
         for building in &mut self.buildings {
             let Some(income) = building.stats.income else {
                 continue;

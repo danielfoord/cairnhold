@@ -19,15 +19,22 @@ const HEALING: Fx = Fx::from_int(30);
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeroStats {
-    /// Seconds until a fallen hero is back.
-    pub return_time: Fx,
-    /// What that costs at the first level and at the last, in percent of the price. It
-    /// rises evenly between them.
-    pub return_cost: (u32, u32),
+    /// What it takes to bring them back once they have fallen, by their level.
+    pub returns: Vec<Return>,
     /// The first is where they start.
     pub levels: Vec<Level>,
     #[serde(default)]
     pub abilities: Vec<Ability>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Return {
+    /// The first level that it is for.
+    pub level: u32,
+    /// In percent of the price.
+    pub cost: u32,
+    pub seconds: Fx,
 }
 
 /// Damage and health are in percent of the hero's own.
@@ -129,14 +136,17 @@ impl HeroStats {
             ),
             (rising, "hero.levels", "must rise"),
             (
-                self.return_time > Fx::ZERO,
-                "hero.return_time",
-                "must be above 0",
+                self.returns.first().is_some_and(|r| r.level == 1)
+                    && self.returns.iter().all(|r| r.seconds > Fx::ZERO),
+                "hero.returns",
+                "must start at level 1 and take some time",
             ),
             (
-                self.return_cost.0 <= self.return_cost.1,
-                "hero.return_cost",
-                "must not fall with the level",
+                self.returns
+                    .windows(2)
+                    .all(|pair| pair[0].level < pair[1].level && pair[0].cost <= pair[1].cost),
+                "hero.returns",
+                "must go up in level, and not down in cost",
             ),
             (
                 self.abilities.iter().all(|a| (1..=last).contains(&a.level)),
@@ -163,10 +173,10 @@ impl HeroStats {
         reached.max(1) as u32
     }
 
-    fn return_percent(&self, level: u32) -> u32 {
-        let (first, last) = self.return_cost;
-        let steps = (self.levels.len() as u32).saturating_sub(1).max(1);
-        first + (last - first) * (level - 1) / steps
+    fn way_back(&self, experience: Fx) -> Return {
+        let level = self.level(experience);
+        let reached = self.returns.partition_point(|r| r.level <= level);
+        self.returns[reached.max(1) - 1]
     }
 }
 
@@ -257,7 +267,7 @@ impl Sim {
         let stats = self.data.battalions.get(kind)?;
         let back = self.fallen(player, kind).zip(stats.hero.as_ref());
         Some(back.map_or(stats.cost, |(experience, hero)| {
-            stats.cost * hero.return_percent(hero.level(experience)) / 100
+            stats.cost * hero.way_back(experience).cost / 100
         }))
     }
 
@@ -269,8 +279,10 @@ impl Sim {
     /// Seconds until a battalion ordered now is ready.
     pub(crate) fn train_time(&self, player: PlayerId, kind: &str) -> Option<Fx> {
         let stats = self.data.battalions.get(kind)?;
-        let back = self.fallen(player, kind).and(stats.hero.as_ref());
-        Some(back.map_or(stats.train_time, |hero| hero.return_time))
+        let back = self.fallen(player, kind).zip(stats.hero.as_ref());
+        Some(back.map_or(stats.train_time, |(experience, hero)| {
+            hero.way_back(experience).seconds
+        }))
     }
 
     /// Whether a player's hero is on the field or on their way there.
@@ -458,8 +470,9 @@ impl Sim {
     }
 
     pub(crate) fn reload_abilities(&mut self) {
-        for hero in self.battalions.iter_mut().filter(|b| b.is_hero()) {
-            hero.reloads.retain(|_, left| {
+        for battalion in &mut self.battalions {
+            battalion.dry();
+            battalion.reloads.retain(|_, left| {
                 *left -= 1;
                 *left > 0
             });

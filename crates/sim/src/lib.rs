@@ -39,14 +39,14 @@ use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
-pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site, TERRITORY};
+pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
-pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
+pub use data::{Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Venom};
 pub use economy::{Claim, Income};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
-pub use hero::{Ability, Effect, HeroStats, Led, Level};
+pub use hero::{Ability, Effect, HeroStats, Led, Level, Return};
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
 pub use neutral::{Chest, Hold, Lair, Outpost};
 pub use powers::{CannotUse, Power, PowerEffect, Ring, Zone};
@@ -242,6 +242,7 @@ impl Sim {
         self.ram();
         self.shoot();
         self.land();
+        self.sicken();
         self.run_powers();
         self.remove_dead();
         self.remove_fallen();
@@ -339,6 +340,16 @@ impl Sim {
             Command::SetStance { battalions, stance } => {
                 for battalion in self.chosen(player, &battalions) {
                     battalion.stance = stance;
+                }
+            }
+            Command::PoisonBlades { battalions } => {
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.poison_blades();
+                }
+            }
+            Command::SwapWeapons { battalions } => {
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.swap_weapons();
                 }
             }
             Command::Attack { battalions, target } => {

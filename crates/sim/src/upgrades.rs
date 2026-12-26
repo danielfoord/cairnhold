@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::{
-    Armour, Attack, Battalion, BattalionId, Building, BuildingId, DamageType, Faction, Fx,
+    Against, Armour, Attack, Battalion, BattalionId, Building, BuildingId, DamageType, Faction, Fx,
     PlayerId, Sim, TICKS_PER_SECOND,
 };
 
@@ -28,6 +28,9 @@ pub struct Gain {
     /// The new damage of their blows.
     #[serde(default)]
     pub attack: Option<Fx>,
+    /// Who takes more or less of those.
+    #[serde(default)]
+    pub against: Against,
     /// Damage by fire, on top of what their shots do.
     #[serde(default)]
     pub fire: Option<Fx>,
@@ -137,13 +140,17 @@ impl Battalion {
         };
         if let Some(damage) = gain.attack {
             self.stats.attack.damage = damage;
+            self.stats.against = gain.against;
         }
         if let Some(armour) = gain.armour {
             self.stats.armour = armour;
         }
-        if let (Some(damage), Some(ranged)) = (gain.fire, &mut self.stats.ranged) {
+        if let Some(damage) = gain.fire {
             let kind = DamageType::Flame;
-            ranged.fire = Some(Attack { damage, kind });
+            let bows = [&mut self.stats.ranged, &mut self.stats.stowed];
+            for bow in bows.into_iter().flatten() {
+                bow.fire = Some(Attack { damage, kind });
+            }
         }
         self.upgrades.insert(upgrade.into());
     }

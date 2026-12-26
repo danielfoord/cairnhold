@@ -73,6 +73,7 @@ disk. Later builds take seconds.
 - Graphics settings: F10, or the button in the corner
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
+- V changes between blades and bows, for those who carry both
 - Build: with nothing selected, pick from the list at the bottom right, then click. R turns the building,
   Shift places another, and Escape or a right click cancels.
 - Walls: pick Wall from the same list, then drag from one end to the other

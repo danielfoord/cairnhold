@@ -41,6 +41,15 @@ pub struct BattalionStats {
     pub health: Fx,
     pub armour: Armour,
     pub attack: Attack,
+    /// Who takes more or less of a blow.
+    #[serde(default)]
+    pub against: Against,
+    /// What a blow leaves in the one it hits.
+    #[serde(default)]
+    pub poison: Option<Poison>,
+    /// Poison that they can put on their blades for a while.
+    #[serde(default)]
+    pub venom: Option<Venom>,
     /// Metres at which a blow lands.
     pub reach: Fx,
     /// Seconds between blows.
@@ -63,6 +72,10 @@ pub struct BattalionStats {
     /// For archers and the like, who fight hand to hand only when they have to.
     #[serde(default)]
     pub ranged: Option<Ranged>,
+    /// What they can take in hand instead of what they fight with now: a bow, or blades
+    /// if they are shooting.
+    #[serde(default)]
+    pub stowed: Option<Ranged>,
     /// Whether the soldiers are the crew of an engine, which strikes or shoots once for
     /// all of them. With fewer hands it is slower.
     #[serde(default)]
@@ -76,6 +89,64 @@ pub struct BattalionStats {
     /// What each upgrade does for it, by the upgrades' names in the data.
     #[serde(default)]
     pub upgrades: BTreeMap<String, Gain>,
+}
+
+/// Poison for the blades of a battalion, which its player can have it use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Venom {
+    pub poison: Poison,
+    /// Seconds that the poison goes on for once they have better blades.
+    pub longer: Fx,
+    /// Their reach in the meantime.
+    pub reach: Fx,
+    /// Seconds that it stays on the blades.
+    pub lasts: Fx,
+    /// Seconds between uses.
+    pub reload: Fx,
+}
+
+/// The percentage of a blow's damage that it does to some, on top of what their armour
+/// makes of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Against {
+    /// Soldiers on foot who aren't heroes.
+    pub foot: u32,
+    pub heroes: u32,
+    pub buildings: u32,
+}
+
+impl Default for Against {
+    fn default() -> Self {
+        Self {
+            foot: 100,
+            heroes: 100,
+            buildings: 100,
+        }
+    }
+}
+
+impl Against {
+    /// The part that someone of a battalion takes.
+    pub(crate) fn part(self, stats: &BattalionStats) -> Fx {
+        let is_foot = stats.trample.is_none() && !stats.crewed && !stats.grounded;
+        let percent = match &stats.hero {
+            Some(_) => self.heroes,
+            None if is_foot => self.foot,
+            None => 100,
+        };
+        Fx::ratio(percent as i32, 100)
+    }
+}
+
+/// Harm that goes on after a blow. Another blow starts it again, and doesn't add to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Poison {
+    /// Health taken each second when all of it gets through.
+    pub damage: Fx,
+    pub seconds: Fx,
 }
 
 /// Shooting. Distances are in metres.
@@ -97,6 +168,9 @@ pub struct Ranged {
     /// one it was shot at.
     #[serde(default)]
     pub splash: Fx,
+    /// The same for walls and gates, if it is more.
+    #[serde(default)]
+    pub on_walls: Fx,
 }
 
 /// What is wrong with a data file, and where.
@@ -269,7 +343,14 @@ impl BattalionStats {
                 "must be above 0",
             )]
         });
-        let ranged = self.ranged.map(|ranged| {
+        let poison = self.poison.or(self.venom.map(|v| v.poison)).map(|poison| {
+            [(
+                poison.damage > Fx::ZERO && poison.seconds >= Fx::ONE,
+                "poison",
+                "must do some damage for at least a second",
+            )]
+        });
+        let ranged = self.ranged.or(self.stowed).map(|ranged| {
             [
                 (
                     ranged.attack.damage > Fx::ZERO,
@@ -302,6 +383,7 @@ impl BattalionStats {
             .into_iter()
             .chain(ranged.into_iter().flatten())
             .chain(morale)
+            .chain(poison.into_iter().flatten())
             .chain(trample.into_iter().flatten());
         match rules.into_iter().find(|(ok, ..)| !ok) {
             Some((_, field, rule)) => Err((field, rule)),

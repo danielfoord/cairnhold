@@ -19,8 +19,8 @@ use crate::{
 
 /// Metres that the ground under a building may rise or fall.
 const SLOPE: Fx = Fx::from_int(2);
-/// Metres around a building where its owner's enemies can't build.
-pub const TERRITORY: i32 = 30;
+/// Metres from the edge of the map within which nobody can build.
+const EDGE: i32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BuildingId(pub u32);
@@ -121,7 +121,6 @@ pub enum Refusal {
     BadGround,
     TooSteep,
     Occupied,
-    EnemyLand,
     SoldiersInTheWay,
     BlocksTheWay,
     TooExpensive,
@@ -140,6 +139,8 @@ pub struct Building {
     /// Ticks that it has been going up.
     pub(crate) built: u32,
     pub(crate) claim: Claim,
+    /// What it earns of its income, in percent. Less if its owner has many farms.
+    pub(crate) share: u32,
     /// Ticks since it last paid.
     pub(crate) earned_for: u32,
     pub(crate) queue: Vec<Training>,
@@ -172,7 +173,6 @@ impl fmt::Display for Refusal {
             Self::BadGround => "Needs open grass",
             Self::TooSteep => "Too steep",
             Self::Occupied => "Another building is in the way",
-            Self::EnemyLand => "Too close to an enemy building",
             Self::SoldiersInTheWay => "Soldiers are in the way",
             Self::BlocksTheWay => "Would block the only way through",
             Self::TooExpensive => "Not enough money",
@@ -405,6 +405,15 @@ fn ground_allows(map: &Map, size: (i32, i32), site: Site) -> Result<(), Refusal>
     Ok(())
 }
 
+fn is_near_edge(map: &Map, size: (i32, i32), site: Site) -> bool {
+    let (width, height) = (map.width() * CELL_SIZE, map.height() * CELL_SIZE);
+    site.cells(size).any(|cell| {
+        let (west, south) = (cell.x * CELL_SIZE, cell.y * CELL_SIZE);
+        let (east, north) = (width - west - CELL_SIZE, height - south - CELL_SIZE);
+        west.min(south).min(east).min(north) < EDGE
+    })
+}
+
 impl Sim {
     /// Whether a player may put a building there now, and if not, why.
     pub fn can_build(&self, player: PlayerId, kind: &str, site: Site) -> Result<(), Refusal> {
@@ -464,6 +473,10 @@ impl Sim {
         }
         let size = stats.size;
         ground_allows(&self.map, size, site)?;
+        // Walls may reach the edge, or they could never close anything off.
+        if !stats.is_barrier() && is_near_edge(&self.map, size, site) {
+            return Err(Refusal::OffMap);
+        }
         let replaced = self.replaced(player, stats, site);
         let is_free = |cell| !self.map.is_built_on(cell) || replaced.contains(&cell);
         if !site.cells(size).all(is_free) {
@@ -474,18 +487,6 @@ impl Sim {
         }
         if stats.stairs && !self.leads_up(player, size, site) {
             return Err(Refusal::NoWall);
-        }
-        let middle = site.middle(size);
-        let near_enemy = self.buildings.iter().any(|building| {
-            building.owner != player
-                // Or walls could be used to keep others from building anywhere.
-                && !building.stats.is_barrier()
-                && !building.stats.raised
-                && building.stats.outpost.is_none()
-                && building.site.distance(building.stats.size, middle) < Fx::from_int(TERRITORY)
-        });
-        if near_enemy && !stats.raised {
-            return Err(Refusal::EnemyLand);
         }
         let inside = |point: Vec2| site.distance(size, point) == Fx::ZERO;
         let stands_there =
@@ -572,6 +573,7 @@ impl Sim {
             site,
             built: 0,
             claim: Claim::default(),
+            share: 100,
             earned_for: 0,
             queue: Vec::new(),
             rally: None,

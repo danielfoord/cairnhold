@@ -14,13 +14,16 @@ pub(crate) const MUSTER: Fx = Fx::from_int(24);
 /// Battalions side by side there, and metres from one to the next.
 const ROW: i32 = 5;
 const ROOM: Fx = Fx::from_int(14);
+/// The same for those who swarm, who are stronger close together.
+const CLOSE: Fx = Fx::from_int(8);
 
 /// Strength that follows an army in the field, together. Fewer wait at home.
 const COMPANY: i64 = 800;
 /// Strength that it needs in addition after each attack that failed.
 const MORE: i64 = 600;
-/// Battalions that are enough for a lair.
-const FOR_A_LAIR: usize = 3;
+/// Strength that is enough for a lair, and battalions with which it gives up.
+const FOR_A_LAIR: i64 = 600;
+const TOO_FEW: usize = 2;
 /// Seconds that it stays at home after a retreat.
 const REST: u32 = 45;
 /// Metres from a building within which enemies threaten it.
@@ -77,7 +80,10 @@ pub(crate) fn strength(battalion: &Battalion) -> i64 {
     let price = i64::from(stats.cost.clamp(80, 1500));
     let left = battalion.soldiers().len() as i64;
     let rank = 10 + battalion.rank() as i64;
-    price * left * rank / (i64::from(stats.soldiers) * 10)
+    let many = battalion
+        .swarming()
+        .map_or(100, |swarm| i64::from(swarm.damage));
+    price * left * rank * many / (i64::from(stats.soldiers) * 1000)
 }
 
 pub(crate) fn total<'a>(battalions: impl Iterator<Item = &'a Battalion>) -> i64 {
@@ -358,11 +364,17 @@ impl Ai {
         let away = self.army.mission == Mission::Attack;
         let far = |b: &Battalion| own.iter().all(|&at| distance(at, b.position()) > THREAT);
         let serious = danger * 2 > ours;
+        let swarm = free.iter().copied().filter(|b| b.stats().swarm.is_some());
+        let swarm = middle_of(&swarm.collect::<Vec<_>>());
         free.retain(|battalion| {
             if away && far(battalion) && !serious {
                 return true;
             }
-            let at = battalion.position();
+            // A swarm stays together, so all of it goes for the same one.
+            let at = match swarm {
+                Some(middle) if battalion.stats().swarm.is_some() => middle,
+                _ => battalion.position(),
+            };
             let nearest = threats
                 .iter()
                 .min_by_key(|b| (distance(b.position(), at), b.id()));
@@ -398,7 +410,7 @@ impl Ai {
         let hopeless = habits.weighs && is_hopeless(ours, theirs);
         let least = match self.army.mission {
             Mission::Gather => 0,
-            Mission::Hunt(_) => FOR_A_LAIR - 1,
+            Mission::Hunt(_) => TOO_FEW,
             Mission::Attack => 2,
         };
         if self.army.mission != Mission::Gather && (hopeless || fighters < least) {
@@ -419,7 +431,7 @@ impl Ai {
         let full = points.used + 60 > points.allowed && whole >= habits.first_attack;
         if whole >= army.needs || full {
             army.mission = Mission::Attack;
-        } else if army.mission == Mission::Gather && fighters >= FOR_A_LAIR {
+        } else if army.mission == Mission::Gather && whole >= FOR_A_LAIR {
             let far = |b: &&Building| distance(b.position(), middle);
             let lairs = field.view.buildings().filter(|b| b.stats().lair.is_some());
             let near = lairs.filter(|b| far(b) <= Fx::from_int(90));
@@ -574,12 +586,20 @@ fn gather(
     wanted: &mut BTreeMap<BattalionId, Errand>,
 ) {
     let Some((home, facing)) = home else { return };
-    for (index, battalion) in free.iter().enumerate() {
+    let (swarm, others): (Vec<&Battalion>, Vec<&Battalion>) =
+        free.iter().partition(|b| b.stats().swarm.is_some());
+    // The swarm next to the fortress, and the others in front of it.
+    let deep = (swarm.len() as i32 + ROW - 1) / ROW;
+    let behind = MUSTER + CLOSE * Fx::from_int(deep);
+    let places = swarm.iter().enumerate().map(|place| (place, CLOSE, MUSTER));
+    let others = others.iter().enumerate();
+    let places = places.chain(others.map(|place| (place, ROOM, behind)));
+    for ((index, battalion), room, front) in places {
         // From the middle outwards: 0, 1, -1, 2, -2.
         let (row, place) = (index as i32 / ROW, index as i32 % ROW);
         let side = (place + 1) / 2 * if place % 2 == 0 { -1 } else { 1 };
-        let across = facing.right() * (ROOM * Fx::from_int(side));
-        let at = home + across + facing * (MUSTER + ROOM * Fx::from_int(row));
+        let across = facing.right() * (room * Fx::from_int(side));
+        let at = home + across + facing * (front + room * Fx::from_int(row));
         let at = field.view.map().nearest_open_point(at);
         wanted.insert(battalion.id(), Errand::Go(at));
     }

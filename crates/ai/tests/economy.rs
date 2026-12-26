@@ -148,3 +148,14 @@ fn it_has_farms_and_a_hall_before_its_hero() {
         }
     }
 }
+
+#[test]
+fn it_opens_more_halls_for_those_who_swarm() {
+    let mut sim = Sim::skirmish(1, [Faction::Valemark, Faction::HollowCourt]);
+    let mut players = [0, 1].map(|id| Ai::new(PlayerId(id), Skill::Hard));
+    play(&mut sim, &mut players, 180);
+    let own = sim.buildings().iter().filter(|b| b.owner() == PlayerId(1));
+    let dens = own.filter(|b| b.stats().trains.iter().any(|kind| kind == "mossbound"));
+    let dens = dens.filter(|b| !b.stats().haven).count();
+    assert!(dens >= 2, "{dens} halls train Mossbound");
+}

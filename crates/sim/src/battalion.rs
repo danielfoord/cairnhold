@@ -86,6 +86,8 @@ pub struct Battalion {
     /// While there is poison on their blades, the ticks left and their own reach.
     pub(crate) venomous: Option<(u32, Fx)>,
     pub(crate) stance: Stance,
+    /// Whether it is in a swarm that makes it stronger.
+    pub(crate) swarms: bool,
     /// Where it returns to after defending itself.
     pub(crate) post: Vec2,
     /// Where to go on to after a fight, for an attack-move.
@@ -192,6 +194,7 @@ impl Battalion {
             experience: Fx::ZERO,
             rank: 0,
             led: None,
+            swarms: false,
             fed: 0,
             fades: None,
             reloads: BTreeMap::new(),
@@ -348,7 +351,7 @@ impl Battalion {
 
     /// Metres walked in a tick.
     pub(crate) fn stride(&self) -> Fx {
-        let stride = self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32);
+        let stride = self.pace() / Fx::from_int(TICKS_PER_SECOND as i32);
         if self.routed {
             stride * Fx::ratio(6, 5)
         } else {
@@ -470,6 +473,10 @@ mod tests {
             attack_every: Fx::ONE,
             poison: None,
             venom: None,
+            from_behind: 0,
+            trample_behind: 0,
+            wide_back: false,
+            swarm: None,
             ranged: None,
             stowed: None,
             against: Default::default(),

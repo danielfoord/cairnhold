@@ -763,3 +763,72 @@ fn bounties_are_those_of_the_source() {
         assert_eq!(ours, Some(bounty), "{kind}");
     }
 }
+
+#[test]
+fn blows_from_behind_do_what_the_source_says() {
+    let data = GameData::builtin().unwrap();
+    // The `FlankingBonus` of their blades and pikes. Bows, heroes and engines have none.
+    for (unit, stats) in &data.battalions {
+        let has_bonus = [
+            "bridgeward",
+            "reedguard",
+            "fordlance",
+            "mossbound",
+            "thornhedge",
+            "rootstag",
+        ];
+        let expected = if has_bonus.contains(&unit.as_str()) {
+            50
+        } else {
+            0
+        };
+        assert_eq!(stats.from_behind, expected, "{unit}");
+        // `KnightCrush` and `SpiderRiderCrush`.
+        let trample = match unit.as_str() {
+            "fordlance" => 200,
+            "rootstag" => 350,
+            _ => 0,
+        };
+        assert_eq!(stats.trample_behind, trample, "{unit}");
+        // A `FrontAngle` of 180 instead of 270 degrees.
+        assert_eq!(stats.wide_back, unit == "reedguard", "{unit}");
+    }
+    // The `FlankedPenalty` of each armour.
+    for (armour, penalty) in [
+        (Armour::Soldier, 33),
+        (Armour::HeavySoldier, 50),
+        (Armour::Pikeman, 50),
+        (Armour::HeavyPikeman, 75),
+        (Armour::Archer, 50),
+        (Armour::HeavyArcher, 50),
+        (Armour::Rider, 50),
+        (Armour::HeavyRider, 50),
+        (Armour::Swarm, 33),
+        (Armour::HeavySwarm, 50),
+        (Armour::Brute, 50),
+        (Armour::HeavyBrute, 75),
+        (Armour::SwarmArcher, 50),
+        (Armour::HeavySwarmArcher, 50),
+        (Armour::BeastRider, 50),
+        (Armour::Champion, 0),
+        (Armour::Ram, 0),
+        (Armour::Thrower, 0),
+        (Armour::Giant, 0),
+        (Armour::Fortress, 0),
+    ] {
+        assert_eq!(armour.from_behind(), penalty, "{armour:?}");
+    }
+}
+
+#[test]
+fn swarms_are_those_of_the_source() {
+    // `LargeGroupBonusUpdate` of the goblins' hordes, and `MordorLargeGroupBonus`.
+    let data = GameData::builtin().unwrap();
+    for (unit, stats) in &data.battalions {
+        let swarm = stats
+            .swarm
+            .map(|s| (s.count, times(s.range, 10), s.damage, s.speed));
+        let can = ["mossbound", "burrcaster"].contains(&unit.as_str());
+        assert_eq!(swarm, can.then_some((100, 160, 150, 125)), "{unit}");
+    }
+}

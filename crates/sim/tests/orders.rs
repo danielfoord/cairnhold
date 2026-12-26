@@ -75,3 +75,29 @@ fn a_group_lines_up_without_crossing_over() {
         );
     }
 }
+
+#[test]
+fn a_large_group_stands_in_rows() {
+    let map = Map::from_drawing(&vec![".".repeat(80); 80]);
+    let mut sim = Sim::on_map(0, map);
+    let ids: Vec<_> = (0..9)
+        .map(|i| spawn(&mut sim, Vec2::from_ints(20 + 13 * i, 20)))
+        .collect();
+    let goal = Vec2::from_ints(80, 110);
+    march(&mut sim, &ids, goal);
+    let ends: Vec<Vec2> = ids
+        .iter()
+        .map(|id| sim.battalion(*id).unwrap().position())
+        .collect();
+    let spread = |along: fn(&Vec2) -> Fx| {
+        let all = ends.iter().map(along);
+        (all.clone().max().unwrap() - all.min().unwrap()).to_f32()
+    };
+    // Three rows of three, 12 m wide and 8 m deep each, around where they were sent.
+    let (wide, deep) = (spread(|at| at.x), spread(|at| at.y));
+    assert!((20.0..28.0).contains(&wide), "{wide} m wide: {ends:?}");
+    assert!((12.0..20.0).contains(&deep), "{deep} m deep: {ends:?}");
+    let ninth = Fx::ratio(1, 9);
+    let middle = ends.iter().fold(Vec2::ZERO, |sum, at| sum + *at * ninth);
+    assert!((middle - goal).length() < Fx::from_int(3), "{middle:?}");
+}

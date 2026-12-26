@@ -49,6 +49,14 @@ pub struct BattalionStats {
     #[serde(default)]
     pub poison: Option<Poison>,
     /// Poison that they can put on their blades for a while.
+    /// How much more its blows do from behind, in percent.
+    #[serde(default)]
+    pub from_behind: u32,
+    /// Whether its back is all of the half behind it, instead of a quarter.
+    #[serde(default)]
+    pub wide_back: bool,
+    #[serde(default)]
+    pub swarm: Option<Swarm>,
     #[serde(default)]
     pub venom: Option<Venom>,
     /// Metres at which a blow lands.
@@ -73,6 +81,9 @@ pub struct BattalionStats {
     /// For riders: what they do to those on foot whom they run down at full speed.
     #[serde(default)]
     pub trample: Option<Attack>,
+    /// How much more that does from behind, in percent.
+    #[serde(default)]
+    pub trample_behind: u32,
     /// What a rider takes for running one of them down, or for meeting their set
     /// pikes. It is of the same kind as their attack.
     #[serde(default)]
@@ -100,6 +111,19 @@ pub struct BattalionStats {
     /// What each upgrade does for it, by the upgrades' names in the data.
     #[serde(default)]
     pub upgrades: BTreeMap<String, Gain>,
+}
+
+/// What soldiers gain while many of them are together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Swarm {
+    /// Soldiers on their side who can swarm, with their own.
+    pub count: u32,
+    /// Metres from the middle of the battalion within which they are.
+    pub range: Fx,
+    /// In percent.
+    pub damage: u32,
+    pub speed: u32,
 }
 
 /// Poison for the blades of a battalion, which its player can have it use.

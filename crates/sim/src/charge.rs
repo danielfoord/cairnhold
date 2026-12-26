@@ -1,7 +1,7 @@
 //! Charges: riders at speed run down those on foot, unless they meet set pikes.
 
 use crate::steering::Crowd;
-use crate::{Attack, Battalion, BattalionId, Fx, Sim, Vec2, fight};
+use crate::{Attack, Battalion, BattalionId, Fx, Sim, Vec2};
 
 /// Metres at which a charging rider runs someone down.
 const TRAMPLE: Fx = Fx::ratio(12, 10);
@@ -42,7 +42,7 @@ impl Sim {
             }
         }
         // Everything is decided from how things stood before anyone was hit.
-        let mut hits: Vec<((usize, usize), Attack, BattalionId)> = Vec::new();
+        let mut hits: Vec<((usize, usize), Attack, Fx, BattalionId)> = Vec::new();
         let mut spent: Vec<((usize, usize), Fx)> = Vec::new();
         let crowd = Crowd::new(&self.map, &positions);
         for (rider, &(index, slot)) in places.iter().enumerate() {
@@ -67,10 +67,11 @@ impl Sim {
                     continue;
                 }
                 let distance = way.length();
-                let set = foot.is_braced() && fight::side(foot.facing, way) == Fx::ONE;
+                let behind = foot.is_behind(foot.facing, way);
+                let set = foot.is_braced() && !behind;
                 if set && distance <= foot.stats.reach {
                     let (damage, kind) = (foot.stats.revenge * momentum, foot.stats.attack.kind);
-                    hits.push(((index, slot), Attack { damage, kind }, foot.id));
+                    hits.push(((index, slot), Attack { damage, kind }, Fx::ONE, foot.id));
                     left = Fx::ZERO;
                     break;
                 }
@@ -83,10 +84,16 @@ impl Sim {
                             damage: revenge,
                             kind,
                         };
-                        hits.push(((index, slot), attack, foot.id));
+                        hits.push(((index, slot), attack, Fx::ONE, foot.id));
                     }
                     let damage = trample.damage * left;
-                    hits.push(((theirs, victim), Attack { damage, ..trample }, riders.id));
+                    let attack = Attack { damage, ..trample };
+                    let side = if behind {
+                        foot.behind(riders.stats.trample_behind)
+                    } else {
+                        Fx::ONE
+                    };
+                    hits.push(((theirs, victim), attack, side, riders.id));
                     left -= COST;
                 }
             }
@@ -97,13 +104,13 @@ impl Sim {
         for ((index, slot), left) in spent {
             self.battalions[index].soldiers[slot].momentum = left;
         }
-        for ((index, slot), attack, by) in hits {
+        for ((index, slot), attack, side, by) in hits {
             let battalion = &mut self.battalions[index];
             let id = battalion.id;
             if battalion.stats.trample.is_none() {
                 battalion.soldiers[slot].down = DOWN;
             }
-            self.hurt_from(id, slot, attack, Fx::ONE, Some(by));
+            self.hurt_from(id, slot, attack, side, Some(by));
         }
     }
 }

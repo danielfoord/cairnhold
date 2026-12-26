@@ -120,15 +120,18 @@ const MEDIUM: [Goal; 15] = [
 ];
 
 /// Land first, and then all that money can buy.
-const HARD: [Goal; 21] = [
+const HARD: [Goal; 24] = [
     Goal::Farms(2),
     Goal::Halls(1),
     Goal::Army(3),
+    Goal::Dens(2),
     Goal::Farms(4),
     Goal::Halls(2),
     Goal::Army(5),
+    Goal::Dens(3),
     Goal::Farms(6),
     Goal::Army(7),
+    Goal::Dens(4),
     Goal::Halls(3),
     Goal::Farms(8),
     Goal::Hero,

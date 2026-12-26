@@ -88,6 +88,35 @@ impl DamageType {
 }
 
 impl Armour {
+    /// How much more it lets through from behind, in percent.
+    pub fn from_behind(self) -> u32 {
+        match self {
+            Self::Soldier | Self::Swarm => 33,
+            Self::HeavyPikeman | Self::HeavyBrute => 75,
+            Self::Pikeman
+            | Self::Archer
+            | Self::Rider
+            | Self::Brute
+            | Self::SwarmArcher
+            | Self::BeastRider
+            | Self::HeavySoldier
+            | Self::HeavyArcher
+            | Self::HeavyRider
+            | Self::HeavySwarm
+            | Self::HeavySwarmArcher => 50,
+            Self::Ram
+            | Self::Thrower
+            | Self::Giant
+            | Self::Champion
+            | Self::Hall
+            | Self::Farm
+            | Self::Shelter
+            | Self::Lair
+            | Self::Fortress
+            | Self::Wall => 0,
+        }
+    }
+
     pub const ALL: [Self; 25] = [
         Self::Soldier,
         Self::Pikeman,

@@ -1,7 +1,8 @@
 //! Battalions close, fight, and one of them wins.
 
 use cairnhold_sim::{
-    BattalionId, Command, Destination, Fx, GameData, Map, PlayerId, Sim, TICKS_PER_SECOND, Vec2,
+    BattalionId, Command, Destination, Fx, GameData, Map, PlayerId, Sim, Stance, TICKS_PER_SECOND,
+    Vec2,
 };
 
 const EAST: (i32, i32) = (1, 0);
@@ -218,4 +219,41 @@ fn poisoned_blades_go_on_hurting_and_wear_off() {
     assert_eq!(can(&sim), Some(false));
     seconds(&mut sim, 5);
     assert_eq!(can(&sim), Some(true), "after a minute");
+}
+
+/// The harm that one blow or shot does to the first of a battalion that looks east, from
+/// this many metres east and north of them.
+fn first_harm(by: &str, east: i32, north: i32) -> f32 {
+    let mut sim = field();
+    let target = spawn(&mut sim, 1, "bridgeward", (60, 40), EAST);
+    let hold = Command::SetStance {
+        battalions: vec![target],
+        stance: Stance::Hold,
+    };
+    sim.order(PlayerId(1), hold);
+    let shooter = spawn(&mut sim, 0, by, (60 + east, 40 + north), WEST);
+    attack(&mut sim, 0, shooter, target);
+    let full = health(&sim, target);
+    loop {
+        sim.step();
+        let hurt = sim.battalion(target).unwrap().soldiers().iter();
+        let least = hurt.map(|s| s.health).min().unwrap();
+        if health(&sim, target) < full {
+            return (Fx::from_int(200) - least).to_f32();
+        }
+        assert!(sim.tick() < 1000, "never hit");
+    }
+}
+
+#[test]
+fn only_the_back_takes_more() {
+    // 25 damage, and 125% of arrows through a soldier's armour.
+    let (front, side, back) = (
+        first_harm("weirbow", 28, 0),
+        first_harm("weirbow", 0, 28),
+        first_harm("weirbow", -28, 0),
+    );
+    assert!((front - 31.25).abs() < 0.1, "{front} from the front");
+    assert!((side - 31.25).abs() < 0.1, "{side} from the side");
+    assert!((back - 31.25 * 1.33).abs() < 0.1, "{back} from behind");
 }

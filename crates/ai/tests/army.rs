@@ -216,11 +216,15 @@ fn heroes_use_what_they_can() {
             } else {
                 "mossbound"
             };
-            army(&mut sim, A, friend, 3, 88, 92);
+            // They stand 14 m apart, five to a row, and Drill reaches 15 m. So it takes a
+            // second row to have three of them near the hero.
+            army(&mut sim, A, friend, 5, 88, 92);
             if enemies {
                 spawn(&mut sim, B, "bridgeward", 100, 107);
             }
-            play(&mut sim, &mut [Ai::new(A, skill)], 7);
+            // Without enemies, they first walk to where they stand together.
+            let seconds = if enemies { 7 } else { 45 };
+            play(&mut sim, &mut [Ai::new(A, skill)], seconds);
             let left = sim.battalion(hero).unwrap().ready_in(ability);
             assert_eq!(left > Fx::ZERO, uses, "{ability}, {skill:?}");
         }
@@ -246,4 +250,17 @@ fn it_chooses_powers_and_uses_them_where_they_help() {
     assert!(sim.power_ready_in(A, "arrow_rain") > Fx::ZERO);
     assert!(sim.power_ready_in(A, "ford_riders") > Fx::ZERO);
     assert!(own(&sim) >= before + 5, "{} battalions", own(&sim));
+}
+
+#[test]
+fn those_who_swarm_wait_close_together() {
+    let mut sim = field();
+    let start = home(sim.view(B));
+    let (x, y) = (start.x.floor(), start.y.floor());
+    army(&mut sim, B, "mossbound", 6, x - 60, y - 40);
+    let mut players = [Ai::new(B, Skill::Hard)];
+    play(&mut sim, &mut players, 25);
+    let own = sim.battalions().iter().filter(|b| b.owner() == B);
+    let swarming = own.filter(|b| b.swarming().is_some()).count();
+    assert!(swarming >= 5, "{swarming} battalions swarm");
 }

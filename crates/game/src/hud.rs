@@ -561,6 +561,9 @@ fn description(sim: &Sim, battalion: &Battalion) -> String {
     if battalion.led().is_some() {
         parts.push("led".into());
     }
+    if battalion.swarming().is_some() {
+        parts.push("swarming".into());
+    }
     if battalion.fed() > 0 {
         parts.push(format!("damage +{}%", battalion.fed()));
     }
@@ -630,6 +633,26 @@ mod tests {
             assert_eq!(measure.share(&sim), Some(1.0));
         }
         assert_eq!(Measure::Soldiers(id).words(&sim).unwrap(), "15/15");
+    }
+
+    #[test]
+    fn says_who_is_in_a_swarm() {
+        for (count, text) in [(4, "Defend"), (5, "Defend, swarming")] {
+            let mut sim = Sim::new(0);
+            let stats = sim.data().battalions["mossbound"].clone();
+            let (at, facing) = (
+                sim.map().size() * Fx::ratio(1, 4),
+                cairnhold_sim::Vec2::from_ints(0, 1),
+            );
+            let at = sim.map().nearest_open_point(at);
+            for _ in 0..count {
+                sim.spawn(PLAYER, &stats, at, facing);
+            }
+            for _ in 0..TICKS_PER_SECOND {
+                sim.step();
+            }
+            assert_eq!(description(&sim, &sim.battalions()[0]), text);
+        }
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! `--bench`: measures a thousand marching soldiers, then quits.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use bevy::{
     prelude::*,
@@ -23,18 +26,24 @@ pub struct BenchPlugin;
 
 #[derive(Resource)]
 struct Times {
-    last_frame: Instant,
-    frames: Vec<Duration>,
+    /// Whether the warm-up is over.
+    measuring: bool,
     tick_started: Instant,
     ticks: Vec<Duration>,
 }
 
+/// When the graphics card finished each frame. Only that shows how evenly they come:
+/// the systems of a frame can end late, and the next frame be on time again.
+#[derive(Resource, Clone, Default)]
+struct Finished(Arc<Mutex<Vec<Instant>>>);
+
 impl Plugin for BenchPlugin {
     fn build(&self, app: &mut App) {
         let now = Instant::now();
+        let finished = Finished::default();
+        app.insert_resource(finished.clone());
         app.insert_resource(Times {
-            last_frame: now,
-            frames: Vec::new(),
+            measuring: false,
             tick_started: now,
             ticks: Vec::new(),
         })
@@ -46,7 +55,7 @@ impl Plugin for BenchPlugin {
         // Without a window nothing waits for the graphics card, so frames would
         // seem faster than they are. Waiting for each one to finish counts both.
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render.add_systems(
+            render.insert_resource(finished).add_systems(
                 Render,
                 wait_for_gpu
                     .after(RenderSystems::Render)
@@ -56,10 +65,12 @@ impl Plugin for BenchPlugin {
     }
 }
 
-fn wait_for_gpu(device: Res<RenderDevice>) {
+fn wait_for_gpu(device: Res<RenderDevice>, finished: Res<Finished>) {
     if let Err(error) = device.poll(PollType::wait_indefinitely()) {
         error!("waiting for the graphics card: {error}");
     }
+    let mut finished = finished.0.lock().unwrap_or_else(PoisonError::into_inner);
+    finished.push(Instant::now());
 }
 
 fn start_tick(mut times: ResMut<Times>) {
@@ -105,16 +116,24 @@ pub fn marching_armies() -> Sim {
     sim
 }
 
-fn measure(mut times: ResMut<Times>, current: Res<Match>, mut exit: MessageWriter<AppExit>) {
-    let taken = times.last_frame.elapsed();
-    times.last_frame = Instant::now();
-    times.frames.push(taken);
-    if times.frames.len() == WARM_UP {
+fn measure(
+    mut times: ResMut<Times>,
+    finished: Res<Finished>,
+    mut loading: Local<Option<usize>>,
+    current: Res<Match>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let finished = finished.0.lock().unwrap_or_else(PoisonError::into_inner);
+    // Those drawn while it was loading don't count.
+    let start = *loading.get_or_insert(finished.len()) + WARM_UP;
+    if !times.measuring && finished.len() > start {
+        times.measuring = true;
         times.ticks.clear();
     }
-    if times.frames.len() != WARM_UP + MEASURED {
+    let Some(measured) = finished.get(start..=start + MEASURED) else {
         return;
-    }
+    };
+    let frames: Vec<_> = measured.windows(2).map(|pair| pair[1] - pair[0]).collect();
     let battalions = current.0.battalions();
     let soldiers: usize = battalions.iter().map(|b| b.soldiers().len()).sum();
     let walking = battalions
@@ -125,7 +144,7 @@ fn measure(mut times: ResMut<Times>, current: Res<Match>, mut exit: MessageWrite
         "{soldiers} soldiers in {} battalions, {walking} still marching",
         battalions.len()
     );
-    println!("frame: {}", summary(&times.frames[WARM_UP..]));
+    println!("frame: {}", summary(&frames));
     println!("tick:  {}", summary(&times.ticks));
     exit.write(AppExit::Success);
 }

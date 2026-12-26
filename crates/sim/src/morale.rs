@@ -111,7 +111,7 @@ impl Sim {
             .map(|b| (b.owner, b.position))
             .collect();
         for battalion in &mut self.battalions {
-            let due = battalion.destination.is_none() || self.tick.is_multiple_of(NEW_WAY);
+            let due = battalion.destination.is_none() || battalion.is_turn(self.tick, NEW_WAY);
             if !battalion.routed || !due {
                 continue;
             }

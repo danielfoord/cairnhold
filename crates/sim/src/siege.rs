@@ -168,7 +168,7 @@ impl Sim {
             }
             let at = map.nearest_open_point(wall, from);
             battalion.destination = Some(Destination { at, facing: None });
-            if battalion.route.is_none() || self.tick.is_multiple_of(NEW_ROUTE) {
+            if battalion.route.is_none() || battalion.is_turn(self.tick, NEW_ROUTE) {
                 battalion.route = route(map, from, at);
             }
         }

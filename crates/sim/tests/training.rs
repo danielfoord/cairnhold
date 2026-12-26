@@ -1,9 +1,12 @@
 //! Training battalions, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
     BuildingId, CannotTrain, Cell, Command, Destination, Faction, LONGEST_QUEUE, Map, PlayerId,
     Rally, Sim, Site, TICKS_PER_SECOND, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -44,7 +47,7 @@ fn wait(sim: &mut Sim, seconds: u32) {
 fn a_battalion_is_paid_for_trained_and_walks_out() {
     let (mut sim, hall) = town();
     train(&mut sim, hall, "bridgeward");
-    assert_eq!(sim.money(US), 10_000 - 250);
+    assert_eq!(sim.money(US), 10_000 - 200);
     let queue = sim.building(hall).unwrap().queue();
     assert_eq!((queue.len(), queue[0].kind.as_str()), (1, "bridgeward"));
     wait(&mut sim, 19);
@@ -93,7 +96,7 @@ fn cancelling_gives_the_money_and_the_points_back() {
     assert_eq!(sim.building(hall).unwrap().queue().len(), 2);
     sim.order(US, cancel(0));
     sim.step();
-    assert_eq!(sim.money(US), 10_000 - 450);
+    assert_eq!(sim.money(US), 10_000 - 400);
     assert_eq!(sim.command_points(US).used, 60);
     // The next one starts from the beginning.
     assert!(sim.building(hall).unwrap().queue()[0].progress().to_f32() < 0.01);
@@ -111,7 +114,7 @@ fn says_why_a_battalion_cannot_be_trained() {
         train(&mut sim, hall, "bridgeward");
     }
     assert_eq!(sim.building(hall).unwrap().queue().len(), 3);
-    assert_eq!(sim.money(US), 10_000 - 3 * 250, "no money for the refused");
+    assert_eq!(sim.money(US), 10_000 - 3 * 200, "no money for the refused");
     assert_eq!(can(&sim, US, "bridgeward"), Err(CannotTrain::ArmyTooLarge));
 
     for x in 0..9 {
@@ -130,7 +133,15 @@ fn says_why_a_battalion_cannot_be_trained() {
     let kind = "millstead".to_string();
     for x in 0..5 {
         let (kind, site) = (kind.clone(), site(5 + 8 * x, 10));
-        poor.order(US, Command::Build { kind, site });
+        let builders = builder(&mut poor, US, site);
+        poor.order(
+            US,
+            Command::Build {
+                builders,
+                kind,
+                site,
+            },
+        );
     }
     poor.step();
     let refusal = poor.can_train(US, hall, "bridgeward");

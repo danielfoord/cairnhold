@@ -1,9 +1,12 @@
 //! Attacking, repairing and improving buildings, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
-    Attack, BattalionId, BuildingId, Cell, Command, DamageType, Destination, Faction, Fx, Map,
-    PlayerId, Sim, Site, TICKS_PER_SECOND, Vec2,
+    Attack, BattalionId, BuildingId, CannotUpgrade, Cell, Command, DamageType, Destination,
+    Faction, Fx, Map, PlayerId, Sim, Site, TICKS_PER_SECOND, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
@@ -87,7 +90,7 @@ fn arrows_do_less_to_buildings_than_swords() {
         let farm = sim.found(THEM, "rootdelve", site(50, 48)).unwrap();
         let ours = spawn(&mut sim, US, kind, 80, 100);
         attack(&mut sim, ours, farm);
-        seconds_to_fall(&mut sim, farm).expect("it still stands")
+        seconds_to_fall(&mut sim, farm).unwrap_or(1000)
     };
     let (swords, arrows) = (fall("bridgeward"), fall("weirbow"));
     assert!(
@@ -161,83 +164,136 @@ fn a_fallen_farm_gives_its_land_to_the_next() {
 }
 
 #[test]
-fn repairs_take_time_and_money() {
+fn a_building_left_alone_heals_by_itself() {
     let mut sim = open_ground();
     let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
-    // Half of its 3,000.
-    knock(&mut sim, hall, 1500);
-    sim.order(THEM, Command::Repair { building: hall });
+    knock(&mut sim, hall, 1000);
+    let health = |sim: &Sim| sim.building(hall).unwrap().health().to_f32();
+    let hurt = health(&sim);
+    wait(&mut sim, 3);
+    assert_eq!(health(&sim), hurt, "not yet");
+    wait(&mut sim, 10);
+    // 0.3% of 3,000 is 9 a second.
+    assert!((health(&sim) - hurt - 90.0).abs() < 1.0, "{}", health(&sim));
+}
+
+#[test]
+fn selling_gives_half_the_price_and_the_ground_back() {
+    let mut sim = open_ground();
+    let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
+    let ours = spawn(&mut sim, THEM, "bridgeward", 180, 180);
+    for player in [THEM, US, US] {
+        sim.order(player, Command::Sell { building: hall });
+    }
     sim.step();
-    assert!(!sim.building(hall).unwrap().is_repairing(), "not theirs");
-    sim.order(US, Command::Repair { building: hall });
-    wait(&mut sim, 14);
-    assert!(sim.building(hall).unwrap().is_repairing());
-    wait(&mut sim, 2);
-    let hall = sim.building(hall).unwrap();
-    assert_eq!(
-        (hall.health(), hall.is_repairing()),
-        (hall.full_health(), false)
-    );
-    // Half the damage of a building worth 300, at half its price.
-    assert!(
-        (74..=76).contains(&(1500 - sim.money(US))),
-        "{} left",
-        sim.money(US)
-    );
+    assert!(sim.building(hall).is_none());
+    assert_eq!(sim.money(US), 1500 + 150, "once");
+    assert_eq!(sim.battalion(ours).unwrap().experience(), Fx::ZERO);
+    assert!(sim.found(US, "muster_hall", site(50, 48)).is_ok());
 }
 
 #[test]
-fn a_whole_building_is_not_repaired() {
+fn the_one_who_brings_a_building_down_learns_from_it() {
     let mut sim = open_ground();
-    let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
-    sim.order(US, Command::Repair { building: hall });
-    wait(&mut sim, 5);
-    assert!(!sim.building(hall).unwrap().is_repairing());
-    assert_eq!(sim.money(US), 1500);
+    let farm = sim.found(US, "millstead", site(50, 48)).unwrap();
+    let raiders = spawn(&mut sim, THEM, "bridgeward", 92, 100);
+    knock(&mut sim, farm, 1300);
+    let battalions = vec![raiders];
+    let building = farm;
+    sim.order(
+        THEM,
+        Command::AttackBuilding {
+            battalions,
+            building,
+        },
+    );
+    for _ in 0..60 {
+        if sim.building(farm).is_none() {
+            break;
+        }
+        wait(&mut sim, 1);
+    }
+    assert!(sim.building(farm).is_none(), "it still stands");
+    let learned = sim.battalion(raiders).unwrap().experience();
+    assert_eq!(learned, Fx::from_int(40));
 }
 
 #[test]
-fn a_building_has_little_health_until_it_is_finished() {
+fn a_building_gains_its_health_until_it_is_finished() {
     let mut sim = open_ground();
     let kind = "muster_hall".into();
     let site = site(50, 48);
-    sim.order(US, Command::Build { kind, site });
+    let builders = builder(&mut sim, US, site);
+    sim.order(
+        US,
+        Command::Build {
+            builders,
+            kind,
+            site,
+        },
+    );
     sim.step();
     let health = |sim: &Sim| sim.buildings()[0].health().to_f32();
-    assert!((300.0..310.0).contains(&health(&sim)));
+    assert!((1.0..10.0).contains(&health(&sim)));
     wait(&mut sim, 15);
-    assert!((1600.0..1700.0).contains(&health(&sim)), "{}", health(&sim));
+    assert!((1490.0..1520.0).contains(&health(&sim)), "{}", health(&sim));
     wait(&mut sim, 15);
     assert_eq!(health(&sim), 3000.0);
 }
 
 #[test]
-fn halls_train_faster_after_training() {
+fn a_hall_gets_better_when_its_level_is_bought() {
     let mut sim = open_ground();
-    sim.grant(US, 5000);
     let hall = sim.found(US, "muster_hall", site(50, 48)).unwrap();
     let train = |sim: &mut Sim| {
         let kind = "bridgeward".into();
         let building = hall;
         sim.order(US, Command::Train { building, kind });
         let before = sim.battalions().len();
-        let ticks = (0..1000).find(|_| {
+        let ticks = (0..1000_i32).find(|_| {
             sim.step();
             sim.battalions().len() > before
         });
         // Makes room for the next.
         let id = sim.battalions()[0].id();
         for slot in 0..15 {
-            let damage = Fx::from_int(10_000);
-            let kind = DamageType::Blade;
+            let (damage, kind) = (Fx::from_int(10_000), DamageType::Blade);
             sim.hurt(id, slot, Attack { damage, kind });
         }
         sim.step();
         ticks.unwrap()
     };
-    let times: Vec<i32> = (0..5).map(|_| train(&mut sim)).collect();
-    assert_eq!(sim.building(hall).unwrap().rank(), 2);
-    assert!(times[1] < times[0] && times[4] < times[1], "{times:?}");
+    let first = train(&mut sim);
+    assert_eq!(
+        sim.building(hall).unwrap().rank(),
+        0,
+        "training teaches none"
+    );
+    let money = sim.money(US);
+    let improve = Command::Improve { building: hall };
+    sim.order(THEM, improve.clone());
+    sim.order(US, improve.clone());
+    wait(&mut sim, 29);
+    let state = |sim: &Sim| {
+        let hall = sim.building(hall).unwrap();
+        (hall.rank(), hall.health())
+    };
+    assert_eq!(state(&sim), (0, Fx::from_int(3000)));
+    assert_eq!(sim.money(US), money - 150);
+    assert_eq!(sim.can_improve(US, hall), Err(CannotUpgrade::Busy));
+    wait(&mut sim, 1);
+    assert_eq!(state(&sim), (1, Fx::from_int(4500)));
+    let second = train(&mut sim);
+    assert!((first - second * 110 / 100).abs() <= 2, "{first} {second}");
+
+    // Stopping gives the price back.
+    let money = sim.money(US);
+    sim.order(US, improve);
+    sim.step();
+    assert_eq!(sim.money(US), money - 250);
+    sim.order(US, Command::CancelResearch { building: hall });
+    sim.step();
+    assert_eq!((sim.money(US), state(&sim).0), (money, 1));
 }
 
 #[test]

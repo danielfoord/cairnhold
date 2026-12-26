@@ -4,45 +4,63 @@
 //! the same state. It therefore doesn't depend on Bevy.
 
 mod battalion;
+mod build;
 mod building;
 mod charge;
 mod command;
 mod damage;
 mod data;
 mod economy;
+mod ending;
 mod fight;
 mod fixed;
 mod gate;
 mod hash;
+mod hero;
+mod house_rules;
 mod map;
 mod morale;
+mod neutral;
 mod orders;
 mod path;
+mod place;
+mod powers;
 mod river;
 mod rng;
 mod rules;
 mod shoot;
 mod siege;
 mod sight;
+mod skirmish;
 mod steering;
+mod swarm;
 mod tops;
 mod training;
 mod upgrades;
 mod veterans;
+mod volley;
 mod wall;
 
 use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
-pub use building::{Building, BuildingId, BuildingStats, Refusal, Site, TERRITORY};
+pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
-pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
+pub use data::{
+    Against, BattalionStats, DataError, Faction, GameData, Poison, Ranged, Swarm, Venom, Volley,
+};
 pub use economy::{Claim, Income};
+pub use ending::{Ending, Tally};
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
+pub use hero::{Ability, Effect, HeroStats, Led, Return};
+pub use house_rules::HouseRules;
 pub use map::{CELL_SIZE, Cell, Ground, Map, Passage, WALL_TOP, WATER_LEVEL};
+pub use neutral::{Chest, Hold, Lair, Outpost};
+pub use place::Place;
+pub use powers::{CannotUse, Power, PowerEffect, Ring, Zone};
 pub use river::{Cycle, Forecast, River};
 pub use rng::Rng;
 pub use rules::{CommandPoints, Rules};
@@ -51,7 +69,7 @@ pub use siege::BuildingRank;
 pub use sight::{View, Visibility};
 pub use training::{CannotTrain, LONGEST_QUEUE, Rally, Training};
 pub use upgrades::{CannotUpgrade, Gain, Study, Upgrade};
-pub use veterans::{HAVEN_REACH, Haven, Rank, Ranks};
+pub use veterans::{HAVEN_REACH, Haven, Rank};
 pub use wall::WallPlan;
 
 /// Simulation steps per second of game time.
@@ -64,20 +82,37 @@ pub struct Player {
     pub money: u32,
     /// The upgrades they can buy for battalions, by their names in the data.
     pub researched: BTreeSet<String>,
+    /// Heroes who have fallen and aren't back, with their experience.
+    pub(crate) fallen: BTreeMap<String, Fx>,
+    /// To spend on powers.
+    pub(crate) points: u32,
+    /// Harm done in battle since the last point.
+    pub(crate) battle: Fx,
+    /// The powers they have, with the ticks until each can be used again.
+    pub(crate) powers: BTreeMap<String, u32>,
     pub(crate) sight: Sight,
+    pub(crate) tally: Tally,
+    /// Whether they have had a building that keeps them in the match.
+    pub(crate) settled: bool,
+    /// Whether they have lost the last of those.
+    pub(crate) beaten: bool,
 }
 
 /// A running match.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Sim {
     seed: u64,
+    house_rules: HouseRules,
     tick: u64,
     rng: Rng,
     map: Map,
     data: GameData,
     damage: DamageTable,
-    ranks: Ranks,
     havens: Vec<Haven>,
+    /// How many soldiers have fallen on each cell.
+    graves: BTreeMap<Cell, u32>,
+    /// Powers at work, in the order they began.
+    zones: Vec<Zone>,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
     players: BTreeMap<PlayerId, Player>,
@@ -91,6 +126,9 @@ pub struct Sim {
     /// In the order they were shot.
     projectiles: Vec<Projectile>,
     next_projectile: u32,
+    /// In the order they were left.
+    chests: Vec<Chest>,
+    next_chest: u32,
 }
 
 impl Sim {
@@ -101,14 +139,16 @@ impl Sim {
     pub fn on_map(seed: u64, map: Map) -> Self {
         Self {
             seed,
+            house_rules: HouseRules::default(),
             tick: 0,
             rng: Rng::new(seed),
             map,
             // These are part of the program and tested, so they can't fail in a match.
             data: GameData::builtin().unwrap_or_else(|error| panic!("{error}")),
             damage: DamageTable::builtin().unwrap_or_else(|error| panic!("{error}")),
-            ranks: Ranks::builtin().unwrap_or_else(|error| panic!("{error}")),
             havens: Vec::new(),
+            graves: BTreeMap::new(),
+            zones: Vec::new(),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
             players: BTreeMap::new(),
@@ -119,6 +159,8 @@ impl Sim {
             next_soldier: 0,
             projectiles: Vec::new(),
             next_projectile: 0,
+            chests: Vec::new(),
+            next_chest: 0,
         }
     }
 
@@ -131,7 +173,14 @@ impl Sim {
                 faction,
                 money,
                 researched: BTreeSet::new(),
+                fallen: BTreeMap::new(),
+                points: self.data.rules.starting_points,
+                battle: Fx::ZERO,
+                powers: BTreeMap::new(),
                 sight: Sight::nothing(&self.map),
+                tally: Tally::default(),
+                settled: false,
+                beaten: false,
             },
         );
     }
@@ -180,12 +229,15 @@ impl Sim {
     pub fn step(&mut self) {
         self.tick += 1;
         for (player, command) in self.commands.take_due(self.tick) {
-            if !self.surrendered.contains(&player) {
+            if !self.is_out(player) {
                 self.apply(player, command);
             }
         }
         self.turn_river();
         self.raise();
+        self.take_outposts();
+        self.guard_lairs();
+        self.pick_up();
         self.mind_gates();
         self.open_tops();
         self.earn();
@@ -193,8 +245,10 @@ impl Sim {
         self.improve();
         self.repair();
         self.flee();
+        self.aim_poison();
         self.chase();
         self.besiege();
+        self.work();
         for battalion in &mut self.battalions {
             let map = self.map.for_battalion(battalion);
             battalion.step(map);
@@ -202,15 +256,24 @@ impl Sim {
         let foes = fight::find_foes(&self.map, &self.battalions);
         let walls = self.find_walls();
         steering::step(&self.map, &mut self.battalions, &foes, &walls);
+        self.feed();
+        self.lead();
+        self.swarm();
         self.trample();
         self.strike(&foes, &walls);
         self.ram();
         self.shoot();
         self.land();
+        self.sicken();
+        self.run_powers();
         self.remove_dead();
         self.remove_fallen();
+        self.find_beaten();
         self.promote();
         self.feel();
+        self.mend();
+        self.reload_abilities();
+        self.fade();
         self.reinforce();
         self.keep_looking();
     }
@@ -233,7 +296,13 @@ impl Sim {
     ) {
         let find = |id| self.battalions.binary_search_by_key(&id, |b| b.id).ok();
         let by = by.and_then(find);
-        let power = by.map_or(Fx::ONE, |by| self.battalions[by].bonus(|rank| rank.damage));
+        let power = by.map_or(Fx::ONE, |by| {
+            let by = &self.battalions[by];
+            let led = by.led.map_or(100, |led| led.damage);
+            let fed = Fx::ratio(100 + by.fed as i32, 100);
+            let many = by.swarming().map_or(100, |swarm| swarm.damage);
+            Fx::ratio(led as i32, 100) * Fx::ratio(many as i32, 100) * fed
+        });
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
         };
@@ -243,16 +312,22 @@ impl Sim {
         let dealt = self.damage.dealt(attack, battalion.stats.armour)
             * side
             * power
-            * battalion.bonus(|rank| rank.taken)
-            * cover;
+            * cover
+            * Fx::ratio(battalion.led.map_or(100, |led| led.taken) as i32, 100);
         if let Some(soldier) = battalion.soldiers.get_mut(slot) {
-            // Only what they had left counts.
-            let taken = dealt.min(soldier.health.max(Fx::ZERO));
+            let stood = soldier.health > Fx::ZERO;
             soldier.health -= dealt;
+            let fell = stood && soldier.health <= Fx::ZERO;
             battalion.shaken(dealt, side);
-            let total = battalion.stats.health * Fx::from_int(battalion.stats.soldiers as i32);
-            if let Some(by) = by {
-                self.battalions[by].learn(taken, total);
+            let (owner, award) = (battalion.owner, battalion.award());
+            let bounty = battalion.stats.bounty;
+            if let Some(by) = by.filter(|_| fell) {
+                let by = &self.battalions[by];
+                let (id, own) = (by.id, by.owner);
+                self.teach(id, owner, award, bounty);
+                if own != owner {
+                    self.count(own, |tally| tally.killed += 1);
+                }
             }
         }
     }
@@ -260,9 +335,18 @@ impl Sim {
     fn remove_dead(&mut self) {
         for battalion in &mut self.battalions {
             let before = battalion.soldiers.len();
+            for soldier in battalion.soldiers.iter().filter(|s| s.health <= Fx::ZERO) {
+                let cell = Cell::containing(soldier.position);
+                *self.graves.entry(cell).or_default() += 1;
+            }
             battalion.remove_dead();
-            battalion.mourn(before - battalion.soldiers.len());
+            let fallen = before - battalion.soldiers.len();
+            battalion.mourn(fallen);
+            if let Some(player) = self.players.get_mut(&battalion.owner) {
+                player.tally.fallen += fallen as u32;
+            }
         }
+        self.remember_heroes();
         self.battalions.retain(|b| !b.soldiers.is_empty());
     }
 
@@ -274,13 +358,29 @@ impl Sim {
             Command::Move { battalions, to } => self.move_battalions(player, &battalions, to),
             Command::AttackMove { battalions, to } => {
                 self.move_battalions(player, &battalions, to);
-                for battalion in self.chosen(player, &battalions) {
+                for battalion in self.fighters(player, &battalions) {
                     battalion.engage_on_the_way();
                 }
             }
+            Command::ChoosePower { power } => self.choose_power(player, &power),
+            Command::UsePower { power, at } => self.use_power(player, &power, at),
+            Command::UseAbility { hero, ability } => self.use_ability(player, hero, &ability),
             Command::SetStance { battalions, stance } => {
                 for battalion in self.chosen(player, &battalions) {
                     battalion.stance = stance;
+                }
+            }
+            Command::PoisonBlades { battalions } => {
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.poison_blades();
+                }
+            }
+            Command::ShootPoison { battalions, target } => {
+                self.order_poison(player, &battalions, target);
+            }
+            Command::SwapWeapons { battalions } => {
+                for battalion in self.chosen(player, &battalions) {
+                    battalion.swap_weapons();
                 }
             }
             Command::Attack { battalions, target } => {
@@ -291,7 +391,7 @@ impl Sim {
                 {
                     return;
                 }
-                for battalion in self.chosen(player, &battalions) {
+                for battalion in self.fighters(player, &battalions) {
                     battalion.attack(target);
                 }
             }
@@ -299,15 +399,20 @@ impl Sim {
                 self.buy_wall(player, &kind, from, to);
             }
             Command::ToggleGate { building } => self.toggle_gate(player, building),
-            Command::Build { kind, site } => {
-                self.buy_building(player, &kind, site);
-            }
+            Command::Build {
+                builders,
+                kind,
+                site,
+            } => self.order_building(player, &builders, &kind, site),
+            Command::Work { builders, building } => self.order_work(player, &builders, building),
             Command::AttackBuilding {
                 battalions,
                 building,
             } => self.attack_building(player, &battalions, building),
+            Command::Sell { building } => self.sell(player, building),
             Command::Repair { building } => self.toggle_repair(player, building),
             Command::Research { building, upgrade } => self.research(player, building, &upgrade),
+            Command::Improve { building } => self.improve_building(player, building),
             Command::CancelResearch { building } => self.cancel_research(player, building),
             Command::Upgrade {
                 battalions,
@@ -330,6 +435,15 @@ impl Sim {
         self.battalions
             .iter_mut()
             .filter(move |b| b.owner == player && !b.routed && ids.contains(&b.id))
+    }
+
+    /// The same, without builders.
+    pub(crate) fn fighters(
+        &mut self,
+        player: PlayerId,
+        ids: &[BattalionId],
+    ) -> impl Iterator<Item = &mut Battalion> {
+        self.chosen(player, ids).filter(|b| !b.stats.builds)
     }
 
     pub fn seed(&self) -> u64 {
@@ -397,13 +511,13 @@ mod tests {
     fn players_move_only_their_own_battalions() {
         let data = GameData::builtin().unwrap();
         let mut sim = Sim::new(0);
-        let at = Vec2::from_ints(20, 20);
+        let at = Vec2::from_ints(290, 60);
         let ids = [0, 1].map(|player| {
             let stats = &data.battalions["reedguard"];
             sim.spawn(PlayerId(player), stats, at, Vec2::ZERO)
         });
         let to = Destination {
-            at: Vec2::from_ints(30, 20),
+            at: Vec2::from_ints(300, 60),
             facing: None,
         };
         let battalions = ids.to_vec();

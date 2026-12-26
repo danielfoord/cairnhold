@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{BattalionId, BuildingId, Cell, Destination, Rally, Site, Stance};
+use crate::{BattalionId, BuildingId, Cell, Destination, Rally, Site, Stance, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(pub u8);
@@ -27,6 +27,15 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         stance: Stance,
     },
+    /// Have battalions put poison on their blades, if they have any and it is ready.
+    PoisonBlades { battalions: Vec<BattalionId> },
+    /// Have battalions shoot poison at an enemy one, if they can and it is ready.
+    ShootPoison {
+        battalions: Vec<BattalionId>,
+        target: BattalionId,
+    },
+    /// Have battalions that carry both blades and bows change to the other.
+    SwapWeapons { battalions: Vec<BattalionId> },
     /// Send battalions after an enemy one, until it is gone.
     Attack {
         battalions: Vec<BattalionId>,
@@ -37,10 +46,23 @@ pub enum Command {
         battalions: Vec<BattalionId>,
         building: BuildingId,
     },
-    /// Start repairing a building, or stop.
+    /// Give a building up for part of its price, or for all of it if it isn't finished.
+    Sell { building: BuildingId },
+    /// Have a piece of a wall start repairing itself, or stop.
     Repair { building: BuildingId },
-    /// Start a building. Nothing happens if it can't stand there.
-    Build { kind: String, site: Site },
+    /// Start a building, and send the nearest of some builders to put it up. Nothing
+    /// happens if it can't stand there or none of them is the player's. Gates and stairs
+    /// need no builder.
+    Build {
+        builders: Vec<BattalionId>,
+        kind: String,
+        site: Site,
+    },
+    /// Send the nearest of some builders to finish or repair a building of the player's.
+    Work {
+        builders: Vec<BattalionId>,
+        building: BuildingId,
+    },
     /// Start the pieces of a wall between two cells. Nothing happens if the player
     /// can't pay for all that can stand.
     BuildWall { kind: String, from: Cell, to: Cell },
@@ -55,13 +77,21 @@ pub enum Command {
         building: BuildingId,
         upgrade: String,
     },
-    /// Stop a building's research and get its price back.
+    /// Pay for a building's next level.
+    Improve { building: BuildingId },
+    /// Stop a building's research, or work on its level, and get the price back.
     CancelResearch { building: BuildingId },
     /// Buy an upgrade for each of some battalions.
     Upgrade {
         battalions: Vec<BattalionId>,
         upgrade: String,
     },
+    /// Spend points on a power.
+    ChoosePower { power: String },
+    /// Use a power somewhere. Nothing happens if it isn't ready.
+    UsePower { power: String, at: Vec2 },
+    /// Have a hero use an ability. Nothing happens if it isn't ready.
+    UseAbility { hero: BattalionId, ability: String },
     /// Say where a building's new battalions go.
     SetRally { building: BuildingId, rally: Rally },
 }

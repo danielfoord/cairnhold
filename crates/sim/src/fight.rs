@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 
-use crate::battalion::March;
+use crate::battalion::{March, Poisoned};
+use crate::hero::ticks;
 use crate::path::{FlowField, line_is_clear};
 use crate::sight::sees;
 use crate::steering::Crowd;
 use crate::{
-    Attack, Battalion, BattalionId, BuildingId, Cell, Destination, Fx, Map, Passage, PlayerId, Sim,
-    Stance, TICKS_PER_SECOND, Vec2,
+    Attack, Battalion, BattalionId, BuildingId, Cell, DamageType, Destination, Fx, Map, Passage,
+    PlayerId, Poison, Sim, Stance, TICKS_PER_SECOND, Vec2,
 };
 
 /// Metres within which a soldier goes for an enemy.
@@ -67,15 +68,20 @@ pub(crate) fn find_foes(map: &Map, battalions: &[Battalion]) -> Vec<Option<Foe>>
     (0..places.len()).map(find).collect()
 }
 
-/// How much more a blow does from this side of a battalion.
-pub(crate) fn side(facing: Vec2, towards_attacker: Vec2) -> Fx {
-    let ahead = facing.dot(towards_attacker.normalized());
-    if ahead > Fx::HALF {
-        Fx::ONE
-    } else if ahead > -Fx::HALF {
-        Fx::ratio(5, 4)
-    } else {
-        Fx::ratio(3, 2)
+/// The cosine of the angle from the front at which a narrow back begins: 135 degrees.
+const BACK: Fx = Fx::ratio(-7071, 10_000);
+
+impl Battalion {
+    /// Whether something comes at it from behind.
+    pub(crate) fn is_behind(&self, facing: Vec2, towards_attacker: Vec2) -> bool {
+        let back = if self.stats.wide_back { Fx::ZERO } else { BACK };
+        facing.dot(towards_attacker.normalized()) < back
+    }
+
+    /// How much more it takes from behind, with what the weapon does more there in percent.
+    pub(crate) fn behind(&self, weapon: u32) -> Fx {
+        let part = |more: u32| Fx::ratio(100 + more as i32, 100);
+        part(weapon) * part(self.stats.armour.from_behind())
     }
 }
 
@@ -170,15 +176,16 @@ impl Sim {
                 id: b.id,
                 owner: b.owner,
                 at: b.position,
-                rides: b.stats.trample.is_some(),
+                // With bows out they won't charge, and must be caught.
+                rides: b.stats.trample.is_some() && b.stats.ranged.is_none(),
             })
             .collect();
         let (map, tick, players) = (&self.map, self.tick, &self.players);
         for battalion in &mut self.battalions {
-            // Rams are only for buildings, and other engines go on with one they were told
-            // to attack.
+            // Builders don't fight, rams are only for buildings, and other engines go on with
+            // one they were told to attack.
             let is_busy = battalion.stats.ranged.is_none() || battalion.siege.is_some();
-            if battalion.stats.crewed && is_busy {
+            if battalion.stats.builds || battalion.stats.crewed && is_busy {
                 battalion.target = None;
                 continue;
             }
@@ -229,6 +236,10 @@ impl Sim {
                 continue;
             };
             battalion.target = Some(id);
+            if battalion.volley.as_ref().is_some_and(|v| v.begun.is_some()) {
+                battalion.hold(at - from);
+                continue;
+            }
             if battalion.fighting * 3 >= battalion.soldiers.len() && !battalion.is_charging() {
                 // Enough are fighting: hold the line.
                 battalion.destination = None;
@@ -248,7 +259,7 @@ impl Sim {
             }
             let at = way.nearest_open_point(at, from);
             battalion.destination = Some(Destination { at, facing: None });
-            if battalion.route.is_none() || tick.is_multiple_of(NEW_ROUTE) {
+            if battalion.route.is_none() || battalion.is_turn(tick, NEW_ROUTE) {
                 battalion.route = route(way, battalion.position, at);
             }
         }
@@ -256,8 +267,8 @@ impl Sim {
 
     /// Everyone who has an enemy in reach and is ready strikes.
     pub(crate) fn strike(&mut self, foes: &[Option<Foe>], walls: &[Option<(BuildingId, Vec2)>]) {
-        let mut knocks: Vec<(BuildingId, Attack)> = Vec::new();
-        let mut blows: Vec<(Place, Attack, Fx, BattalionId)> = Vec::new();
+        let mut knocks: Vec<(BuildingId, Attack, BattalionId)> = Vec::new();
+        let mut blows: Vec<(Place, Attack, Vec2, Vec2, BattalionId)> = Vec::new();
         let sides: Vec<(Vec2, Vec<Vec2>)> = self
             .battalions
             .iter()
@@ -279,6 +290,15 @@ impl Sim {
                     soldier.down -= 1;
                     continue;
                 }
+                if stats.builds {
+                    // The blows of a hammer.
+                    soldier.foe = battalion.at_work;
+                    if soldier.foe.is_some() && soldier.ready_in == 0 {
+                        soldier.struck = true;
+                        soldier.ready_in = wait;
+                    }
+                    continue;
+                }
                 let Some(foe) = foe.filter(|_| !battalion.routed && !stats.crewed) else {
                     if let Some((building, point)) = wall {
                         let way = point - soldier.position;
@@ -286,7 +306,8 @@ impl Sim {
                         if soldier.ready_in == 0 && way.length() <= stats.reach {
                             soldier.struck = true;
                             soldier.ready_in = wait + self.rng.below(5);
-                            knocks.push((building, stats.attack));
+                            let part = Fx::ratio(stats.against.buildings as i32, 100);
+                            knocks.push((building, stats.attack.times(part), battalion.id));
                         }
                     }
                     continue;
@@ -302,36 +323,126 @@ impl Sim {
                 // Not quite regular, so a line doesn't strike as one.
                 soldier.ready_in = wait + self.rng.below(5);
                 let attack = stats.attack.times(self.map.damage_from(soldier.position));
-                blows.push((foe.place, attack, side(*facing, away), battalion.id));
+                blows.push((foe.place, attack, *facing, away, battalion.id));
             }
         }
-        for (place, attack, side, by) in blows {
-            let id = self.battalions[place.battalion].id;
-            self.hurt_from(id, place.slot, attack, side, Some(by));
+        for (place, attack, facing, away, by) in blows {
+            let struck = &self.battalions[place.battalion];
+            let id = struck.id;
+            let by_stats = self.battalion(by).map(|b| &b.stats);
+            let against = by_stats.map(|stats| stats.against).unwrap_or_default();
+            let part = against.part(&struck.stats);
+            let side = if struck.is_behind(facing, away) {
+                struck.behind(by_stats.map_or(0, |stats| stats.from_behind))
+            } else {
+                Fx::ONE
+            };
+            self.hurt_from(id, place.slot, attack.times(part), side, Some(by));
+            if let Some(poison) = self.battalion(by).and_then(|b| b.stats.poison) {
+                self.poison(id, place.slot, poison, by);
+            }
         }
-        for (building, attack) in knocks {
-            self.hurt_building(building, attack);
+        for (building, attack, by) in knocks {
+            self.batter(building, attack, by);
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The name of the time until a battalion can poison its blades again.
+const VENOM: &str = "venom";
 
-    #[test]
-    fn flanks_and_rear_take_more() {
-        let north = Vec2::from_ints(0, 1);
-        for (from, expected) in [
-            ((0, 3), Fx::ONE),
-            ((1, 3), Fx::ONE),
-            ((3, 0), Fx::ratio(5, 4)),
-            ((-3, 1), Fx::ratio(5, 4)),
-            ((0, -3), Fx::ratio(3, 2)),
-            ((1, -3), Fx::ratio(3, 2)),
-        ] {
-            let from = Vec2::from_ints(from.0, from.1);
-            assert_eq!(side(north, from), expected, "from {from:?}");
+impl Battalion {
+    /// Whether they can put poison on their blades now. None if they never can.
+    pub fn can_poison(&self) -> Option<bool> {
+        self.stats.venom?;
+        Some(!self.reloads.contains_key(VENOM))
+    }
+
+    pub(crate) fn poison_blades(&mut self) {
+        let (Some(venom), Some(true)) = (self.stats.venom, self.can_poison()) else {
+            return;
+        };
+        let mut poison = venom.poison;
+        if self.has_better_weapons() {
+            poison.seconds = venom.longer;
+        }
+        self.venomous = Some((ticks(venom.lasts), self.stats.reach));
+        self.stats.poison = Some(poison);
+        self.stats.reach = venom.reach;
+        self.reloads.insert(VENOM.into(), ticks(venom.reload));
+    }
+
+    /// The poison on their blades wears off.
+    pub(crate) fn dry(&mut self) {
+        let Some((left, reach)) = &mut self.venomous else {
+            return;
+        };
+        *left -= 1;
+        if *left == 0 {
+            self.stats.reach = *reach;
+            self.stats.poison = None;
+            self.venomous = None;
+        }
+    }
+}
+
+impl Sim {
+    /// Leaves poison in someone whom a battalion hit, and in those of their side who
+    /// stand near enough.
+    pub(crate) fn poison(&mut self, id: BattalionId, slot: usize, poison: Poison, by: BattalionId) {
+        let poisoned = Some(Poisoned {
+            damage: poison.damage,
+            ticks_left: ticks(poison.seconds),
+            by,
+        });
+        let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
+            return;
+        };
+        let hit = &mut self.battalions[index];
+        let owner = hit.owner;
+        let Some(soldier) = hit.soldiers.get_mut(slot) else {
+            return;
+        };
+        soldier.poisoned = poisoned;
+        let at = soldier.position;
+        if poison.spread == Fx::ZERO {
+            return;
+        }
+        for battalion in self.battalions.iter_mut().filter(|b| b.owner == owner) {
+            for soldier in &mut battalion.soldiers {
+                if (soldier.position - at).length() <= poison.spread {
+                    soldier.poisoned = poisoned;
+                }
+            }
+        }
+    }
+
+    /// Poison takes health once a second.
+    pub(crate) fn sicken(&mut self) {
+        let mut harm = Vec::new();
+        for battalion in &mut self.battalions {
+            for (slot, soldier) in battalion.soldiers.iter_mut().enumerate() {
+                let Some(poisoned) = &mut soldier.poisoned else {
+                    continue;
+                };
+                poisoned.ticks_left -= 1;
+                if poisoned.ticks_left.is_multiple_of(TICKS_PER_SECOND) {
+                    harm.push((battalion.id, slot, *poisoned));
+                }
+                if poisoned.ticks_left == 0 {
+                    soldier.poisoned = None;
+                }
+            }
+        }
+        for (id, slot, poisoned) in harm {
+            let (damage, kind) = (poisoned.damage, DamageType::Poison);
+            self.hurt_from(
+                id,
+                slot,
+                Attack { damage, kind },
+                Fx::ONE,
+                Some(poisoned.by),
+            );
         }
     }
 }

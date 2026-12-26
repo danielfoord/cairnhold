@@ -1,9 +1,12 @@
 //! The limit on the size of armies, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{
     Attack, Cell, Command, CommandPoints, DamageType, Faction, Fx, Map, PlayerId, Sim, Site,
     TICKS_PER_SECOND, Vec2,
 };
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 
@@ -49,10 +52,18 @@ fn finished_farms_and_fortresses_allow_more() {
     assert_eq!(sim.command_points(US).allowed, 200);
     let kind = "millstead".to_string();
     let site = site(40, 40);
-    sim.order(US, Command::Build { kind, site });
+    let builders = builder(&mut sim, US, site);
+    sim.order(
+        US,
+        Command::Build {
+            builders,
+            kind,
+            site,
+        },
+    );
     sim.step();
     assert_eq!(sim.command_points(US).allowed, 200, "not finished yet");
-    for _ in 0..15 * TICKS_PER_SECOND {
+    for _ in 0..22 * TICKS_PER_SECOND {
         sim.step();
     }
     assert_eq!(sim.command_points(US).allowed, 250);

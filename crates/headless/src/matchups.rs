@@ -117,8 +117,9 @@ pub fn rosters(data: &GameData) -> Vec<Roster<'_>> {
         let mut own = data
             .battalions
             .iter()
-            // Without engines and giants.
-            .filter(|(_, stats)| stats.faction == faction && !stats.grounded);
+            // Without engines, giants and heroes.
+            .filter(|(_, stats)| stats.faction == faction)
+            .filter(|(_, stats)| !stats.grounded && !stats.builds && stats.hero.is_none());
         own.find(|(_, stats)| role(stats))
             .map(|(id, _)| id.as_str())
     };
@@ -181,8 +182,9 @@ fn together<T: Sync, R: Send>(
 /// A table of how often each unit beats each other one, in percent, and how many
 /// seconds that takes.
 pub fn table(data: &GameData, rounds: u64) -> Result<String, String> {
-    // Engines are for buildings.
-    let units = data.battalions.iter().filter(|(_, stats)| !stats.crewed);
+    // Engines are for buildings, and heroes aren't alone.
+    let units = data.battalions.iter();
+    let units = units.filter(|(_, stats)| !stats.crewed && !stats.builds && stats.hero.is_none());
     let units: Vec<&String> = units.map(|(kind, _)| kind).collect();
     let rows = together(&units, |unit| -> Result<Vec<Matchup>, String> {
         let row = units.iter();
@@ -233,7 +235,9 @@ mod tests {
     fn every_faction_has_all_four_roles() {
         let data = GameData::builtin().unwrap();
         assert_eq!(rosters(&data).len(), 2);
-        let rest = data.battalions.values().filter(|stats| !stats.grounded);
+        let rest = data.battalions.values();
+        let rest = rest.filter(|stats| !stats.grounded && !stats.builds && stats.hero.is_none());
+        let rest = rest.filter(|stats| stats.faction != cairnhold_sim::Faction::Neutral);
         assert_eq!(rest.count(), 8);
     }
 
@@ -260,6 +264,49 @@ mod tests {
                 .unwrap()
                 .percent();
             assert!(percent >= 80, "{percent}% against {pikes}");
+        }
+    }
+
+    /// Armies of about 1,800 each. Whatever one side brings, the other has something that
+    /// wins at least half of the time, or the first side has too much.
+    #[test]
+    fn every_army_has_an_answer_for_the_same_money() {
+        let data = GameData::builtin().unwrap();
+        let army = |parts: &[(&'static str, usize)]| -> Vec<&'static str> {
+            let kinds = parts.iter().flat_map(|&(kind, count)| vec![kind; count]);
+            let army: Vec<_> = kinds.collect();
+            let cost: u32 = army.iter().map(|kind| data.battalions[*kind].cost).sum();
+            assert!((1_700..=1_900).contains(&cost), "{parts:?} cost {cost}");
+            army
+        };
+        let valemark = [
+            army(&[
+                ("bridgeward", 3),
+                ("fordlance", 1),
+                ("reedguard", 1),
+                ("weirbow", 1),
+            ]),
+            army(&[("weirbow", 9)]),
+            // In this order: with the riders at the other end it loses to a swarm.
+            army(&[("fordlance", 3), ("bridgeward", 1)]),
+        ];
+        let court = [
+            army(&[("mossbound", 23)]),
+            army(&[("rootstag", 2), ("mossbound", 7)]),
+            army(&[("thornhedge", 3), ("mossbound", 3)]),
+        ];
+        let pairs: Vec<_> = (0..9).map(|i| (&court[i / 3], &valemark[i % 3])).collect();
+        let wins = together(&pairs, |(ours, theirs)| fight(&data, ours, theirs, 8));
+        let wins: Vec<u64> = wins.into_iter().map(|m| m.unwrap().percent()).collect();
+        for i in 0..3 {
+            let against_court = (0..3).any(|j| wins[3 * i + j] <= 50);
+            assert!(against_court, "nothing beats {:?}: {wins:?}", court[i]);
+            let against_valemark = (0..3).any(|j| wins[3 * j + i] >= 50);
+            assert!(
+                against_valemark,
+                "nothing beats {:?}: {wins:?}",
+                valemark[i]
+            );
         }
     }
 }

@@ -412,24 +412,24 @@ mod tests {
     fn stairs_rise_evenly_to_the_top() {
         let mut sim = crate::first_match();
         let me = crate::PLAYER;
-        sim.found_wall(me, "wall", Cell::new(60, 34), Cell::new(66, 34));
-        let corner = Cell::new(62, 32);
+        sim.found_wall(me, "wall", Cell::new(135, 49), Cell::new(141, 49));
+        let corner = Cell::new(137, 47);
         let site = cairnhold_sim::Site { corner, turns: 0 };
         sim.found(me, "stairs", site).unwrap();
         let above = |y: f32| {
             let map = sim.map();
-            standing_height(map, 126.0, y) - drawn_height(map, 126.0, y)
+            standing_height(map, 276.0, y) - drawn_height(map, 276.0, y)
         };
-        assert_eq!(above(63.9), 0.0);
+        assert_eq!(above(93.9), 0.0);
         for i in 0..=20 {
             let share = i as f32 / 20.0;
-            let height = above(64.01 + share * 3.98);
+            let height = above(94.01 + share * 3.98);
             assert!(
                 (height - share * HEIGHT).abs() < 0.03,
                 "{height} at {share}"
             );
         }
-        assert!((above(69.0) - HEIGHT).abs() < 0.001);
+        assert!((above(99.0) - HEIGHT).abs() < 0.001);
     }
 
     #[test]

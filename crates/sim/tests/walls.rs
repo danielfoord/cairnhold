@@ -37,13 +37,13 @@ fn a_wall_costs_what_its_plan_says() {
     let mut sim = open_ground();
     let planned = plan(&sim, (10, 10), (25, 14));
     assert_eq!(planned.pieces.len(), 20);
-    assert_eq!(planned.cost, 500);
+    assert_eq!(planned.cost, 300);
     let before = sim.money(US);
     build(&mut sim, (10, 10), (25, 14));
-    assert_eq!(before - sim.money(US), 500);
+    assert_eq!(before - sim.money(US), 300);
     assert_eq!(sim.buildings().len(), 20);
     assert!(!sim.map().passable(Cell::new(10, 10)));
-    for _ in 0..20 * TICKS_PER_SECOND {
+    for _ in 0..25 * TICKS_PER_SECOND {
         sim.step();
     }
     assert!(sim.buildings().iter().all(|piece| piece.is_finished()));
@@ -55,11 +55,11 @@ fn walls_join_without_paying_twice() {
     build(&mut sim, (10, 10), (20, 10));
     // Around the corner, from the last piece.
     let planned = plan(&sim, (20, 10), (20, 15));
-    assert_eq!((planned.pieces.len(), planned.cost), (5, 125));
+    assert_eq!((planned.pieces.len(), planned.cost), (5, 75));
     build(&mut sim, (20, 10), (20, 15));
     assert_eq!(sim.buildings().len(), 16);
     // Across the first one.
-    assert_eq!(plan(&sim, (15, 8), (15, 12)).cost, 100);
+    assert_eq!(plan(&sim, (15, 8), (15, 12)).cost, 60);
 }
 
 #[test]
@@ -79,9 +79,12 @@ fn a_wall_goes_up_only_where_it_can() {
 #[test]
 fn nobody_gets_half_a_wall_for_lack_of_money() {
     let mut sim = open_ground();
-    assert!(plan(&sim, (5, 5), (55, 40)).cost > sim.money(US));
-    build(&mut sim, (5, 5), (55, 40));
-    assert!(sim.buildings().is_empty());
+    build(&mut sim, (1, 1), (58, 1));
+    let pieces = sim.buildings().len();
+    assert_eq!(pieces, 58);
+    assert!(plan(&sim, (1, 5), (58, 58)).cost > sim.money(US));
+    build(&mut sim, (1, 5), (58, 58));
+    assert_eq!(sim.buildings().len(), pieces);
 }
 
 #[test]

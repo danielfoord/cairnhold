@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
-use crate::{BattalionStats, BuildingId, Fx, Passage, PlayerId, Rank, TICKS_PER_SECOND, Vec2};
+use crate::{BattalionStats, BuildingId, Fx, Led, Passage, PlayerId, TICKS_PER_SECOND, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BattalionId(pub u32);
@@ -26,6 +26,25 @@ pub struct Soldier {
     pub(crate) momentum: Fx,
     /// Ticks until they are up again after being run down.
     pub(crate) down: u32,
+    pub(crate) poisoned: Option<Poisoned>,
+}
+
+/// Poison at work in a soldier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Poisoned {
+    /// Health it takes each second, before armour.
+    pub damage: Fx,
+    pub ticks_left: u32,
+    pub by: BattalionId,
+}
+
+/// Poisoned shots at an enemy.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Aimed {
+    pub at: BattalionId,
+    /// Once they are near enough: the soldiers who still have to shoot, with the tick on
+    /// which they do, and the tick on which all are done.
+    pub begun: Option<(Vec<(u32, u64)>, u64)>,
 }
 
 /// How a battalion reacts to enemies when it has no orders.
@@ -71,7 +90,15 @@ pub struct Battalion {
     pub(crate) target: Option<BattalionId>,
     /// Whether it was told to go after that enemy, and so doesn't give up.
     pub(crate) told: bool,
+    /// Whether they have put their blades away and use their bows.
+    pub(crate) swapped: bool,
+    /// While there is poison on their blades, the ticks left and their own reach.
+    pub(crate) venomous: Option<(u32, Fx)>,
+    /// Poisoned shots that it was told to take.
+    pub(crate) volley: Option<Aimed>,
     pub(crate) stance: Stance,
+    /// Whether it is in a swarm that makes it stronger.
+    pub(crate) swarms: bool,
     /// Where it returns to after defending itself.
     pub(crate) post: Vec2,
     /// Where to go on to after a fight, for an attack-move.
@@ -82,6 +109,11 @@ pub struct Battalion {
     pub(crate) fittings: Vec<Fitting>,
     /// The enemy building that it was told to attack.
     pub(crate) siege: Option<BuildingId>,
+    /// For builders: what they were told to put up or repair, the way to it while they
+    /// are at it, and the ticks that they have had nothing to do.
+    pub(crate) work: Option<BuildingId>,
+    pub(crate) at_work: Option<Vec2>,
+    pub(crate) idle: u32,
     pub(crate) morale: Fx,
     /// Morale lost in this tick, until it is settled.
     pub(crate) shock: Fx,
@@ -90,8 +122,13 @@ pub struct Battalion {
     pub(crate) routed: bool,
     pub(crate) experience: Fx,
     pub(crate) rank: usize,
-    /// What its rank gives, once it has one.
-    pub(crate) gives: Option<Rank>,
+    pub(crate) led: Option<Led>,
+    /// What the fallen nearby add to the damage it does, in percent.
+    pub(crate) fed: u32,
+    /// Ticks until it is gone, if it was called for a while.
+    pub(crate) fades: Option<u32>,
+    /// Ticks until each ability that a hero used can be used again.
+    pub(crate) reloads: BTreeMap<String, u32>,
     /// Ticks until the next replacement.
     pub(crate) replace_in: u32,
     /// How many of its soldiers had an enemy near them in the last tick.
@@ -116,7 +153,17 @@ impl Soldier {
             struck: false,
             momentum: Fx::ZERO,
             down: 0,
+            poisoned: None,
         }
+    }
+
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned.is_some()
+    }
+
+    /// Whether they were knocked down or cower. They do nothing until they are up.
+    pub fn is_down(&self) -> bool {
+        self.down > 0
     }
 
     /// Whether they struck a blow in the last tick.
@@ -148,10 +195,16 @@ impl Battalion {
             destination: None,
             target: None,
             told: false,
+            swapped: false,
+            venomous: None,
+            volley: None,
             stance: Stance::default(),
             post: position,
             march: None,
             siege: None,
+            work: None,
+            at_work: None,
+            idle: 0,
             upgrades: BTreeSet::new(),
             fittings: Vec::new(),
             morale: stats.morale,
@@ -160,7 +213,11 @@ impl Battalion {
             routed: false,
             experience: Fx::ZERO,
             rank: 0,
-            gives: None,
+            led: None,
+            swarms: false,
+            fed: 0,
+            fades: None,
+            reloads: BTreeMap::new(),
             replace_in: 0,
             fighting: 0,
             route: None,
@@ -242,6 +299,7 @@ impl Battalion {
 
     pub(crate) fn order(&mut self, destination: Destination, route: Arc<FlowField>) {
         self.siege = None;
+        self.work = None;
         self.destination = Some(destination);
         self.route = Some(route);
         self.target = None;
@@ -264,11 +322,17 @@ impl Battalion {
         self.march = Some(march);
     }
 
+    /// Whether any of its soldiers has an enemy near them.
+    pub fn fighting(&self) -> bool {
+        self.fighting > 0
+    }
+
     pub fn stance(&self) -> Stance {
         self.stance
     }
 
     pub(crate) fn attack(&mut self, target: BattalionId) {
+        self.volley = None;
         self.siege = None;
         self.stop();
         self.target = Some(target);
@@ -304,17 +368,26 @@ impl Battalion {
 
     /// Whether its soldiers may leave their slots to fight.
     pub(crate) fn may_fight(&self) -> bool {
-        !self.stats.crewed && !self.routed && (self.target.is_some() || self.destination.is_none())
+        !self.stats.crewed
+            && !self.stats.builds
+            && !self.routed
+            && (self.target.is_some() || self.destination.is_none())
     }
 
     /// Metres walked in a tick.
     pub(crate) fn stride(&self) -> Fx {
-        let stride = self.stats.speed / Fx::from_int(TICKS_PER_SECOND as i32);
+        let stride = self.pace() / Fx::from_int(TICKS_PER_SECOND as i32);
         if self.routed {
             stride * Fx::ratio(6, 5)
         } else {
             stride
         }
+    }
+
+    /// Whether it is this battalion's turn for something that each does once in `every`
+    /// ticks. They take turns, because all of them at once would hold up the game.
+    pub(crate) fn is_turn(&self, tick: u64, every: u64) -> bool {
+        (tick + u64::from(self.id.0)).is_multiple_of(every)
     }
 
     /// Moves the formation. The soldiers follow it separately.
@@ -408,6 +481,9 @@ mod tests {
 
     fn battalion(soldiers: u32, files: u32) -> Battalion {
         let stats = BattalionStats {
+            ranks: String::new(),
+            levels: Vec::new(),
+            bounty: 0,
             name: "Test".into(),
             faction: Faction::Valemark,
             cost: 100,
@@ -426,7 +502,16 @@ mod tests {
             },
             reach: Fx::ratio(3, 2),
             attack_every: Fx::ONE,
+            poison: None,
+            venom: None,
+            volley: None,
+            from_behind: 0,
+            trample_behind: 0,
+            wide_back: false,
+            swarm: None,
             ranged: None,
+            stowed: None,
+            against: Default::default(),
             morale: Fx::from_int(100),
             inspires: None,
             trample: None,
@@ -434,6 +519,8 @@ mod tests {
             revenge: Fx::ZERO,
             crewed: false,
             grounded: false,
+            builds: false,
+            hero: None,
             upgrades: Default::default(),
         };
         let (at, north) = (Vec2::from_ints(50, 50), Vec2::from_ints(0, 1));
@@ -444,6 +531,23 @@ mod tests {
         (0..battalion.soldiers.len())
             .map(|slot| battalion.slot(slot))
             .collect()
+    }
+
+    #[test]
+    fn battalions_take_turns() {
+        let battalions: Vec<_> = (0..40)
+            .map(|id| {
+                let mut battalion = battalion(1, 1);
+                battalion.id = BattalionId(id);
+                battalion
+            })
+            .collect();
+        let turns = |tick| battalions.iter().filter(move |b| b.is_turn(tick, 20));
+        // Two in each tick, and everyone once in 20.
+        assert!((100..120).all(|tick| turns(tick).count() == 2));
+        let mut had: Vec<_> = (100..120).flat_map(turns).map(|b| b.id).collect();
+        had.sort();
+        assert!(had.iter().copied().eq((0..40).map(BattalionId)));
     }
 
     #[test]

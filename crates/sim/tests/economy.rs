@@ -1,6 +1,9 @@
 //! Earning and spending, through the public interface.
 
+mod common;
+
 use cairnhold_sim::{Cell, Command, Faction, Map, PlayerId, Refusal, Sim, Site, TICKS_PER_SECOND};
+use common::builder;
 
 const US: PlayerId = PlayerId(0);
 const STARTING_MONEY: u32 = 1500;
@@ -83,14 +86,17 @@ fn other_buildings_take_a_little_land() {
 fn buildings_cost_money_and_earn_only_once_finished() {
     let mut sim = open_ground();
     let kind = "millstead".to_string();
+    let site = site(30, 28);
+    let builders = builder(&mut sim, US, site);
     let order = Command::Build {
+        builders,
         kind,
-        site: site(30, 28),
+        site,
     };
     sim.order(US, order);
     sim.step();
     assert_eq!(sim.money(US), STARTING_MONEY - 300);
-    wait(&mut sim, 15 * TICKS_PER_SECOND);
+    wait(&mut sim, 22 * TICKS_PER_SECOND);
     assert_eq!(sim.money(US), STARTING_MONEY - 300);
     wait(&mut sim, PAYMENT);
     assert_eq!(sim.money(US), STARTING_MONEY - 300 + 25);
@@ -103,8 +109,42 @@ fn nobody_builds_what_they_cannot_pay_for() {
     let refusal = sim.can_build(US, "bridgehold", place);
     assert_eq!(refusal, Err(Refusal::TooExpensive));
     let kind = "bridgehold".to_string();
-    sim.order(US, Command::Build { kind, site: place });
+    let builders = builder(&mut sim, US, place);
+    let order = Command::Build {
+        builders,
+        kind,
+        site: place,
+    };
+    sim.order(US, order);
     sim.step();
     assert!(sim.buildings().is_empty());
     assert_eq!(sim.money(US), STARTING_MONEY);
+}
+
+#[test]
+fn a_fortress_pays_whatever_its_land_is_like() {
+    let mut sim = open_ground();
+    sim.found(US, "bridgehold", site(30, 28)).unwrap();
+    sim.found(US, "millstead", site(38, 28)).unwrap();
+    assert_eq!(sim.buildings()[0].earns(), 25);
+    let farm = sim.buildings()[1].earns();
+    wait(&mut sim, PAYMENT);
+    assert_eq!(sim.money(US), STARTING_MONEY + 25 + farm);
+}
+
+#[test]
+fn many_farms_earn_less_each() {
+    // The source's ResourceModifierValues.
+    let theirs = [100, 100, 100, 95, 90, 85, 80, 75, 71, 68, 66, 66];
+    let rows = vec![".".repeat(140); 140];
+    let mut sim = on(&rows);
+    for (i, percent) in theirs.into_iter().enumerate() {
+        let (x, y) = (16 + i as i32 % 4 * 32, 16 + i as i32 / 4 * 32);
+        sim.found(US, "millstead", site(x, y)).unwrap();
+        wait(&mut sim, 1);
+        for farm in sim.buildings() {
+            assert_eq!(farm.claim().percent(), 100);
+            assert_eq!(farm.earns(), 25 * percent / 100, "with {} farms", i + 1);
+        }
+    }
 }

@@ -9,8 +9,8 @@ use bevy::{
     window::PrimaryWindow,
 };
 use cairnhold_sim::{
-    Battalion, BattalionId, BuildingId, BuildingStats, Forecast, Fx, GameData, River, Sim,
-    TICKS_PER_SECOND,
+    Battalion, BattalionId, Building, BuildingId, BuildingStats, Faction, Forecast, Fx, GameData,
+    River, Sim, Study, TICKS_PER_SECOND,
 };
 
 use crate::{
@@ -18,7 +18,7 @@ use crate::{
     buildings::GOLD,
     menu::{EDGE, FAINT, PANEL, TEXT, button_in, button_look, label},
     selection::{PLAYER, Selection},
-    training::{Action, selected, status},
+    training::{Action, building_where, selected, status},
 };
 
 /// The smallest window that everything fits in.
@@ -245,19 +245,51 @@ fn about_river(forecast: Forecast) -> String {
 fn write_river(current: Res<Match>, line: Single<(&mut Text, &mut TextColor), With<RiverLine>>) {
     let (mut text, mut color) = line.into_inner();
     let forecast = current.0.river();
-    write(&mut text, about_river(forecast));
+    let words = if current.0.floods() {
+        about_river(forecast)
+    } else {
+        String::new()
+    };
+    write(&mut text, words);
     let is_near = forecast.nearness > Fx::ZERO;
     color.set_if_neq(TextColor(if is_near { WARNING } else { TEXT }));
 }
 
-fn show_tips(buttons: Query<(&Hovered, &About)>, mut tips: Query<(&Tip, &mut Text)>) {
+fn show_tips(
+    buttons: Query<(&Hovered, &About)>,
+    interface: Interface,
+    window: Query<&Window, With<PrimaryWindow>>,
+    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    current: Res<Match>,
+    mut tips: Query<(&Tip, &mut Text)>,
+) {
     let about = buttons.iter().find(|(hovered, _)| hovered.get());
-    for (tip, mut text) in &mut tips {
-        write(
-            &mut text,
-            about.map_or(&tip.0, |(_, about)| &about.0).clone(),
-        );
+    let mut about = about.map(|(_, about)| about.0.clone());
+    if about.is_none()
+        && !interface.is_under_pointer()
+        && let (Ok(window), Ok((camera, eye))) = (window.single(), camera.single())
+        && let Some(pointer) = window.cursor_position()
+        && let Ok(ray) = camera.viewport_to_world(eye, pointer)
+    {
+        about = about_place(&current.0, ray);
     }
+    for (tip, mut text) in &mut tips {
+        write(&mut text, about.as_ref().unwrap_or(&tip.0).clone());
+    }
+}
+
+/// What an outpost or a lair along a line of sight is for.
+fn about_place(sim: &Sim, ray: Ray3d) -> Option<String> {
+    let neutral = |b: &Building| b.stats().faction == Faction::Neutral;
+    let building = sim
+        .view(PLAYER)
+        .building(building_where(sim, ray, neutral)?)?;
+    let stats = building.stats();
+    Some(format!(
+        "{}: {}",
+        stats.name,
+        about_building(sim.data(), stats)
+    ))
 }
 
 /// What a building is for.
@@ -284,6 +316,18 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     if stats.command_points > 0 {
         uses.push(format!("Army limit +{}", stats.command_points));
     }
+    if let Some(outpost) = stats.outpost {
+        let seconds = outpost.seconds.to_f32();
+        uses.push(format!(
+            "Hold the ground around it for {seconds} s to take it"
+        ));
+    }
+    if let Some(lair) = &stats.lair {
+        let worth = lair.chests * lair.worth;
+        uses.push(format!(
+            "Destroy it, then pick up its chests, worth {worth} in all"
+        ));
+    }
     if stats.wall {
         uses.push("Nobody gets through it. Drag to place it. This is the price of 2 m".into());
     }
@@ -293,17 +337,30 @@ pub fn about_building(data: &GameData, stats: &BuildingStats) -> String {
     if stats.gate {
         uses.push("Opens for your soldiers only. Place it in a wall".into());
     }
+    if let Some(leads) = stats.leads {
+        let range = leads.range.to_f32();
+        uses.push(format!("Battalions within {range} m fight better"));
+    }
     if stats.haven {
         uses.push("Battalions get new soldiers near it".into());
     }
     uses.join(". ")
 }
 
+/// What a building is working on.
+pub fn study_name(sim: &Sim, study: &Study) -> String {
+    let stats = study.upgrade.as_ref().map(|u| sim.data().upgrades.get(u));
+    match stats {
+        Some(stats) => stats.map_or(String::new(), |stats| stats.name.clone()),
+        None => "Next level".into(),
+    }
+}
+
 fn look(sim: &Sim, selection: &Selection) -> Shown {
     if let Some(building) = selected(sim, selection) {
         return Shown::Building {
             id: building.id(),
-            study: building.study().map(|study| study.upgrade.clone()),
+            study: building.study().map(|study| study_name(sim, study)),
             queue: building.queue().iter().map(|t| t.kind.clone()).collect(),
         };
     }
@@ -345,10 +402,7 @@ fn show_middle(
             panel.spawn(label(name, 18.0, TEXT));
             bar(panel, Measure::Building(*id), HEALTH, px(320));
             panel.spawn((Measure::Building(*id), label("", 14.0, GOLD)));
-            let study = study.iter().filter_map(|upgrade| {
-                let stats = sim.data().upgrades.get(upgrade)?;
-                Some((Action::StopResearch(*id), &stats.name))
-            });
+            let study = study.iter().map(|name| (Action::StopResearch(*id), name));
             let queue = queue.iter().enumerate().filter_map(|(place, kind)| {
                 let stats = sim.data().battalions.get(kind)?;
                 Some((Action::Cancel(*id, place), &stats.name))
@@ -417,7 +471,10 @@ fn show_cards(panel: &mut ChildSpawnerCommands, sim: &Sim, all: &[BattalionId]) 
                         line.spawn((Measure::Soldiers(id), label("", 13.0, FAINT)));
                     });
                     bar(card, Measure::Health(id), HEALTH, percent(100));
-                    bar(card, Measure::Morale(id), MORALE, percent(100));
+                    let is_hero = sim.battalion(id).is_some_and(|b| b.is_hero());
+                    if is_hero || sim.house_rules().morale {
+                        bar(card, Measure::Morale(id), MORALE, percent(100));
+                    }
                     if large {
                         card.spawn((Measure::Description(id), label("", 12.0, FAINT)));
                     }
@@ -464,6 +521,10 @@ impl Measure {
             Self::Health(id) => health(sim.battalion(id)?),
             Self::Morale(id) => {
                 let battalion = sim.battalion(id)?;
+                // Heroes don't run. Theirs shows what they have learned.
+                if let Some(learned) = battalion.learned() {
+                    return Some(learned.to_f32());
+                }
                 battalion.morale().to_f32() / battalion.full_morale().to_f32()
             }
             Self::Building(id) => {
@@ -479,6 +540,9 @@ impl Measure {
         match self {
             Self::Soldiers(id) => {
                 let battalion = sim.battalion(id)?;
+                if let Some(level) = battalion.level() {
+                    return Some(format!("level {level}"));
+                }
                 let (left, full) = (battalion.soldiers().len(), battalion.stats().soldiers);
                 Some(format!("{left}/{full}"))
             }
@@ -491,14 +555,42 @@ impl Measure {
 
 /// How a battalion is, and what it has.
 fn description(sim: &Sim, battalion: &Battalion) -> String {
+    if battalion.is_builder() {
+        let Some(building) = battalion.works_on().and_then(|id| sim.building(id)) else {
+            return if battalion.is_idle_builder() {
+                "Nothing to do".into()
+            } else {
+                "On the way".into()
+            };
+        };
+        let does = if building.is_finished() {
+            "Repairs"
+        } else {
+            "Builds"
+        };
+        return format!("{does} {}", building.stats().name);
+    }
     let mood = if battalion.is_routed() {
         "Routed".into()
     } else {
         format!("{:?}", battalion.stance())
     };
     let mut parts = vec![mood];
-    if battalion.rank() > 0 {
-        parts.push(format!("rank {}", battalion.rank()));
+    if battalion.led().is_some() {
+        parts.push("led".into());
+    }
+    if battalion.swarming().is_some() {
+        parts.push("swarming".into());
+    }
+    if battalion.fed() > 0 {
+        parts.push(format!("damage +{}%", battalion.fed()));
+    }
+    if let Some(left) = battalion.fades_in() {
+        parts.push(format!("gone in {:.0} s", left.to_f32()));
+    }
+    parts.extend(battalion.abilities().map(|ability| ability.name.clone()));
+    if battalion.rank() > 0 && !battalion.is_hero() {
+        parts.push(format!("rank {}", battalion.rank() + 1));
     }
     let name = |upgrade: &str| {
         let stats = sim.data().upgrades.get(upgrade);
@@ -559,6 +651,26 @@ mod tests {
             assert_eq!(measure.share(&sim), Some(1.0));
         }
         assert_eq!(Measure::Soldiers(id).words(&sim).unwrap(), "15/15");
+    }
+
+    #[test]
+    fn says_who_is_in_a_swarm() {
+        for (count, text) in [(4, "Defend"), (5, "Defend, swarming")] {
+            let mut sim = Sim::new(0);
+            let stats = sim.data().battalions["mossbound"].clone();
+            let (at, facing) = (
+                sim.map().size() * Fx::ratio(1, 4),
+                cairnhold_sim::Vec2::from_ints(0, 1),
+            );
+            let at = sim.map().nearest_open_point(at);
+            for _ in 0..count {
+                sim.spawn(PLAYER, &stats, at, facing);
+            }
+            for _ in 0..TICKS_PER_SECOND {
+                sim.step();
+            }
+            assert_eq!(description(&sim, &sim.battalions()[0]), text);
+        }
     }
 
     #[test]

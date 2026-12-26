@@ -76,7 +76,7 @@ fn research_once_then_buy_for_each_battalion() {
     let damage = |sim: &Sim, id| sim.battalion(id).unwrap().stats().attack.damage;
     assert_eq!(damage(&sim, a), Fx::from_int(40), "not ready yet");
     wait(&mut sim, 1);
-    assert_eq!(damage(&sim, a), Fx::from_int(80));
+    assert_eq!(damage(&sim, a), Fx::from_int(90));
     assert_eq!(damage(&sim, b), Fx::from_int(40), "not bought");
     assert_eq!(sim.money(US), 5200);
     assert!(sim.battalion(a).unwrap().has_better_weapons());
@@ -95,12 +95,23 @@ fn research_happens_once_and_one_at_a_time() {
     sim.step();
     for (building, upgrade, answer) in [
         (second, "river_steel", Err(CannotUpgrade::Already)),
-        (first, "ford_plate", Err(CannotUpgrade::Busy)),
-        (second, "ford_plate", Ok(())),
+        (first, "ford_plate", Err(CannotUpgrade::NeedsLevel(2))),
+        (second, "ford_plate", Err(CannotUpgrade::NeedsLevel(2))),
         (second, "ironbark", Err(CannotUpgrade::NotHere)),
     ] {
         assert_eq!(sim.can_research(US, building, upgrade), answer, "{upgrade}");
     }
+    // The first is busy with its steel, so only the second gets better.
+    let improve = |building| Command::Improve { building };
+    sim.order(US, improve(first));
+    sim.order(US, improve(second));
+    wait(&mut sim, 30);
+    let ask = |sim: &Sim, mill| sim.can_research(US, mill, "ford_plate");
+    assert_eq!(ask(&sim, second), Ok(()));
+    sim.order(US, improve(second));
+    sim.step();
+    assert_eq!(ask(&sim, second), Err(CannotUpgrade::Busy));
+    assert_eq!(ask(&sim, first), Err(CannotUpgrade::NeedsLevel(2)));
     assert_eq!(
         sim.can_research(THEM, second, "ford_plate"),
         Err(CannotUpgrade::NotHere)
@@ -111,26 +122,26 @@ fn research_happens_once_and_one_at_a_time() {
 fn cancelling_research_gives_its_price_back() {
     let mut sim = open_ground();
     let building = mill(&mut sim, 50);
-    research(&mut sim, building, "ford_plate");
+    research(&mut sim, building, "river_steel");
     wait(&mut sim, 10);
     assert_eq!(sim.money(US), 5500);
     sim.order(US, Command::CancelResearch { building });
     wait(&mut sim, 30);
     assert_eq!(sim.money(US), 6500);
-    assert!(!sim.knows(US, "ford_plate"));
+    assert!(!sim.knows(US, "river_steel"));
 }
 
 #[test]
 fn research_is_lost_with_its_building() {
     let mut sim = open_ground();
     let building = mill(&mut sim, 50);
-    research(&mut sim, building, "ford_plate");
+    research(&mut sim, building, "river_steel");
     sim.step();
     let damage = Fx::from_int(10_000);
     let kind = DamageType::Siege;
     sim.hurt_building(building, Attack { damage, kind });
     wait(&mut sim, 31);
-    assert!(!sim.knows(US, "ford_plate"));
+    assert!(!sim.knows(US, "river_steel"));
 }
 
 #[test]
@@ -145,7 +156,7 @@ fn better_armour_lets_less_through() {
         let battalion = sim.battalion(id).unwrap();
         battalion.soldiers()[0].health.to_f32().round()
     });
-    assert_eq!(left, [115.0, 160.0]);
+    assert_eq!(left, [100.0, 150.0]);
     let armour = sim.battalion(plated).unwrap().stats().armour;
     assert_eq!(armour, Armour::HeavySoldier);
 }
@@ -172,10 +183,55 @@ fn burning_arrows_do_more() {
     };
     let (plain, burning) = (health_after(false), health_after(true));
     let lost = |left: f32| 8.0 * 600.0 - left;
-    assert!(
-        lost(burning) > 1.4 * lost(plain),
-        "{} against {}",
-        lost(burning),
-        lost(plain)
+    // 180% of 25 from an arrow, and a quarter of 32 from its flame.
+    let more = lost(burning) / lost(plain);
+    assert!((1.1..1.25).contains(&more), "{more} times as much");
+}
+
+#[test]
+fn venom_goes_on_hurting_but_spares_buildings() {
+    let mut sim = open_ground();
+    let stags = spawn(&mut sim, THEM, "rootstag", 60);
+    let blades = |sim: &Sim| {
+        let stats = sim.battalion(stags).unwrap().stats();
+        (stats.attack.damage, stats.against.buildings)
+    };
+    sim.fit_out(stags);
+    let stats = sim.battalion(stags).unwrap().stats();
+    let poison = stats.poison.unwrap();
+    assert_eq!(
+        (poison.damage, poison.seconds),
+        (Fx::from_int(6), Fx::ratio(15, 2))
     );
+    // Flint edges alone do twice as much to buildings.
+    assert_eq!(blades(&sim), (Fx::from_int(200), 100));
+
+    let mut victim = sim.data().battalions["bridgeward"].clone();
+    victim.health = Fx::from_int(5000);
+    victim.morale = Fx::from_int(10_000);
+    let at = Vec2::from_ints(66, 40);
+    let victims = sim.spawn(US, &victim, at, Vec2::from_ints(-1, 0));
+    wait(&mut sim, 6);
+    let sick = |sim: &Sim| {
+        let soldiers = sim.battalion(victims).unwrap().soldiers().iter();
+        soldiers.filter(|s| s.is_poisoned()).count()
+    };
+    assert!(sick(&sim) > 0);
+}
+
+#[test]
+fn venom_needs_the_highest_level() {
+    let mut sim = open_ground();
+    sim.grant(THEM, 5000);
+    let (corner, turns) = (Cell::new(50, 60), 0);
+    let ring = sim
+        .found(THEM, "stag_ring", Site { corner, turns })
+        .unwrap();
+    let can = |sim: &Sim| sim.can_research(THEM, ring, "thorn_venom");
+    assert_eq!(can(&sim), Err(CannotUpgrade::NeedsLevel(3)));
+    for seconds in [30, 60] {
+        sim.order(THEM, Command::Improve { building: ring });
+        wait(&mut sim, seconds + 1);
+    }
+    assert_eq!(can(&sim), Ok(()));
 }

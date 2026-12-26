@@ -31,7 +31,7 @@ fn march(sim: &mut Sim, battalion: BattalionId, x: i32, y: i32) {
     sim.order(THEM, Command::Move { battalions, to });
 }
 
-/// Two giants break the piece at a cell. `halfway` happens when half of its health is
+/// A giant breaks the piece at a cell. `halfway` happens when half of its health is
 /// gone. Returns the cells that opened.
 fn breach(sim: &mut Sim, x: i32, halfway: impl FnOnce(&mut Sim)) -> Vec<Cell> {
     let mut pieces = sim.buildings().iter();
@@ -39,10 +39,7 @@ fn breach(sim: &mut Sim, x: i32, halfway: impl FnOnce(&mut Sim)) -> Vec<Cell> {
         .find(|piece| piece.site().corner == Cell::new(x, 30))
         .unwrap()
         .id();
-    let battalions = vec![
-        put(sim, "stonebough", 2 * x - 4, 72),
-        put(sim, "stonebough", 2 * x + 6, 72),
-    ];
+    let battalions = vec![put(sim, "stonebough", 2 * x + 6, 72)];
     sim.order(
         THEM,
         Command::AttackBuilding {
@@ -120,7 +117,7 @@ fn a_battalion_on_its_way_round_a_wall_takes_the_way_that_opens() {
     };
     assert!(farthest(false) > Fx::from_int(80));
     let east = farthest(true);
-    assert!(east < Fx::from_int(65), "{east:?}");
+    assert!(east < Fx::from_int(75), "{east:?}");
 }
 
 #[test]

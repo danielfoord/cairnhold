@@ -258,7 +258,7 @@ impl Sim {
 
     /// Everyone who has an enemy in reach and is ready strikes.
     pub(crate) fn strike(&mut self, foes: &[Option<Foe>], walls: &[Option<(BuildingId, Vec2)>]) {
-        let mut knocks: Vec<(BuildingId, Attack)> = Vec::new();
+        let mut knocks: Vec<(BuildingId, Attack, BattalionId)> = Vec::new();
         let mut blows: Vec<(Place, Attack, Fx, BattalionId)> = Vec::new();
         let sides: Vec<(Vec2, Vec<Vec2>)> = self
             .battalions
@@ -289,7 +289,7 @@ impl Sim {
                             soldier.struck = true;
                             soldier.ready_in = wait + self.rng.below(5);
                             let part = Fx::ratio(stats.against.buildings as i32, 100);
-                            knocks.push((building, stats.attack.times(part)));
+                            knocks.push((building, stats.attack.times(part), battalion.id));
                         }
                     }
                     continue;
@@ -316,8 +316,8 @@ impl Sim {
             self.hurt_from(id, place.slot, attack.times(part), side, Some(by));
             self.poison(id, place.slot, by);
         }
-        for (building, attack) in knocks {
-            self.hurt_building(building, attack);
+        for (building, attack, by) in knocks {
+            self.batter(building, attack, by);
         }
     }
 }

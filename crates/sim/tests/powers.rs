@@ -112,7 +112,7 @@ fn fighting_earns_points_and_accidents_do_not() {
     (0..20).for_each(|slot| hit(&mut sim, doomed, slot, 100_000));
     sim.step();
     assert_eq!((sim.points(US), sim.next_point(US)), (points, Fx::ZERO));
-    // They destroy two battalions, one after the other: 200 for 122 a point.
+    // They destroy two battalions of 20 worth 2 each, one after the other: 80 for 60 a point.
     let mut strong = sim.data().battalions["bridgeward"].clone();
     strong.health = Fx::from_int(20_000);
     let near = Vec2::from_ints(100, 100);
@@ -132,7 +132,7 @@ fn fighting_earns_points_and_accidents_do_not() {
         assert_eq!(left(&sim, target), 0);
     }
     assert_eq!(sim.points(US), points + 1);
-    let rest = sim.next_point(US) - Fx::ratio(78, 122);
+    let rest = sim.next_point(US) - Fx::ratio(20, 60);
     assert!(rest.abs() < Fx::ratio(1, 50), "{rest:?}");
 }
 
@@ -266,10 +266,10 @@ fn called_riders_leave_after_two_minutes() {
     );
     cast(&mut sim, "ford_riders", 100, 100);
     let count = |sim: &Sim| sim.battalions().len();
-    assert_eq!(count(&sim), 2);
+    assert_eq!(count(&sim), 5);
     assert_eq!(sim.command_points(US).used, 0);
     wait(&mut sim, 118);
-    assert_eq!(count(&sim), 2);
+    assert_eq!(count(&sim), 5);
     wait(&mut sim, 3);
     assert_eq!(count(&sim), 0);
 }
@@ -290,24 +290,28 @@ fn crows_show_a_place_for_a_while() {
 }
 
 #[test]
-fn a_tithe_pays_for_what_the_enemy_loses() {
+fn a_tithe_pays_for_whoever_falls_to_its_owner() {
     let mut sim = with(Faction::HollowCourt, &["crow_eyes", "barrow_tithe"]);
     let at = Vec2::ZERO;
     assert_eq!(
         sim.can_use(US, "barrow_tithe", at),
         Err(CannotUse::AlwaysOn)
     );
-    let mut lose = |owner, kind: &str| {
-        let id = put(&mut sim, owner, kind, 100, 100);
-        let before = sim.money(US);
-        for slot in 0..left(&sim, id) {
-            hit(&mut sim, id, slot, 100_000);
-        }
-        sim.step();
-        sim.money(US) - before
-    };
-    assert_eq!(lose(THEM, "bridgeward"), 20);
-    assert_eq!(lose(US, "mossbound"), 0);
+    let mut strong = sim.data().battalions["mossbound"].clone();
+    strong.health = Fx::from_int(20_000);
+    let up = Vec2::from_ints(0, 1);
+    let ours = sim.spawn(US, &strong, Vec2::from_ints(100, 100), up);
+    let target = put(&mut sim, THEM, "bridgeward", 100, 108);
+    // An accident pays nothing.
+    let before = sim.money(US);
+    hit(&mut sim, target, 0, 100_000);
+    sim.step();
+    assert_eq!(sim.money(US), before);
+    let battalions = vec![ours];
+    sim.order(US, Command::Attack { battalions, target });
+    wait(&mut sim, 90);
+    assert_eq!(left(&sim, target), 0);
+    assert_eq!(sim.money(US) - before, 14 * 4);
 }
 
 /// What the other side can do, for each kind of power. Tests above show that it works.
@@ -327,8 +331,8 @@ fn every_power_can_be_answered() {
             | PowerEffect::Bless { seconds: time, .. }
             | PowerEffect::Reveal { seconds: time } => *time > Fx::ZERO && *time <= seconds(300),
             // They bring nothing back that is gone.
-            PowerEffect::Heal { percent } | PowerEffect::Mend { percent } => *percent < 100,
-            PowerEffect::Tithe { percent } => *percent < 100,
+            PowerEffect::Heal { percent } => *percent < 100,
+            PowerEffect::Mend { .. } | PowerEffect::Tithe { .. } => true,
         };
         assert!(can_be_answered, "{id}");
     }

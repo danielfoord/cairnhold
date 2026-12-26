@@ -39,6 +39,8 @@ pub enum CannotTrain {
     QueueFull,
     TooExpensive,
     ArmyTooLarge,
+    /// The building must have this level first.
+    NeedsLevel(usize),
     /// The player has this hero already.
     HeroIsHere,
 }
@@ -46,6 +48,7 @@ pub enum CannotTrain {
 impl std::fmt::Display for CannotTrain {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::NeedsLevel(level) => return write!(f, "Needs level {level}"),
             Self::NotHere => "Can't be trained here",
             Self::QueueFull => "The queue is full",
             Self::TooExpensive => "Not enough money",
@@ -88,6 +91,9 @@ impl Sim {
         let (Some(building), Some(stats)) = (building, self.data.battalions.get(kind)) else {
             return Err(CannotTrain::NotHere);
         };
+        if let Some(level) = building.lacks_level(kind) {
+            return Err(CannotTrain::NeedsLevel(level));
+        }
         if building.queue.len() >= LONGEST_QUEUE {
             return Err(CannotTrain::QueueFull);
         }
@@ -186,7 +192,6 @@ impl Sim {
             }
             let building = &mut self.buildings[index];
             building.queue.remove(0);
-            building.learn(stats.cost);
             let (door, facing) = (
                 building.site.door(building.stats.size),
                 building.site.facing(),

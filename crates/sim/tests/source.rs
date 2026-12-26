@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use cairnhold_sim::{
-    Against, Armour, Attack, BattalionStats, DamageTable, DamageType, Faction, Fx, GameData,
+    Against, Armour, Attack, BattalionStats, DamageTable, DamageType, Faction, Fx, GameData, Rank,
 };
 
 /// Damage, range, speed, and time between shots with half of a random reload.
@@ -345,20 +345,15 @@ fn heroes_have_the_levels_of_the_source() {
     for (unit, experience, damage, health, returns) in HEROES {
         let stats = &data.battalions[unit];
         let hero = stats.hero.as_ref().unwrap();
-        // Twice theirs, because a battalion is worth about twice as much here.
-        let ours: Vec<i32> = hero.levels.iter().map(|l| times(l.experience, 1)).collect();
-        assert_eq!(ours, experience.map(|e| 2 * e), "{unit}: experience");
-        let last = hero.levels.last().unwrap();
-        // They are in percent, so not exact.
-        let near = |percent: u32, of: Fx, expected: i32| {
-            let ours = times(of * Fx::ratio(percent as i32, 100), 1);
-            (ours - expected).abs() * 100 <= expected
-        };
-        assert!(
-            near(last.damage, stats.attack.damage, damage),
-            "{unit}: damage"
-        );
-        assert!(near(last.health, stats.health, health), "{unit}: health");
+        let levels = &stats.levels;
+        let ours: Vec<i32> = levels.iter().map(|l| times(l.experience, 1)).collect();
+        assert_eq!(ours, experience, "{unit}: experience");
+        let sum =
+            |gain: fn(&Rank) -> Fx| times(levels.iter().map(gain).fold(Fx::ZERO, |a, b| a + b), 1);
+        let last = times(stats.attack.damage, 1) + sum(|l| l.damage);
+        assert_eq!(last, damage, "{unit}: damage");
+        let last = times(stats.health, 1) + sum(|l| l.health);
+        assert_eq!(last, health, "{unit}: health");
         let back = hero.returns.iter();
         let back: Vec<_> = back
             .map(|r| (r.level, stats.cost * r.cost / 100, times(r.seconds, 1)))
@@ -595,5 +590,176 @@ fn income_is_that_of_the_source() {
             [(1500, 500, 125, 25), (3000, 1000, 150, 25)],
             "{farm}"
         );
+    }
+}
+
+/// A battalion, and for each rank the experience it takes, what each soldier is worth to
+/// an enemy, and the health and damage added.
+type Ranks = (&'static str, &'static [(i32, i32, i32, i32)]);
+
+const TROOP: [(i32, i32, i32, i32); 5] = [
+    (0, 3, 0, 0),
+    (50, 4, 20, 10),
+    (100, 5, 20, 10),
+    (150, 6, 20, 10),
+    (200, 7, 20, 10),
+];
+const EVIL_TROOP: [(i32, i32, i32, i32); 5] = [
+    (0, 3, 0, 0),
+    (50, 4, 20, 5),
+    (100, 5, 20, 5),
+    (150, 6, 20, 5),
+    (200, 7, 20, 5),
+];
+const RANKS: [Ranks; 9] = [
+    ("bridgeward", &TROOP),
+    ("reedguard", &TROOP),
+    ("weirbow", &TROOP),
+    (
+        "fordlance",
+        &[
+            (0, 8, 0, 0),
+            (95, 9, 20, 10),
+            (210, 10, 20, 10),
+            (315, 11, 20, 10),
+            (420, 12, 20, 10),
+        ],
+    ),
+    (
+        "mossbound",
+        &[
+            (0, 2, 0, 0),
+            (50, 4, 20, 5),
+            (100, 5, 20, 5),
+            (150, 6, 20, 5),
+            (200, 7, 20, 5),
+        ],
+    ),
+    ("thornhedge", &EVIL_TROOP),
+    ("burrcaster", &EVIL_TROOP),
+    (
+        "rootstag",
+        &[
+            (0, 5, 0, 0),
+            (95, 6, 20, 10),
+            (210, 7, 20, 10),
+            (315, 8, 20, 10),
+            (420, 9, 20, 10),
+        ],
+    ),
+    (
+        "stonebough",
+        &[
+            (0, 30, 0, 0),
+            (70, 40, 50, 30),
+            (140, 50, 50, 30),
+            (210, 60, 50, 30),
+            (280, 70, 50, 20),
+        ],
+    ),
+];
+
+#[test]
+fn ranks_are_those_of_the_source() {
+    let data = GameData::builtin().unwrap();
+    assert_eq!(data.rules.point_every, 60);
+    for (unit, theirs) in RANKS {
+        let ours = data.battalions[unit].levels.iter();
+        let ours: Vec<_> = ours
+            .map(|l| {
+                let [e, a, h, d] = [l.experience, l.award, l.health, l.damage].map(|n| times(n, 1));
+                (e, a, h, d)
+            })
+            .collect();
+        assert_eq!(ours, theirs, "{unit}");
+    }
+    // A whole engine is worth 15 and 10, and never learns.
+    for (unit, worth) in [("oak_ram", 15), ("spanbreaker", 10)] {
+        let stats = &data.battalions[unit];
+        assert_eq!(stats.levels.len(), 1);
+        let whole = stats.levels[0].award * Fx::from_int(stats.soldiers as i32);
+        assert_eq!(whole, Fx::from_int(worth), "{unit}");
+    }
+}
+
+/// A hall, the price and seconds of its levels 2 and 3, and how fast it is then.
+type Levels = (&'static str, [(u32, i32, u32); 2]);
+
+const LEVELS: [Levels; 8] = [
+    ("muster_hall", [(150, 30, 110), (250, 30, 125)]),
+    ("weir_range", [(500, 30, 110), (650, 30, 125)]),
+    ("ford_stables", [(500, 30, 110), (350, 60, 125)]),
+    ("hammer_mill", [(1000, 30, 120), (500, 60, 112)]),
+    ("moss_warren", [(150, 30, 110), (250, 30, 125)]),
+    ("thorn_hollow", [(300, 30, 110), (1500, 60, 125)]),
+    ("stag_ring", [(500, 30, 110), (500, 60, 125)]),
+    ("ember_hoard", [(500, 30, 110), (1000, 60, 125)]),
+];
+
+/// What needs a level, and which.
+const NEEDS: [(&str, &str, usize); 7] = [
+    ("weir_range", "pitch_arrows", 3),
+    ("hammer_mill", "ford_plate", 2),
+    ("thorn_hollow", "thornhedge", 2),
+    ("thorn_hollow", "stonebough", 3),
+    ("stag_ring", "rootstag", 2),
+    ("ember_hoard", "flint_edges", 2),
+    ("ember_hoard", "ember_burrs", 3),
+];
+
+#[test]
+fn halls_have_the_levels_of_the_source() {
+    let data = GameData::builtin().unwrap();
+    for (hall, theirs) in LEVELS {
+        let ranks = data.buildings[hall].ranks.iter();
+        let ours: Vec<_> = ranks
+            .map(|r| ((r.cost, times(r.time, 1), r.speed), (r.health, r.award)))
+            .collect();
+        let [second, third] = theirs;
+        assert_eq!(ours, [(second, (1500, 60)), (third, (1500, 70))], "{hall}");
+        assert_eq!(data.buildings[hall].award, 50, "{hall}");
+    }
+    let needs = data.buildings.iter().flat_map(|(hall, stats)| {
+        let needs = stats.needs.iter();
+        needs.map(|(thing, level)| (hall.as_str(), thing.as_str(), *level))
+    });
+    let (needs, theirs): (BTreeSet<_>, BTreeSet<_>) = (needs.collect(), NEEDS.into());
+    assert_eq!(needs, theirs);
+}
+
+/// What each soldier, or building, pays to those who take a tithe.
+const BOUNTIES: [(&str, u32); 23] = [
+    ("bridgeward", 4),
+    ("reedguard", 5),
+    ("weirbow", 4),
+    ("fordlance", 10),
+    ("mossbound", 1),
+    ("thornhedge", 14),
+    ("burrcaster", 3),
+    ("rootstag", 20),
+    ("stonebough", 250),
+    ("ysolde_fenn", 175),
+    ("antler_regent", 625),
+    ("bridgehold", 1250),
+    ("heartwood", 1250),
+    ("millstead", 62),
+    ("rootdelve", 75),
+    ("muster_hall", 75),
+    ("weir_range", 75),
+    ("ford_stables", 125),
+    ("hammer_mill", 250),
+    ("moss_warren", 100),
+    ("thorn_hollow", 175),
+    ("stag_ring", 150),
+    ("ember_hoard", 250),
+];
+
+#[test]
+fn bounties_are_those_of_the_source() {
+    let data = GameData::builtin().unwrap();
+    for (kind, bounty) in BOUNTIES {
+        let battalion = data.battalions.get(kind).map(|b| b.bounty);
+        let ours = battalion.or(data.buildings.get(kind).map(|b| b.bounty));
+        assert_eq!(ours, Some(bounty), "{kind}");
     }
 }

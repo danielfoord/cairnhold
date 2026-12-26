@@ -71,6 +71,23 @@ pub struct BuildingStats {
     /// Whether soldiers get onto a wall by it. Its back is to the wall.
     #[serde(default)]
     pub stairs: bool,
+    /// Whether only a hero can raise it. It keeps nobody from building near it.
+    #[serde(default)]
+    pub raised: bool,
+    /// The help that it gives, like a leader.
+    #[serde(default)]
+    pub leads: Option<Leads>,
+}
+
+/// A building's help for its owner's battalions, in percent as a hero's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Leads {
+    /// Metres.
+    pub range: Fx,
+    pub damage: u32,
+    pub taken: u32,
+    pub learning: u32,
 }
 
 fn short_sight() -> Fx {
@@ -385,6 +402,9 @@ impl Sim {
         kind: &str,
         site: Site,
     ) -> Result<(), Refusal> {
+        if self.data.buildings.get(kind).is_some_and(|b| b.raised) {
+            return Err(Refusal::NotYours);
+        }
         let stands = self.can_stand(player, kind, site);
         if stands == Err(Refusal::NotYours) {
             return stands;
@@ -436,9 +456,10 @@ impl Sim {
             building.owner != player
                 // Or walls could be used to keep others from building anywhere.
                 && !building.stats.is_barrier()
+                && !building.stats.raised
                 && building.site.distance(building.stats.size, middle) < Fx::from_int(TERRITORY)
         });
-        if near_enemy {
+        if near_enemy && !stats.raised {
             return Err(Refusal::EnemyLand);
         }
         let inside = |point: Vec2| site.distance(size, point) == Fx::ZERO;

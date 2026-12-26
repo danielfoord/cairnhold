@@ -207,4 +207,16 @@
             (experience: 4800, health: 1500, speed: 125),
         ],
     ),
+    "barrow": (
+        name: "Barrow",
+        faction: HollowCourt,
+        cost: 0,
+        build_time: 1.0,
+        health: 200.0,
+        armour: Shelter,
+        size: (2, 2),
+        claims: 1.0,
+        raised: true,
+        leads: Some((range: 20.0, damage: 150, taken: 50, learning: 200)),
+    ),
 }

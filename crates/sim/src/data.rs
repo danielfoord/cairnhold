@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::{Armour, Attack, BuildingStats, Fx, Gain, HeroStats, Rules, Upgrade};
+use crate::{Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Rules, Upgrade};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Faction {
@@ -148,6 +148,20 @@ impl GameData {
             for upgrade in stats.upgrades.keys() {
                 if upgrades.get(upgrade).map(|u| u.faction) != Some(stats.faction) {
                     return Err(error(format!("{id}: no upgrade {upgrade} for its faction")));
+                }
+            }
+        }
+        for (id, stats) in &battalions {
+            for ability in stats.hero.iter().flat_map(|hero| &hero.abilities) {
+                let raises = &ability.raises;
+                let is_known = match ability.does {
+                    Effect::Raise { .. } => buildings.get(raises).is_some_and(|b| b.raised),
+                    Effect::Call { .. } => battalions.contains_key(raises),
+                    _ => raises.is_empty(),
+                };
+                if !is_known {
+                    let name = &ability.name;
+                    return Err(error(format!("{id}: {name} can't raise {raises:?}")));
                 }
             }
         }

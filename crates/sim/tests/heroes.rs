@@ -182,7 +182,11 @@ fn a_hero_heals_when_left_alone() {
 
 /// A hero with every ability, whatever their level.
 fn master(sim: &mut Sim, x: i32, y: i32) -> BattalionId {
-    let mut stats = sim.data().battalions[HERO].clone();
+    master_of(sim, HERO, x, y)
+}
+
+fn master_of(sim: &mut Sim, kind: &str, x: i32, y: i32) -> BattalionId {
+    let mut stats = sim.data().battalions[kind].clone();
     let all = stats.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
     all.for_each(|ability| ability.level = 1);
     sim.spawn(US, &stats, Vec2::from_ints(x, y), Vec2::from_ints(0, 1))
@@ -279,4 +283,144 @@ fn drill_teaches_battalions_nearby() {
     assert_eq!(learned(near), Fx::from_int(100));
     assert_eq!([learned(far), learned(hero)], [Fx::ZERO; 2]);
     assert!(sim.battalion(near).unwrap().rank() > 0);
+}
+
+const REGENT: &str = "antler_regent";
+
+/// A player of the Hollow Court with a hero who has every ability.
+fn court() -> (Sim, BattalionId) {
+    let mut sim = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(120); 120]));
+    sim.join(US, Faction::HollowCourt);
+    sim.join(THEM, Faction::Valemark);
+    let hero = master_of(&mut sim, REGENT, 100, 100);
+    (sim, hero)
+}
+
+/// Lets battalions fall near a point.
+fn bury(sim: &mut Sim, battalions: u32, x: i32, y: i32) {
+    for _ in 0..battalions {
+        let id = put(sim, THEM, "bridgeward", x, y);
+        for slot in 0..15 {
+            hit(sim, id, slot, 100_000);
+        }
+        sim.step();
+    }
+}
+
+#[test]
+fn a_barrow_leads_until_it_is_destroyed() {
+    let (mut sim, hero) = court();
+    // Without the hero's own help.
+    let near = put(&mut sim, US, "mossbound", 100, 112);
+    sim.order(
+        US,
+        Command::SetStance {
+            battalions: vec![hero, near],
+            stance: Stance::Hold,
+        },
+    );
+    use_ability(&mut sim, hero, "Raise Barrow");
+    let barrow = sim.buildings()[0].id();
+    assert!(sim.building(barrow).unwrap().is_finished());
+    hit(&mut sim, hero, 0, 100_000);
+    sim.step();
+    sim.step();
+    assert!(sim.battalion(near).unwrap().led().is_some());
+    let foe = put(&mut sim, THEM, "bridgeward", 100, 92);
+    let own: Vec<_> = vec![near];
+    // Out of the way, but within reach of the barrow.
+    sim.order(
+        THEM,
+        Command::AttackBuilding {
+            battalions: vec![foe],
+            building: barrow,
+        },
+    );
+    for _ in 0..60 * TICKS_PER_SECOND {
+        sim.step();
+        if sim.building(barrow).is_none() {
+            break;
+        }
+    }
+    assert!(sim.building(barrow).is_none(), "it still stands");
+    sim.step();
+    for id in own {
+        if let Some(battalion) = sim.battalion(id) {
+            assert_eq!(battalion.led(), None);
+        }
+    }
+}
+
+#[test]
+fn nobody_can_buy_a_barrow() {
+    let (mut sim, _) = court();
+    let corner = Cell::new(48, 52);
+    let (kind, site) = ("barrow".into(), Site { corner, turns: 0 });
+    sim.order(US, Command::Build { kind, site });
+    sim.step();
+    assert!(sim.buildings().is_empty());
+}
+
+#[test]
+fn the_regent_grows_stronger_where_many_have_fallen() {
+    let (mut sim, hero) = court();
+    let fed = |sim: &Sim| sim.battalion(hero).unwrap().fed();
+    wait(&mut sim, 2);
+    assert_eq!(fed(&sim), 0);
+    bury(&mut sim, 2, 180, 180);
+    wait(&mut sim, 2);
+    assert_eq!(fed(&sim), 0, "too far away");
+    bury(&mut sim, 2, 100, 108);
+    wait(&mut sim, 2);
+    assert_eq!(fed(&sim), 30);
+    bury(&mut sim, 3, 100, 108);
+    wait(&mut sim, 2);
+    assert_eq!(fed(&sim), 50, "the most");
+}
+
+#[test]
+fn roots_hurt_and_hold_the_nearest_enemies() {
+    let (mut sim, hero) = court();
+    let near = put(&mut sim, THEM, "bridgeward", 100, 109);
+    let far = put(&mut sim, THEM, "bridgeward", 100, 125);
+    use_ability(&mut sim, hero, "Grasping Roots");
+    let held = |sim: &Sim, id| {
+        sim.battalion(id)
+            .unwrap()
+            .soldiers()
+            .iter()
+            .all(|s| s.is_down())
+    };
+    assert!(held(&sim, near) && !held(&sim, far));
+    let battalion = sim.battalion(near).unwrap();
+    let full = battalion.stats().health;
+    assert!(battalion.soldiers().iter().all(|s| s.health < full));
+    wait(&mut sim, 4);
+    assert!(!held(&sim, near));
+}
+
+#[test]
+fn the_buried_rise_once_and_fade() {
+    let (mut sim, hero) = court();
+    let own = |sim: &Sim| {
+        let all = sim.battalions().iter();
+        all.filter(|b| b.owner() == US && !b.is_hero()).count()
+    };
+    bury(&mut sim, 1, 100, 108);
+    use_ability(&mut sim, hero, "Call the Buried");
+    assert_eq!(own(&sim), 0, "15 are too few");
+    let ready = sim.battalion(hero).unwrap().ready_in("Call the Buried");
+    assert_eq!(ready, Fx::ZERO, "so it can be tried again");
+    // 45 in all.
+    bury(&mut sim, 2, 100, 108);
+    let at = sim.battalion(hero).unwrap().position();
+    let points = sim.command_points(US).used;
+    use_ability(&mut sim, hero, "Call the Buried");
+    assert_eq!(own(&sim), 2);
+    assert_eq!(sim.command_points(US).used, points);
+    assert_eq!(sim.fallen_near(at, Fx::from_int(20)), 5, "the others rose");
+    wait(&mut sim, 58);
+    assert_eq!(own(&sim), 2);
+    wait(&mut sim, 3);
+    assert_eq!(own(&sim), 0);
 }

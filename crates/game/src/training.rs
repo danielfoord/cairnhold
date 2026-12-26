@@ -375,6 +375,30 @@ fn about_ability(ability: &Ability) -> String {
             range.to_f32()
         ),
         Effect::Lead { range, .. } => format!("Helps battalions within {} m.", range.to_f32()),
+        Effect::Raise { .. } => "Raises a barrow, which helps battalions near it.".into(),
+        Effect::Feed { range, .. } => {
+            format!("Stronger where many fell within {} m.", range.to_f32())
+        }
+        Effect::Grasp {
+            range,
+            damage,
+            seconds,
+        } => format!(
+            "Hurts the nearest battalion within {} m by {} each and holds it for {} s.",
+            range.to_f32(),
+            damage.to_f32(),
+            seconds.to_f32()
+        ),
+        Effect::Call {
+            range,
+            each,
+            most,
+            seconds,
+        } => format!(
+            "For each {each} who fell within {} m, a battalion rises for {} s. At most {most}.",
+            range.to_f32(),
+            seconds.to_f32()
+        ),
     };
     format!("{what} Ready again after {} s.", ability.reload.to_f32())
 }
@@ -501,7 +525,17 @@ fn obstacle(sim: &Sim, action: &Action) -> String {
             .map(|reason| reason.to_string()),
         Action::Ability(hero, ability) => sim.battalion(*hero).and_then(|hero| {
             let left = hero.ready_in(ability).to_f32().ceil();
-            (left > 0.0).then(|| format!("Ready in {left} s"))
+            if left > 0.0 {
+                return Some(format!("Ready in {left} s"));
+            }
+            let does = hero.abilities().find(|a| a.name == *ability)?.does;
+            match does {
+                Effect::Call { range, each, .. } => {
+                    let fallen = sim.fallen_near(hero.position(), range);
+                    (fallen < each).then(|| format!("Only {fallen} of {each} fell near here"))
+                }
+                _ => None,
+            }
         }),
         Action::Upgrade(upgrade) => {
             let cost = sim

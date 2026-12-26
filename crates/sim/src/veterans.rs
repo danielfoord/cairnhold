@@ -143,7 +143,8 @@ impl Sim {
             let resting = battalion.destination.is_none()
                 && battalion.target.is_none()
                 && battalion.calm > CALM
-                && !battalion.routed;
+                && !battalion.routed
+                && battalion.fades.is_none();
             let short = battalion.soldiers.len() < battalion.stats.soldiers as usize;
             let haven = self.havens.iter().find(|haven| {
                 haven.owner == battalion.owner

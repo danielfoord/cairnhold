@@ -36,7 +36,7 @@ use sight::Sight;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use battalion::{Battalion, BattalionId, Destination, Soldier, Stance};
-pub use building::{Building, BuildingId, BuildingStats, Refusal, Site, TERRITORY};
+pub use building::{Building, BuildingId, BuildingStats, Leads, Refusal, Site, TERRITORY};
 pub use command::{Command, CommandQueue, PlayerId};
 pub use damage::{Armour, Attack, DamageTable, DamageType};
 pub use data::{BattalionStats, DataError, Faction, GameData, Ranged};
@@ -82,6 +82,8 @@ pub struct Sim {
     damage: DamageTable,
     ranks: Ranks,
     havens: Vec<Haven>,
+    /// How many soldiers have fallen on each cell.
+    graves: BTreeMap<Cell, u32>,
     commands: CommandQueue,
     surrendered: BTreeSet<PlayerId>,
     players: BTreeMap<PlayerId, Player>,
@@ -113,6 +115,7 @@ impl Sim {
             damage: DamageTable::builtin().unwrap_or_else(|error| panic!("{error}")),
             ranks: Ranks::builtin().unwrap_or_else(|error| panic!("{error}")),
             havens: Vec::new(),
+            graves: BTreeMap::new(),
             commands: CommandQueue::default(),
             surrendered: BTreeSet::new(),
             players: BTreeMap::new(),
@@ -207,6 +210,7 @@ impl Sim {
         let foes = fight::find_foes(&self.map, &self.battalions);
         let walls = self.find_walls();
         steering::step(&self.map, &mut self.battalions, &foes, &walls);
+        self.feed();
         self.lead();
         self.trample();
         self.strike(&foes, &walls);
@@ -219,6 +223,7 @@ impl Sim {
         self.feel();
         self.mend();
         self.reload_abilities();
+        self.fade();
         self.reinforce();
         self.keep_looking();
     }
@@ -244,7 +249,8 @@ impl Sim {
         let power = by.map_or(Fx::ONE, |by| {
             let by = &self.battalions[by];
             let led = by.led.map_or(100, |led| led.damage);
-            by.bonus(|rank| rank.damage) * Fx::ratio(led as i32, 100)
+            let fed = Fx::ratio(100 + by.fed as i32, 100);
+            by.bonus(|rank| rank.damage) * Fx::ratio(led as i32, 100) * fed
         });
         let Ok(index) = self.battalions.binary_search_by_key(&id, |b| b.id) else {
             return;
@@ -273,6 +279,10 @@ impl Sim {
     fn remove_dead(&mut self) {
         for battalion in &mut self.battalions {
             let before = battalion.soldiers.len();
+            for soldier in battalion.soldiers.iter().filter(|s| s.health <= Fx::ZERO) {
+                let cell = Cell::containing(soldier.position);
+                *self.graves.entry(cell).or_default() += 1;
+            }
             battalion.remove_dead();
             battalion.mourn(before - battalion.soldiers.len());
         }

@@ -372,9 +372,34 @@
             ],
             abilities: [
                 (
+                    name: "Raise Barrow",
+                    level: 2,
+                    reload: 120.0,
+                    raises: "barrow",
+                    does: Raise(reach: 20.0),
+                ),
+                (
+                    name: "Grave Strength",
+                    level: 3,
+                    does: Feed(range: 20.0, each: 1, most: 50),
+                ),
+                (
                     name: "Rootbound",
                     level: 4,
                     does: Lead(range: 20.0, damage: 150, taken: 50, learning: 200),
+                ),
+                (
+                    name: "Grasping Roots",
+                    level: 6,
+                    reload: 60.0,
+                    does: Grasp(range: 10.0, damage: 20.0, seconds: 3.0),
+                ),
+                (
+                    name: "Call the Buried",
+                    level: 10,
+                    reload: 180.0,
+                    raises: "mossbound",
+                    does: Call(range: 20.0, each: 20, most: 3, seconds: 60.0),
                 ),
             ],
         )),

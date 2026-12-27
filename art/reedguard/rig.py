@@ -519,10 +519,11 @@ def ready(t):  # 4 seconds, a loop: an enemy is in reach. They brace the pike fo
     p, u = Pose(), t / 4
     breath = wave(u * 2, -.10)
     press = loop(t, 4, (.1, 0), (1.2, 1), (2.1, .55), (3.0, .95), (3.9, 0))  # Into the pike, and back.
-    p.hips = at(.070 + .010 * wave(u, .1), -.010 + .030 * press, -.445 + .012 * breath - .022 * press)
-    p.hips_turn = leaning(.20 + .03 * press, -.62, .06)
-    p.chest = leaning(.64 + .045 * press - .035 * breath, -.75 + .03 * wave(u, .2), .30)
-    p.look = [-.12 + .02 * breath, -.02 + .06 * wave(u, .35), .04]
+    sway = loop(t, 4, (0, 0), (.9, 1), (1.9, .2), (2.8, -1), (3.7, -.2))  # From foot to foot.
+    p.hips = at(.070 + .026 * sway, -.030 + .066 * press, -.432 + .016 * breath - .034 * press)
+    p.hips_turn = leaning(.20 + .04 * press, -.62, .06 + .04 * sway)
+    p.chest = leaning(.62 + .085 * press - .050 * breath, -.75 + .05 * sway, .30 + .04 * sway)
+    p.look = [-.12 + .03 * breath - .04 * press, loop(t, 4, (0, -.02), (.7, .16), (1.5, .14), (2.2, -.20), (3.0, -.18), (3.7, -.02)), .04]
     p.feet = {"R": [.130, -.585, 0, 1.00, 0, 0], "L": [-.090, .370, 0, -.04, 0, 0]}
     p.knees = {"R": at(.75, .60, .20), "L": at(-.10, 1, .2)}
     p.with_chest, p.hold = 0., 1.

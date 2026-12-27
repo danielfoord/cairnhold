@@ -1,9 +1,10 @@
-//! The settings screen. Changes show at once and are saved when it closes.
+//! The settings screen. Changes show at once and are saved when it closes. The match waits
+//! while it is open.
 
 use bevy::{prelude::*, ui_widgets::Activate};
 
 use crate::{
-    look::{FAINT, HEADING, Skin, TEXT, TITLE, button_look, button_of, label, label_in},
+    look::{HEADING, Skin, TEXT, TITLE, button_of, label, label_in},
     settings::{Level, Preset, Settings},
 };
 
@@ -42,11 +43,20 @@ pub enum Item {
 }
 
 /// What a button does.
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Toggle,
-    Step(Item, i32),
+    /// Makes a choice, by its place in the row.
+    Choose(Item, usize),
 }
+
+const LEVELS: [Level; 3] = [Level::Off, Level::Low, Level::High];
+/// In percent.
+const RESOLUTIONS: [u32; 6] = [25, 50, 60, 75, 90, 100];
+/// How far away soldiers have all their details, in metres.
+const DETAIL: [u32; 4] = [15, 25, 40, 80];
+/// Frames each second. 0 is for no limit.
+const LIMITS: [u32; 5] = [30, 60, 90, 120, 0];
 
 /// A run condition: the settings screen isn't open.
 pub fn closed(menu: Res<Menu>) -> bool {
@@ -62,7 +72,7 @@ impl Plugin for MenuPlugin {
         })
         .add_observer(act)
         .add_systems(Startup, setup)
-        .add_systems(Update, (show, write_values))
+        .add_systems(Update, (show, mark_choices, pause))
         // After the match has had its keys, so that the Escape that closes the
         // screen doesn't also clear the selection.
         .add_systems(
@@ -73,111 +83,107 @@ impl Plugin for MenuPlugin {
 }
 
 impl Item {
-    const ALL: [Self; 12] = [
-        Self::Preset,
-        Self::Resolution,
-        Self::Shadows,
-        Self::Grass,
-        Self::Trees,
-        Self::Reflections,
-        Self::Soldiers,
-        Self::SmoothEdges,
-        Self::FullScreen,
-        Self::VerticalSync,
-        Self::FrameLimit,
-        Self::FrameRate,
+    /// The two columns of the screen.
+    const COLUMNS: [[Self; 6]; 2] = [
+        [
+            Self::Preset,
+            Self::Shadows,
+            Self::Grass,
+            Self::Trees,
+            Self::Reflections,
+            Self::SmoothEdges,
+        ],
+        [
+            Self::Resolution,
+            Self::Soldiers,
+            Self::FullScreen,
+            Self::VerticalSync,
+            Self::FrameLimit,
+            Self::FrameRate,
+        ],
     ];
 
     fn name(self) -> &'static str {
         match self {
-            Self::Preset => "Quality",
+            Self::Preset => "Preset",
             Self::Resolution => "Resolution",
             Self::Shadows => "Shadows",
             Self::Grass => "Grass",
             Self::Trees => "Trees",
             Self::Reflections => "Reflections",
-            Self::Soldiers => "Detailed soldiers",
+            Self::Soldiers => "Soldiers in detail",
             Self::SmoothEdges => "Smooth edges",
             Self::FullScreen => "Full screen",
             Self::VerticalSync => "Vertical sync",
-            Self::FrameLimit => "Frame rate limit",
+            Self::FrameLimit => "Frame limit",
             Self::FrameRate => "Show frame rate",
         }
     }
 
-    fn value(self, settings: &Settings) -> String {
-        let on = |on: bool| if on { "On" } else { "Off" }.to_string();
-        let quality = &settings.quality;
+    fn choices(self) -> Vec<String> {
+        let numbers = |all: &[u32], unit: &str| all.iter().map(|n| format!("{n}{unit}")).collect();
         match self {
-            Self::Preset => match preset(settings) {
-                Some(preset) => format!("{preset:?}"),
-                None => "Custom".into(),
-            },
-            Self::Resolution => format!("{}%", quality.resolution),
-            Self::Shadows => format!("{:?}", quality.shadows),
-            Self::Grass => format!("{:?}", quality.grass),
-            Self::Trees => if quality.full_trees { "High" } else { "Low" }.into(),
-            Self::Reflections => on(quality.reflections),
-            Self::Soldiers => format!("within {} m", quality.soldier_detail),
-            Self::SmoothEdges => on(quality.smooth_edges),
-            Self::FullScreen => on(settings.full_screen),
-            Self::VerticalSync => on(settings.vertical_sync),
-            Self::FrameLimit if settings.frame_limit == 0 => "None".into(),
-            Self::FrameLimit => format!("{} fps", settings.frame_limit),
-            Self::FrameRate => on(settings.show_frame_rate),
-        }
-    }
-
-    /// Goes to the next choice, or the one before.
-    fn step(self, settings: &mut Settings, by: i32) {
-        const LEVELS: [Level; 3] = [Level::Off, Level::Low, Level::High];
-        let current = preset(settings);
-        let quality = &mut settings.quality;
-        match self {
-            Self::Preset => {
-                let next = match current {
-                    Some(preset) => next(&Preset::ALL, preset, by),
-                    None => Preset::Medium,
-                };
-                *quality = next.quality();
-            }
-            Self::Resolution => {
-                quality.resolution = next_number(&[25, 50, 60, 75, 90, 100], quality.resolution, by)
-            }
-            Self::Shadows => quality.shadows = next(&LEVELS, quality.shadows, by),
-            Self::Grass => quality.grass = next(&LEVELS, quality.grass, by),
-            Self::Trees => quality.full_trees ^= true,
-            Self::Reflections => quality.reflections ^= true,
-            Self::Soldiers => {
-                quality.soldier_detail = next_number(&[15, 25, 40, 80], quality.soldier_detail, by)
-            }
-            Self::SmoothEdges => quality.smooth_edges ^= true,
-            Self::FullScreen => settings.full_screen ^= true,
-            Self::VerticalSync => settings.vertical_sync ^= true,
+            Self::Preset => Preset::ALL.map(|preset| format!("{preset:?}")).into(),
+            Self::Shadows | Self::Grass => LEVELS.map(|level| format!("{level:?}")).into(),
+            Self::Trees => vec!["Simple".into(), "Full".into()],
+            Self::Resolution => numbers(&RESOLUTIONS, "%"),
+            Self::Soldiers => numbers(&DETAIL, " m"),
             Self::FrameLimit => {
-                settings.frame_limit = next_number(&[0, 30, 60, 90, 120], settings.frame_limit, by)
+                let name = |limit| match limit {
+                    0 => "None".into(),
+                    limit => format!("{limit}"),
+                };
+                LIMITS.map(name).into()
             }
-            Self::FrameRate => settings.show_frame_rate ^= true,
+            Self::Reflections
+            | Self::SmoothEdges
+            | Self::FullScreen
+            | Self::VerticalSync
+            | Self::FrameRate => vec!["Off".into(), "On".into()],
         }
     }
-}
 
-/// The preset that these settings match, if any.
-fn preset(settings: &Settings) -> Option<Preset> {
-    Preset::ALL
-        .into_iter()
-        .find(|preset| preset.quality() == settings.quality)
-}
+    /// The place of the choice that is made. None if the settings are like none of them.
+    fn chosen(self, settings: &Settings) -> Option<usize> {
+        fn place<T: PartialEq>(all: &[T], current: T) -> Option<usize> {
+            all.iter().position(|one| *one == current)
+        }
+        let quality = &settings.quality;
+        let on = match self {
+            Self::Preset => return Preset::ALL.iter().position(|p| p.quality() == *quality),
+            Self::Resolution => return place(&RESOLUTIONS, quality.resolution),
+            Self::Shadows => return place(&LEVELS, quality.shadows),
+            Self::Grass => return place(&LEVELS, quality.grass),
+            Self::Soldiers => return place(&DETAIL, quality.soldier_detail),
+            Self::FrameLimit => return place(&LIMITS, settings.frame_limit),
+            Self::Trees => quality.full_trees,
+            Self::Reflections => quality.reflections,
+            Self::SmoothEdges => quality.smooth_edges,
+            Self::FullScreen => settings.full_screen,
+            Self::VerticalSync => settings.vertical_sync,
+            Self::FrameRate => settings.show_frame_rate,
+        };
+        Some(usize::from(on))
+    }
 
-fn next<T: Copy + PartialEq>(choices: &[T], current: T, by: i32) -> T {
-    let at = choices.iter().position(|&c| c == current).unwrap_or(0) as i32;
-    choices[(at + by).rem_euclid(choices.len() as i32) as usize]
-}
-
-/// Like `next`, for a number that may be none of the choices.
-fn next_number(choices: &[u32], current: u32, by: i32) -> u32 {
-    let nearest = choices.iter().copied().min_by_key(|c| c.abs_diff(current));
-    next(choices, nearest.unwrap_or(current), by)
+    fn choose(self, settings: &mut Settings, place: usize) {
+        let quality = &mut settings.quality;
+        let on = place == 1;
+        match self {
+            Self::Preset => *quality = Preset::ALL[place].quality(),
+            Self::Resolution => quality.resolution = RESOLUTIONS[place],
+            Self::Shadows => quality.shadows = LEVELS[place],
+            Self::Grass => quality.grass = LEVELS[place],
+            Self::Soldiers => quality.soldier_detail = DETAIL[place],
+            Self::FrameLimit => settings.frame_limit = LIMITS[place],
+            Self::Trees => quality.full_trees = on,
+            Self::Reflections => quality.reflections = on,
+            Self::SmoothEdges => quality.smooth_edges = on,
+            Self::FullScreen => settings.full_screen = on,
+            Self::VerticalSync => settings.vertical_sync = on,
+            Self::FrameRate => settings.show_frame_rate = on,
+        }
+    }
 }
 
 impl Menu {
@@ -204,8 +210,8 @@ fn act(
 ) {
     match actions.get(click.entity) {
         Ok(Action::Toggle) => menu.toggle(&settings),
-        Ok(Action::Step(item, by)) => {
-            item.step(&mut settings, *by);
+        Ok(Action::Choose(item, place)) => {
+            item.choose(&mut settings, *place);
             menu.changed = true;
         }
         Err(_) => {}
@@ -226,104 +232,140 @@ fn show(menu: Res<Menu>, mut panel: Single<&mut Visibility, With<Panel>>) {
     });
 }
 
-fn write_values(settings: Res<Settings>, mut values: Query<(&Item, &mut Text)>) {
-    if settings.is_changed() {
-        for (item, mut text) in &mut values {
-            text.0 = item.value(&settings);
+/// Everything in the match stands still while the screen is open.
+fn pause(menu: Res<Menu>, time: Option<ResMut<Time<Virtual>>>) {
+    let Some(mut time) = time.filter(|_| menu.is_changed()) else {
+        return;
+    };
+    if menu.open {
+        time.pause();
+    } else {
+        time.unpause();
+    }
+}
+
+fn skin(item: Item, place: usize, settings: &Settings) -> Skin {
+    if item.chosen(settings) == Some(place) {
+        Skin::Chosen
+    } else {
+        Skin::Stone
+    }
+}
+
+fn mark_choices(
+    settings: Res<Settings>,
+    choices: Query<(Entity, &Action, &Skin)>,
+    mut commands: Commands,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    for (button, action, current) in &choices {
+        if let Action::Choose(item, place) = *action {
+            let wanted = skin(item, place, &settings);
+            if *current != wanted {
+                commands.entity(button).insert(wanted);
+            }
         }
     }
 }
 
-fn button(text: &str, action: Action, width: Val) -> impl Bundle {
-    (
-        action,
-        button_look(width, JustifyContent::Center),
-        children![label(text, 15.0, TEXT)],
-    )
-}
-
 fn setup(mut commands: Commands, settings: Res<Settings>) {
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(10),
-                left: px(10),
-                ..default()
-            },
-            GlobalZIndex(20),
-        ))
-        .with_child(button("Settings (F10)", Action::Toggle, Val::Auto));
-
     let screen = (
         Panel,
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
             height: percent(100),
+            flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
+            row_gap: px(22),
             ..default()
         },
+        BackgroundColor(Color::srgba(0.035, 0.05, 0.05, 0.82)),
         GlobalZIndex(30),
         Visibility::Hidden,
     );
+    let head = Node {
+        width: px(1240),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::SpaceBetween,
+        ..default()
+    };
     let panel = (
         Node {
-            width: px(540),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6),
-            padding: UiRect::axes(px(42), px(34)),
+            width: px(1272),
+            column_gap: px(56),
+            padding: UiRect::axes(px(50), px(48)),
             ..default()
         },
         Skin::Slab,
     );
-    let row = Node {
+    let column = Node {
+        flex_grow: 1.0,
+        flex_basis: px(0),
+        flex_direction: FlexDirection::Column,
+        row_gap: px(14),
+        ..default()
+    };
+    let middle = |width: Val, height: f32| Node {
+        width,
+        height: px(height),
         align_items: AlignItems::Center,
-        column_gap: px(8),
+        justify_content: JustifyContent::Center,
         ..default()
     };
     commands.spawn(screen).with_children(|screen| {
+        screen.spawn(head).with_children(|head| {
+            head.spawn(label_in(TITLE, "Settings", 56.0, HEADING));
+            head.spawn((
+                Action::Toggle,
+                button_of(Skin::Stone, middle(px(130), 54.0)),
+                children![label("Back", 21.0, TEXT)],
+            ));
+        });
         screen.spawn(panel).with_children(|panel| {
-            panel.spawn(label_in(TITLE, "Graphics", 34.0, HEADING));
-            for item in Item::ALL {
-                panel.spawn(row.clone()).with_children(|row| {
-                    row.spawn(Node {
-                        flex_grow: 1.0,
-                        ..default()
-                    })
-                    .with_child(label(item.name(), 16.0, FAINT));
-                    row.spawn(button("<", Action::Step(item, -1), px(36)));
-                    row.spawn(Node {
-                        width: px(130),
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    })
-                    .with_child((item, label(&item.value(&settings), 16.0, TEXT)));
-                    row.spawn(button(">", Action::Step(item, 1), px(36)));
+            for items in Item::COLUMNS {
+                panel.spawn(column.clone()).with_children(|column| {
+                    for item in items {
+                        add_row(column, item, &settings);
+                    }
                 });
             }
-            panel
-                .spawn(Node {
-                    justify_content: JustifyContent::End,
-                    margin: UiRect::top(px(8)),
-                    ..default()
-                })
-                .with_child((
-                    Action::Toggle,
-                    button_of(
-                        Skin::Main,
-                        Node {
-                            width: px(130),
-                            height: px(38),
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..default()
-                        },
-                    ),
-                    children![label("Done", 18.0, TEXT)],
-                ));
         });
+    });
+}
+
+fn add_row(column: &mut ChildSpawnerCommands, item: Item, settings: &Settings) {
+    let row = Node {
+        height: px(48),
+        align_items: AlignItems::Center,
+        column_gap: px(6),
+        ..default()
+    };
+    column.spawn(row).with_children(|row| {
+        let name = Node {
+            width: px(164),
+            flex_shrink: 0.0,
+            ..default()
+        };
+        row.spawn(name).with_child(label(item.name(), 19.0, TEXT));
+        for (place, choice) in item.choices().iter().enumerate() {
+            let button = Node {
+                flex_grow: 1.0,
+                flex_basis: px(0),
+                height: px(44),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            };
+            row.spawn((
+                Action::Choose(item, place),
+                button_of(skin(item, place, settings), button),
+                children![label(choice, 18.0, TEXT)],
+            ));
+        }
     });
 }
 
@@ -331,35 +373,44 @@ fn setup(mut commands: Commands, settings: Res<Settings>) {
 mod tests {
     use super::*;
 
+    fn all() -> impl Iterator<Item = Item> {
+        Item::COLUMNS.into_iter().flatten()
+    }
+
     #[test]
-    fn every_choice_comes_round_again_both_ways() {
-        for item in Item::ALL {
-            for by in [-1, 1] {
+    fn every_choice_can_be_made() {
+        for item in all() {
+            let choices = item.choices().len();
+            assert!(choices > 1, "{item:?}");
+            for place in 0..choices {
                 let mut settings = Settings::default();
-                let first = item.value(&settings);
-                let mut seen = vec![first.clone()];
-                loop {
-                    item.step(&mut settings, by);
-                    let value = item.value(&settings);
-                    if value == first {
-                        break;
-                    }
-                    assert!(!seen.contains(&value), "{item:?} is stuck at {value}");
-                    seen.push(value);
-                }
-                assert!(seen.len() > 1, "{item:?} never changes");
+                item.choose(&mut settings, place);
+                assert_eq!(item.chosen(&settings), Some(place), "{item:?}");
             }
         }
     }
 
     #[test]
-    fn changing_one_thing_makes_the_quality_custom() {
+    fn presets_only_have_what_can_be_chosen() {
+        for preset in Preset::ALL {
+            let settings = Settings {
+                quality: preset.quality(),
+                ..default()
+            };
+            for item in all() {
+                assert!(item.chosen(&settings).is_some(), "{preset:?}: {item:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_preset_is_chosen_after_changing_one_thing() {
         let mut settings = Settings::default();
-        assert_eq!(Item::Preset.value(&settings), "Medium");
-        Item::Shadows.step(&mut settings, 1);
-        assert_eq!(Item::Preset.value(&settings), "Custom");
-        Item::Preset.step(&mut settings, 1);
-        assert_eq!(Item::Preset.value(&settings), "Medium");
+        assert_eq!(Item::Preset.chosen(&settings), Some(1));
+        Item::Shadows.choose(&mut settings, 2);
+        assert_eq!(Item::Preset.chosen(&settings), None);
+        Item::Preset.choose(&mut settings, 1);
+        assert_eq!(settings, Settings::default());
     }
 
     #[test]
@@ -367,6 +418,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Settings::default())
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Virtual>>()
             .add_plugins(MenuPlugin {
                 open: false,
                 save: false,
@@ -374,29 +426,31 @@ mod tests {
         app.update();
         let world = app.world_mut();
         let mut buttons = world.query::<(Entity, &Action)>();
-        let find = |wanted: fn(&Action) -> bool, world: &World| {
-            let found = buttons.iter(world).find(|(_, action)| wanted(action));
+        let mut find = |wanted: Action, world: &World| {
+            let found = buttons.iter(world).find(|(_, action)| **action == wanted);
             found.unwrap().0
         };
-        let mut find = find;
-        let toggle = find(|a| matches!(a, Action::Toggle), world);
-        let more = find(|a| matches!(a, Action::Step(Item::Resolution, 1)), world);
+        let toggle = find(Action::Toggle, world);
+        let [before, after] = [3, 4].map(|at| find(Action::Choose(Item::Resolution, at), world));
+        let skins = |app: &App| [before, after].map(|b| *app.world().get::<Skin>(b).unwrap());
+        assert_eq!(skins(&app), [Skin::Chosen, Skin::Stone]);
 
+        let world = app.world_mut();
         world.trigger(Activate { entity: toggle });
         assert!(world.resource::<Menu>().open);
-        world.trigger(Activate { entity: more });
+        world.trigger(Activate { entity: after });
         assert_eq!(world.resource::<Settings>().quality.resolution, 90);
         app.update();
-        let mut values = app.world_mut().query::<(&Item, &Text)>();
-        let shown = values
-            .iter(app.world())
-            .find(|(item, _)| **item == Item::Resolution);
-        assert_eq!(shown.unwrap().1.0, "90%");
+        assert_eq!(skins(&app), [Skin::Stone, Skin::Chosen]);
+        let paused = |app: &App| app.world().resource::<Time<Virtual>>().is_paused();
+        assert!(paused(&app));
 
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
         app.update();
         assert!(!app.world().resource::<Menu>().open);
+        app.update();
+        assert!(!paused(&app));
     }
 }

@@ -18,6 +18,7 @@ mod models;
 mod neutral;
 mod noise;
 mod options;
+mod orders;
 #[cfg(test)]
 mod play_tests;
 mod powers;
@@ -35,9 +36,10 @@ mod walls;
 use std::time::Duration;
 
 use bevy::{camera::visibility::RenderLayers, prelude::*, window::WindowResizeConstraints};
-use cairnhold_ai::Ai;
+use cairnhold_ai::{Ai, Skill};
 use cairnhold_sim::{
-    Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
+    Command, Destination, Faction, Fx, GameData, Place, PlayerId, Rally, Sim, TICKS_PER_SECOND,
+    Vec2,
 };
 
 use actors::ActorsPlugin;
@@ -49,7 +51,7 @@ use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
-use look::LookPlugin;
+use look::{LookPlugin, Style};
 use menu::MenuPlugin;
 use minimap::MinimapPlugin;
 use neutral::NeutralPlugin;
@@ -73,6 +75,24 @@ const SUN: Vec3 = Vec3::new(-8.0, 6.5, -3.0);
 /// The running match, advanced at a fixed rate whatever the frame rate.
 #[derive(Resource)]
 struct Match(Sim);
+
+/// What was chosen for the match.
+#[derive(Resource)]
+struct Terms {
+    place: Place,
+    skill: Skill,
+}
+
+impl Terms {
+    fn words(&self) -> String {
+        let place = match self.place {
+            Place::Valley => "The valley",
+            Place::Highland => "The highland",
+        };
+        let skill = format!("{:?}", self.skill).to_lowercase();
+        format!("{place}, {skill} enemy")
+    }
+}
 
 /// The players run by the computer.
 #[derive(Resource)]
@@ -124,6 +144,8 @@ fn main() -> AppExit {
                     options.size.unwrap_or(UVec2::new(1920, 1080)),
                     settings.quality.resolution,
                 ),
+                clicks: options.clicks,
+                point: options.point,
             },
         ));
     } else {
@@ -146,6 +168,10 @@ fn main() -> AppExit {
     } else {
         vec![Ai::new(PlayerId(1), options.level.unwrap_or_default())]
     };
+    app.insert_resource(Terms {
+        place: options.place,
+        skill: options.level.unwrap_or_default(),
+    });
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
         .insert_resource(Match(if options.bench {
@@ -156,7 +182,11 @@ fn main() -> AppExit {
             } else if is_scene {
                 first_match()
             } else {
-                Sim::skirmish_in(options.place, 0, [Faction::Valemark, Faction::HollowCourt])
+                let mut sides = [Faction::Valemark, Faction::HollowCourt];
+                if options.court {
+                    sides.reverse();
+                }
+                Sim::skirmish_in(options.place, 0, sides)
             };
             sim = sim.with(options.rules);
             if is_scene {
@@ -185,11 +215,25 @@ fn main() -> AppExit {
                 }
                 cairnhold_ai::step(&mut sim, &mut opponents);
             }
+            if options.ending && sim.ending().is_none() {
+                sim.order(PlayerId(1), Command::Surrender);
+                sim.step();
+            }
             sim
         }))
         .insert_resource(Opponents(opponents))
+        .insert_resource(Style(if options.court && !is_scene {
+            Faction::HollowCourt
+        } else {
+            Faction::Valemark
+        }))
         .add_plugins((
-            (LoadingPlugin, LookPlugin),
+            (
+                LoadingPlugin {
+                    stay: options.loading,
+                },
+                LookPlugin,
+            ),
             SettingsPlugin { settings },
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,

@@ -1,5 +1,6 @@
 //! The Cairnhold window: rendering, input and interface.
 
+mod actors;
 mod bench;
 mod builder;
 mod buildings;
@@ -19,7 +20,6 @@ mod options;
 mod play_tests;
 mod powers;
 mod projectiles;
-mod riders;
 mod scenery;
 mod screenshot;
 mod selection;
@@ -38,6 +38,7 @@ use cairnhold_sim::{
     Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
 };
 
+use actors::ActorsPlugin;
 use bench::BenchPlugin;
 use buildings::BuildingsPlugin;
 use camera::CameraPlugin;
@@ -52,7 +53,6 @@ use neutral::NeutralPlugin;
 use options::{Options, View};
 use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
-use riders::RidersPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::{PLAYER, SelectionPlugin};
@@ -187,7 +187,7 @@ fn main() -> AppExit {
             SettingsPlugin { settings },
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,
-            (SoldiersPlugin, RidersPlugin),
+            (SoldiersPlugin, ActorsPlugin),
             (ProjectilesPlugin, EnginesPlugin),
             BuildingsPlugin {
                 placing: options.build,

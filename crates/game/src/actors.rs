@@ -1,4 +1,4 @@
-//! Those who charge: models with skeletons. For each, a `derive.py` in `art` makes the
+//! Riders and builders: models with skeletons. For each, a `derive.py` in `art` makes the
 //! file from the high-detail model, and a `rig.py` has its animations.
 
 use std::time::Duration;
@@ -15,7 +15,7 @@ use crate::{
     soldiers::{Drawn, Fallen, Gear, MoveSoldiers},
 };
 
-/// Metres per second above which they gallop, and below which they stand.
+/// Metres per second above which they gallop or run, and below which they stand.
 const GALLOPING: f32 = 3.0;
 const STANDING: f32 = 0.3;
 
@@ -40,10 +40,13 @@ enum Clip {
     /// Standing with an enemy in reach.
     Ready,
     Rear,
+    Run,
     Stab,
     Thrust,
     Tumble,
     Walk,
+    /// Putting up a building or mending it.
+    Work,
 }
 
 impl Clip {
@@ -52,14 +55,17 @@ impl Clip {
         match self {
             Clip::Die | Clip::Tumble => 0.10,
             Clip::GoreLeft | Clip::GoreRight | Clip::Rear | Clip::Stab | Clip::Thrust => 0.14,
-            Clip::Gallop | Clip::Walk => 0.22,
-            Clip::Ready => 0.30,
+            Clip::Gallop | Clip::Run | Clip::Walk => 0.22,
+            Clip::Ready | Clip::Work => 0.30,
             Clip::Idle | Clip::Paw => 0.35,
         }
     }
 
     fn repeats(self) -> bool {
-        matches!(self, Clip::Idle | Clip::Ready | Clip::Gallop | Clip::Walk)
+        matches!(
+            self,
+            Clip::Idle | Clip::Ready | Clip::Gallop | Clip::Run | Clip::Walk | Clip::Work
+        )
     }
 }
 
@@ -68,21 +74,23 @@ pub enum Kind {
     Fordlance,
     #[default]
     Rootstag,
+    Rootwright,
 }
 
 /// What the file of one kind has in it. The numbers are as in its `rig.py`.
 struct Model {
     file: &'static str,
-    /// Metres covered in one cycle of a gallop, and of a walk. The hooves would slide
-    /// otherwise.
+    /// How they go when they go fast.
+    fast: Clip,
+    /// Metres covered in one cycle of that, and of a walk. The feet would slide otherwise.
     stride: f32,
     walk: f32,
     /// In the order of the file, which goes by name.
     clips: &'static [Clip],
-    /// Seconds that each blow takes, and when it lands.
+    /// Seconds that each blow takes, and when it lands. Builders have none.
     blows: &'static [(Clip, f32, f32)],
     /// One of these is drawn by lot for each blow.
-    lots: [Clip; 5],
+    lots: &'static [Clip],
     /// Where the meshes are, close by and far away: plain, with better weapons, with
     /// better armour, and with both.
     meshes: [[usize; 2]; 4],
@@ -103,9 +111,10 @@ struct Textures {
     normal: Option<usize>,
 }
 
-static MODELS: [Model; 2] = [
+static MODELS: [Model; 3] = [
     Model {
         file: "models/fordlance.glb",
+        fast: Clip::Gallop,
         stride: 5.2,
         walk: 1.5,
         clips: &[
@@ -125,7 +134,7 @@ static MODELS: [Model; 2] = [
             (Clip::Stab, 1.2, 0.46),
             (Clip::Thrust, 1.2, 0.46),
         ],
-        lots: [
+        lots: &[
             Clip::Thrust,
             Clip::Thrust,
             Clip::Stab,
@@ -150,6 +159,7 @@ static MODELS: [Model; 2] = [
     },
     Model {
         file: "models/rootstag.glb",
+        fast: Clip::Gallop,
         stride: 5.2,
         walk: 1.3,
         clips: &[
@@ -168,7 +178,7 @@ static MODELS: [Model; 2] = [
             (Clip::GoreLeft, 1.3, 0.44),
             (Clip::GoreRight, 1.3, 0.44),
         ],
-        lots: [
+        lots: &[
             Clip::GoreLeft,
             Clip::GoreLeft,
             Clip::GoreRight,
@@ -176,6 +186,30 @@ static MODELS: [Model; 2] = [
             Clip::Rear,
         ],
         // Better antlers only burn brighter.
+        meshes: [[1, 0]; 4],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 5,
+            rough: 6,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 1,
+            rough: 2,
+            normal: None,
+        },
+        fires: &FIRES,
+        metal: 0.0,
+    },
+    Model {
+        file: "models/rootwright.glb",
+        fast: Clip::Run,
+        stride: 3.0,
+        walk: 1.2,
+        clips: &[Clip::Die, Clip::Idle, Clip::Run, Clip::Walk, Clip::Work],
+        blows: &[],
+        lots: &[],
         meshes: [[1, 0]; 4],
         near: Textures {
             fire: Some(3),
@@ -207,8 +241,14 @@ impl Model {
         Some((blow.1, blow.2))
     }
 
-    fn next_blow(&self, id: u32, count: u32) -> Clip {
-        self.lots[dice(id, count) as usize % self.lots.len()]
+    /// `None` for those who don't fight.
+    fn next_blow(&self, id: u32, count: u32) -> Option<Clip> {
+        let lot = dice(id, count) as usize;
+        self.lots.get(lot % self.lots.len().max(1)).copied()
+    }
+
+    fn has(&self, clip: Clip) -> bool {
+        self.clips.contains(&clip)
     }
 
     /// Where a clip is in the file.
@@ -222,11 +262,11 @@ fn version(gear: Gear) -> usize {
     usize::from(gear.weapon) + 2 * usize::from(gear.armour)
 }
 
-pub struct RidersPlugin;
+pub struct ActorsPlugin;
 
-impl Plugin for RidersPlugin {
+impl Plugin for ActorsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Riders>()
+        app.init_resource::<Actors>()
             .add_systems(MakeWorld, load)
             .add_systems(
                 Update,
@@ -254,19 +294,19 @@ struct Shared {
 
 /// In the order of `Kind`.
 #[derive(Resource, Default)]
-pub struct Riders([Shared; 2]);
+pub struct Actors([Shared; MODELS.len()]);
 
-impl Riders {
+impl Actors {
     /// What to add to a soldier who is one.
     pub fn body(&self, kind: Kind) -> impl Bundle + use<> {
-        let rider = Rider { kind, ..default() };
-        (WorldAssetRoot(self.0[kind as usize].scene.clone()), rider)
+        let actor = Actor { kind, ..default() };
+        (WorldAssetRoot(self.0[kind as usize].scene.clone()), actor)
     }
 }
 
-/// One rider and mount. The parts are unknown until the model has been put together.
+/// One of them, with their mount if they have one. The parts are unknown until the model has been put together.
 #[derive(Component, Default)]
-pub struct Rider {
+pub struct Actor {
     kind: Kind,
     parts: Option<Parts>,
     clip: Option<Clip>,
@@ -287,13 +327,13 @@ struct Parts {
 }
 
 fn load(
-    mut riders: ResMut<Riders>,
+    mut actors: ResMut<Actors>,
     mut awaited: ResMut<Awaited>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
 ) {
-    riders.0 = MODELS.each_ref().map(|model| {
+    actors.0 = MODELS.each_ref().map(|model| {
         let file = model.file;
         awaited.0.push(assets.load::<Gltf>(file).untyped());
         let mut graph = AnimationGraph::new();
@@ -337,16 +377,16 @@ fn skin(assets: &AssetServer, model: &Model, textures: &Textures, fire: f32) -> 
 fn wake(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
-    shared: Res<Riders>,
-    mut riders: Query<&mut Rider>,
+    shared: Res<Actors>,
+    mut actors: Query<&mut Actor>,
     children: Query<&Children>,
     players: Query<(), With<AnimationPlayer>>,
     meshes: Query<&Mesh3d>,
 ) {
-    let Ok(mut rider) = riders.get_mut(ready.entity) else {
+    let Ok(mut actor) = actors.get_mut(ready.entity) else {
         return;
     };
-    let shared = &shared.0[rider.kind as usize];
+    let shared = &shared.0[actor.kind as usize];
     let parts: Vec<Entity> = children.iter_descendants(ready.entity).collect();
     let player = parts.iter().copied().find(|&part| players.contains(part));
     let [near, far] = [0, 1].map(|i| {
@@ -354,18 +394,18 @@ fn wake(
         parts.iter().copied().find(is_it)
     });
     let (Some(player), Some(near), Some(far)) = (player, near, far) else {
-        error!("{} lacks a skeleton or a mesh", rider.kind.model().file);
+        error!("{} lacks a skeleton or a mesh", actor.kind.model().file);
         return;
     };
     commands.entity(player).insert((
         AnimationGraphHandle(shared.graph.clone()),
         AnimationTransitions::new(),
     ));
-    rider.parts = Some(Parts {
+    actor.parts = Some(Parts {
         player,
         meshes: [near, far],
     });
-    rider.shown = None;
+    actor.shown = None;
 }
 
 type Players<'w, 's> = Query<
@@ -377,9 +417,9 @@ type Players<'w, 's> = Query<
     ),
 >;
 
-impl Rider {
+impl Actor {
     /// Goes over to another clip, `from` seconds into it.
-    fn play(&mut self, clip: Clip, from: f32, shared: &Riders, players: &mut Players) {
+    fn play(&mut self, clip: Clip, from: f32, shared: &Actors, players: &mut Players) {
         let Some(parts) = self.parts else { return };
         let Ok((mut player, mut transitions)) = players.get_mut(parts.player) else {
             return;
@@ -423,15 +463,19 @@ fn choose(
     let fighting = drawn.next_blow.is_some()
         || drawn.struck < WARY && (blow.is_some() || clip == Some(Clip::Ready));
     let gait = if speed > GALLOPING {
-        Clip::Gallop
+        model.fast
     } else if speed > STANDING {
         Clip::Walk
-    } else if fighting && model.place(Clip::Ready).is_some() {
+    } else if drawn.next_blow.is_some() && model.has(Clip::Work) {
+        // A builder's blows are those of their hammer.
+        Clip::Work
+    } else if fighting && model.has(Clip::Ready) {
         Clip::Ready
     } else {
         Clip::Idle
     };
-    if gait != Clip::Gallop {
+    let next = model.next_blow(drawn.id, count);
+    if let Some(next) = next.filter(|_| gait != model.fast) {
         if let Some((length, lands)) = blow {
             // Another can start once this one has landed and mostly ended.
             if since < lands + (length - lands) * 0.6 {
@@ -439,7 +483,6 @@ fn choose(
             }
         }
         // Wind up in time to land when the simulation strikes.
-        let next = model.next_blow(drawn.id, count);
         let (_, lands) = model.blow(next)?;
         if drawn
             .next_blow
@@ -458,7 +501,9 @@ fn choose(
     match (clip, gait) {
         (Some(Clip::Idle), Clip::Idle) if since > 4.0 => {
             // One rest in three is a restless one.
-            let restless = drawn.next_blow.is_none() && dice(drawn.id, count).is_multiple_of(3);
+            let restless = model.has(Clip::Paw)
+                && drawn.next_blow.is_none()
+                && dice(drawn.id, count).is_multiple_of(3);
             Some((if restless { Clip::Paw } else { Clip::Idle }, 0.0))
         }
         (Some(Clip::Paw), Clip::Idle) if since < 3.2 => None,
@@ -469,76 +514,73 @@ fn choose(
 
 fn act(
     time: Res<Time>,
-    shared: Res<Riders>,
-    mut riders: Query<(&mut Rider, &Drawn)>,
+    shared: Res<Actors>,
+    mut actors: Query<(&mut Actor, &Drawn)>,
     mut players: Players,
 ) {
-    for (mut rider, drawn) in &mut riders {
-        let model = rider.kind.model();
-        if rider.parts.is_none() {
+    for (mut actor, drawn) in &mut actors {
+        let model = actor.kind.model();
+        if actor.parts.is_none() {
             continue;
         }
         let seconds = time.delta_secs();
-        rider.since += seconds;
+        actor.since += seconds;
         // Evens out the steps of the simulation.
         let share = 1.0 - (-12.0 * seconds).exp();
-        rider.speed += (drawn.speed - rider.speed) * share;
-        if rider.clip.is_none() {
+        actor.speed += (drawn.speed - actor.speed) * share;
+        if actor.clip.is_none() {
             // Not all in step.
             let from = (dice(drawn.id, 0) % 400) as f32 / 100.0;
-            rider.play(Clip::Idle, from, &shared, &mut players);
+            actor.play(Clip::Idle, from, &shared, &mut players);
         }
         let chosen = choose(
             model,
-            rider.clip,
-            rider.since,
-            rider.count,
+            actor.clip,
+            actor.since,
+            actor.count,
             drawn,
-            rider.speed,
+            actor.speed,
         );
         if let Some((clip, from)) = chosen {
-            if rider.clip == Some(clip) && clip.repeats() {
-                rider.since = 0.0;
+            if actor.clip == Some(clip) && clip.repeats() {
+                actor.since = 0.0;
             } else {
-                rider.play(clip, from, &shared, &mut players);
+                actor.play(clip, from, &shared, &mut players);
             }
-            rider.count += 1;
+            actor.count += 1;
         }
-        // Hooves keep to the ground they cover.
-        let (clip, stride) = match rider.clip {
-            Some(clip @ Clip::Gallop) => (clip, model.stride),
+        // Feet keep to the ground they cover.
+        let (clip, stride) = match actor.clip {
+            Some(clip) if clip == model.fast => (clip, model.stride),
             Some(clip @ Clip::Walk) => (clip, model.walk),
             _ => continue,
         };
-        let playing = rider
+        let playing = actor
             .parts
             .and_then(|parts| players.get_mut(parts.player).ok());
         if let Some((mut player, _)) = playing
             && let Some(place) = model.place(clip)
-            && let Some(playing) = player.animation_mut(shared.0[rider.kind as usize].nodes[place])
+            && let Some(playing) = player.animation_mut(shared.0[actor.kind as usize].nodes[place])
         {
-            playing.set_speed(rider.speed / stride);
+            playing.set_speed(actor.speed / stride);
         }
     }
 }
 
-fn die(shared: Res<Riders>, mut riders: Query<&mut Rider, Added<Fallen>>, mut players: Players) {
-    for mut rider in &mut riders {
-        let clip = if rider.speed > GALLOPING {
-            Clip::Tumble
-        } else {
-            Clip::Die
-        };
-        rider.play(clip, 0.0, &shared, &mut players);
+fn die(shared: Res<Actors>, mut actors: Query<&mut Actor, Added<Fallen>>, mut players: Players) {
+    for mut actor in &mut actors {
+        let tumbles = actor.speed > GALLOPING && actor.kind.model().has(Clip::Tumble);
+        let clip = if tumbles { Clip::Tumble } else { Clip::Die };
+        actor.play(clip, 0.0, &shared, &mut players);
     }
 }
 
 /// Shows the mesh for the distance and the gear, and the fire for the state it is in.
 fn show(
-    shared: Res<Riders>,
+    shared: Res<Actors>,
     settings: Res<Settings>,
     camera: Single<&Transform, With<Camera3d>>,
-    mut riders: Query<(&mut Rider, &Transform, Option<&Drawn>, Option<&Fallen>)>,
+    mut actors: Query<(&mut Actor, &Transform, Option<&Drawn>, Option<&Fallen>)>,
     mut meshes: Query<(
         &mut Visibility,
         &mut Mesh3d,
@@ -546,10 +588,10 @@ fn show(
     )>,
 ) {
     let detailed = settings.quality.soldier_detail as f32;
-    for (mut rider, transform, drawn, fallen) in &mut riders {
-        let Some(parts) = rider.parts else { continue };
+    for (mut actor, transform, drawn, fallen) in &mut actors {
+        let Some(parts) = actor.parts else { continue };
         let is_far = camera.translation.distance(transform.translation) > detailed;
-        let last = rider.shown;
+        let last = actor.shown;
         let (fire, version) = match (drawn, fallen) {
             (Some(drawn), _) => {
                 let fire = if drawn.gear.weapon { UPGRADED } else { PLAIN };
@@ -561,7 +603,7 @@ fn show(
             }
             (None, None) => continue,
         };
-        let shared = &shared.0[rider.kind as usize];
+        let shared = &shared.0[actor.kind as usize];
         let now = (fire.min(shared.materials.len() - 1), version);
         for (i, part) in parts.meshes.into_iter().enumerate() {
             let Ok((mut visibility, mut mesh, mut material)) = meshes.get_mut(part) else {
@@ -581,7 +623,7 @@ fn show(
             }
         }
         if last != Some(now) {
-            rider.shown = Some(now);
+            actor.shown = Some(now);
         }
     }
 }
@@ -593,7 +635,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [Kind; 2] = [Kind::Fordlance, Kind::Rootstag];
+    const KINDS: [Kind; MODELS.len()] = [Kind::Fordlance, Kind::Rootstag, Kind::Rootwright];
 
     /// What the file says is in it.
     fn contents(kind: Kind) -> Value {
@@ -642,7 +684,7 @@ mod tests {
                 (false, true, "Armour"),
                 (true, true, "Both"),
             ] {
-                let gear = if kind == Kind::Rootstag { "" } else { gear };
+                let gear = if kind == Kind::Fordlance { gear } else { "" };
                 let [near, far] = kind.model().meshes[version(Gear { weapon, armour })];
                 assert_eq!(named(near), format!("Near{gear}"));
                 assert_eq!(named(far), format!("Far{gear}"));
@@ -691,7 +733,7 @@ mod tests {
                     assert!(lands < length);
                 }
             }
-            for clip in model.lots {
+            for &clip in model.lots {
                 assert!(model.place(clip).is_some() && model.blow(clip).is_some());
             }
         }
@@ -724,6 +766,13 @@ mod tests {
                 assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
             }
         }
+        let (kind, script) = (
+            Kind::Rootwright,
+            include_str!("../../../art/rootwright/rig.py"),
+        );
+        let model = kind.model();
+        let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
+        assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
     }
 
     #[test]
@@ -736,7 +785,13 @@ mod tests {
                     file["accessors"][indices]["count"].as_u64().unwrap() / 3
                 });
                 assert!(far * 2 < near, "{kind:?}: {far} of {near}");
-                assert!(near < 10_000, "{kind:?}: {near}");
+                // There are only ever a few builders.
+                let most = if kind.model().has(Clip::Work) {
+                    12_000
+                } else {
+                    10_000
+                };
+                assert!(near < most, "{kind:?}: {near}");
             }
         }
     }
@@ -747,9 +802,9 @@ mod tests {
 
     #[test]
     fn a_blow_lands_when_the_simulation_strikes() {
-        for model in &MODELS {
+        for model in MODELS.iter().filter(|model| !model.lots.is_empty()) {
             for count in 0..20 {
-                let blow = model.next_blow(7, count);
+                let blow = model.next_blow(7, count).unwrap();
                 let (_, lands) = model.blow(blow).unwrap();
                 // Not yet.
                 let early = drawn(1.0, Some(lands + 0.1));
@@ -796,10 +851,35 @@ mod tests {
         let calm = drawn(9.0, None);
         for model in &MODELS {
             let choose = |clip, speed| choose(model, Some(clip), 1.0, 0, &calm, speed);
-            assert_eq!(choose(Clip::Idle, 10.0), Some((Clip::Gallop, 0.0)));
-            assert_eq!(choose(Clip::Gallop, 10.0), None);
-            assert_eq!(choose(Clip::Gallop, 1.5), Some((Clip::Walk, 0.0)));
+            assert_eq!(choose(Clip::Idle, 10.0), Some((model.fast, 0.0)));
+            assert_eq!(choose(model.fast, 10.0), None);
+            assert_eq!(choose(model.fast, 1.5), Some((Clip::Walk, 0.0)));
             assert_eq!(choose(Clip::Walk, 0.0), Some((Clip::Idle, 0.0)));
+        }
+    }
+    #[test]
+    fn a_builder_hammers_while_at_work_and_only_there() {
+        let model = Kind::Rootwright.model();
+        let choose = |clip, speed, drawn: &Drawn| choose(model, Some(clip), 5.0, 0, drawn, speed);
+        // At any time between two blows, and as one lands.
+        for (struck, wait) in [(0.0, 1.0), (0.5, 0.5), (0.95, 0.05)] {
+            let busy = drawn(struck, Some(wait));
+            assert_eq!(choose(Clip::Idle, 0.0, &busy), Some((Clip::Work, 0.0)));
+            assert_eq!(choose(Clip::Work, 0.0, &busy), None);
+        }
+        let done = drawn(0.5, None);
+        assert_eq!(choose(Clip::Work, 0.0, &done), Some((Clip::Idle, 0.0)));
+        assert_eq!(choose(Clip::Work, 6.0, &done), Some((Clip::Run, 0.0)));
+    }
+
+    #[test]
+    fn only_those_who_can_are_restless() {
+        let calm = drawn(9.0, None);
+        for model in &MODELS {
+            for count in 0..20 {
+                let chosen = choose(model, Some(Clip::Idle), 4.1, count, &calm, 0.0);
+                assert!(chosen.is_some_and(|(clip, _)| model.has(clip)));
+            }
         }
     }
 }

@@ -17,7 +17,7 @@ import bones  # noqa: E402
 from bones import TAU, about, ease, keys, pieces, solve_leg, step, wave  # noqa: E402
 
 # Metres covered in a cycle. The game plays these clips by distance, so that hooves
-# don't slide: see crates/game/src/riders.rs.
+# don't slide: see crates/game/src/actors.rs.
 GALLOP, WALK = 5.2, 1.3
 
 SKULL_AT, SKULL_SIZE, SKULL_PITCH = np.array([0, 1.36, 2.03]), 1.30, np.radians(-38)

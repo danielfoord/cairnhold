@@ -8,9 +8,9 @@ use cairnhold_sim::{BattalionId, BattalionStats, Cell, Faction, Visibility};
 
 use crate::{
     Match,
+    actors::{Actor, Actors, Kind},
     builder::Builder,
     loading::{MakeWorld, world_made},
-    riders::{Kind, Rider, Riders},
     settings::Settings,
     step_match,
     terrain::point,
@@ -117,10 +117,9 @@ fn look(stats: &BattalionStats) -> Look {
     (stats.faction, role)
 }
 
-/// All but riders, who come from model files: see `riders`.
-const LOOKS: [Look; 13] = [
+/// All but those who come from model files: see `modelled`.
+const LOOKS: [Look; 12] = [
     (Faction::Valemark, Role::Builder),
-    (Faction::HollowCourt, Role::Builder),
     (Faction::Valemark, Role::Hero),
     (Faction::HollowCourt, Role::Hero),
     (Faction::Valemark, Role::Foot),
@@ -134,10 +133,12 @@ const LOOKS: [Look; 13] = [
     (Faction::Neutral, Role::Foot),
 ];
 
-fn rider(look: Look) -> Option<Kind> {
+/// The model file that has them, if there is one.
+fn modelled(look: Look) -> Option<Kind> {
     match look {
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
+        (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
         _ => None,
     }
 }
@@ -145,7 +146,9 @@ fn rider(look: Look) -> Option<Kind> {
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (_, Role::Rider) => unreachable!("riders come from model files"),
+        (_, Role::Rider) | (Faction::HollowCourt, Role::Builder) => {
+            unreachable!("they come from model files")
+        }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
@@ -248,7 +251,7 @@ fn follow_match(
     current: Res<Match>,
     mut figures: ResMut<Figures>,
     mut meshes: ResMut<Assets<Mesh>>,
-    riders: Res<Riders>,
+    actors: Res<Actors>,
     fixed: Res<Time<Fixed>>,
     mut drawn: Query<(Entity, &mut Drawn, &Transform)>,
 ) {
@@ -262,7 +265,7 @@ fn follow_match(
             weapon: battalion.has_better_weapons(),
             armour: battalion.has_better_armour(),
         };
-        if rider(look).is_none() && figures.of(look, gear, false).is_none() {
+        if modelled(look).is_none() && figures.of(look, gear, false).is_none() {
             figures.make(&mut meshes, look, gear);
         }
         for soldier in battalion.soldiers() {
@@ -339,8 +342,8 @@ fn follow_match(
                 },
             },
         ));
-        if let Some(kind) = rider(look) {
-            soldier.insert(riders.body(kind));
+        if let Some(kind) = modelled(look) {
+            soldier.insert(actors.body(kind));
         } else if let Some(figure) = figures.of(look, gear, true) {
             soldier.insert((
                 Mesh3d(figure.standing.clone()),
@@ -420,7 +423,7 @@ fn fall(
     mut commands: Commands,
     time: Res<Time>,
     current: Res<Match>,
-    mut fallen: Query<(Entity, &mut Fallen, &mut Transform, Has<Rider>)>,
+    mut fallen: Query<(Entity, &mut Fallen, &mut Transform, Has<Actor>)>,
 ) {
     for (entity, mut fallen, mut transform, acts) in &mut fallen {
         fallen.seconds += time.delta_secs();
@@ -1101,42 +1104,6 @@ fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mes
             flame(&mut f, pouch, 0.100);
             flame(&mut f, basket + Vec3::Y * 0.42, 0.090);
         }
-        return f.build();
-    }
-    if role == Role::Builder {
-        // A bundle of branches high on the back, and a maul of stone in both hands.
-        for i in 0..7 {
-            let (up, out) = ((i % 3) as f32 * 0.075, (i / 3) as f32 * 0.080);
-            let (low, high) = (
-                at(0.52, 1.22 + up, 0.24 + out),
-                at(-0.52, 1.36 + up, 0.26 + out),
-            );
-            let color = root * (1.5 + (i % 4) as f32 * 0.4);
-            f.limb(low, high, [0.040, 0.026], color);
-        }
-        for x in [-0.20, 0.20] {
-            f.limb(
-                at(x, 1.16, 0.30),
-                at(x, 1.56, 0.32),
-                [0.165, 0.165],
-                bright_moss * 0.7,
-            );
-        }
-        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.05);
-        let along = Vec3::new(-0.10, 0.74, -0.66).normalize();
-        let low = at(0.22, 0.84, -0.26 + swing);
-        for (side, hand) in [(1.0, low), (-1.0, low + along * 0.32)] {
-            let elbow = at(0.38 * side, 1.02, -0.06);
-            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.075, 0.050], root);
-            f.limb(elbow, hand, [0.050, 0.036], bone);
-            f.blob(hand, Vec3::splat(0.052), none, root);
-        }
-        let head = low + along * 0.84;
-        f.limb(low - along * 0.20, head, [0.028, 0.026], root * 1.7);
-        let stone = Vec3::new(0.200, 0.195, 0.180);
-        let turn = Quat::from_rotation_x(0.72);
-        f.blob(head, Vec3::new(0.105, 0.110, 0.190), turn, stone);
-        f.blob(head, Vec3::new(0.118, 0.040, 0.075), turn, bright_moss);
         return f.build();
     }
     if role == Role::Pike {

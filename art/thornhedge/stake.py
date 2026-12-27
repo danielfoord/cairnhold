@@ -32,7 +32,7 @@ def shaft(wood, prickle, cord):
         rope(cord, around((0, 0, (low + high) / 2), (0, 0, 1), .049, 2.4, 60, high - low + .016), .0050, step=.0035, frays=20)
 
 
-def hardened(point, wood, prickle, cord):
+def hardened(point, cord):
     """Whittled to a long point and turned in the fire. `k` is how black it is."""
     cuts = [(a + pick(-.2, .2), pick(-.10, .10)) for a in np.linspace(0, TAU, 7, False)] + [(pick(0, TAU), pick(.02, .16)) for _ in range(9)]
     low, high = NECK_ - .06, TIP
@@ -71,7 +71,7 @@ def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
         q = (p - foot) @ m.T
         x, y, z = q[..., 0], q[..., 1], q[..., 2]
         t = np.clip(z / long, 0, 1)
-        half = outline(t) * (1 + .05 * np.sin(z * 210 + seed) * np.clip(1.2 - t, 0, 1) + .04 * np.sin(z * 90 + seed * 3 + np.sign(y)))
+        half = outline(t) * (1 + .10 * (noise(np.stack([z, 0 * z, np.sign(y)], -1) + seed * 7, 60) - .5) + .10 * (noise(np.stack([z, 0 * z, np.sign(y)], -1) + seed * 5, 21) - .5))
         across = np.abs(y) / half
         d = np.abs(x) - thick * (1 - np.clip(across, 0, 1.3) ** 1.6) * (1 - .55 * t)
         d = np.maximum(d * .75, (np.abs(y) - half) * .8)
@@ -86,7 +86,7 @@ def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
         q = (p - foot) @ m.T
         return np.clip((1 - np.abs(q[:, 1]) / outline(np.clip(q[:, 2] / long, 0, 1))) * 1.6, 0, 1)
 
-    carve(points.min(0) - .004, points.max(0) + .004, .0018, shape, blade, k=tone)
+    carve(points.min(0) - .004, points.max(0) + .004, .0022, shape, blade, k=tone)
 
 
 def flint(blade, wood, pitch, cord):

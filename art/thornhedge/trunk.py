@@ -8,20 +8,24 @@ from kit import TAU, carve, egg, noise, rng, rod, settle, smin, unit
 from shapes import SIDES, at, groove, pick
 
 
+BIG = 1.06  # How much larger it is than the numbers below.
+
+
 def body(p):
     """Broad and blunt: high shoulders that run into a hump, and hardly a waist."""
+    p = p / BIG
     d = egg(p, (0, -.010, .230), (.355, .275, .320))
     d = smin(d, egg(p, (0, -.130, .455), (.450, .270, .290)), .10)
     for s in SIDES.values():
         d = smin(d, rod(p, (s * .10, -.040, .500), (s * .435, .0, .450), .205, .190), .07)
-    return smin(d, egg(p, (0, .0, -.020), (.265, .215, .170)), .09)
+    return smin(d, egg(p, (0, .0, -.020), (.265, .215, .170)), .09) * BIG
 
 
 def ring(a, z, x=1.):
     """A place near the trunk, at an angle from the front and a height. It still has to be laid on it."""
     wide = np.interp(z, [-.15, .1, .35, .6, .75], [.30, .39, .62, .58, .34])
     deep = np.interp(z, [-.15, .1, .35, .6, .75], [.24, .30, .34, .34, .24])
-    return at(np.sin(a) * wide * x, np.cos(a) * deep * x - np.interp(z, [.2, .7], [.0, .13]), z)
+    return at(np.sin(a) * wide * x, np.cos(a) * deep * x - np.interp(z, [.2, .7], [.0, .13]), z) * BIG
 
 
 def weave(part):
@@ -37,24 +41,24 @@ def weave(part):
     n = 17
     for i in range(n):  # The stakes, from the waist up over the shoulders.
         a = (i + .5) * TAU / n + rng.normal() * .05
-        r = pick(.024, .036)
+        r = pick(.017, .036)
         s, c = np.sin(a), np.cos(a)
-        lean = pick(-.10, .10)
-        path = [ring(a, -.17), ring(a + lean * .5, .05), ring(a + lean, .32), ring(a + lean, .56), at(s * .27, -.13 + c * .17, .80), at(s * .05, -.15 + c * .06, .86)]
-        lines.append(lay(part, body, path, r, beats=5, phase=i * np.pi, lift=.30, over=.55))
+        lean = pick(-.22, .22)
+        path = [ring(a, -.17), ring(a + lean * .5, .05), ring(a + lean, .32), ring(a + lean, .56), at(s * .29, -.14 + c * .18, .85), at(s * .05, -.16 + c * .06, .91)]
+        lines.append(lay(part, body, path, r, beats=5, phase=i * np.pi, lift=.10, over=.60))
     for s in SIDES.values():  # The laid stems: low at the breastbone, over the side, and up to the back.
-        for i in range(11):
-            u = i / 10
-            r = pick(.028, .043) * (1 - .15 * u)
+        for i in range(13):
+            u = i / 12
+            r = pick(.018, .046) * (1 - .15 * u)
             a0, a1 = s * (.02 + .10 * (i % 3) - .10), s * pick(2.5, 3.0)
             z0, z1 = -.10 + .56 * u + pick(-.02, .02), .20 + .62 * u
             path = [ring(a0 + (a1 - a0) * t, z0 + (z1 - z0) * (t ** .85) + .05 * np.sin(np.pi * t)) for t in np.linspace(0, 1, 7)]
-            lines.append(lay(part, body, path, r, beats=7, phase=i * np.pi + (s > 0) * 1.3, lift=.75, over=.62))
+            lines.append(lay(part, body, path, r, beats=7, phase=i * np.pi + (s > 0) * 1.3, lift=1.0, over=.70))
     for s in SIDES.values():  # Over the shoulders, from the breast to the shoulder blades.
         for i in range(6):
             x = s * (.10 + .075 * i)
-            r = pick(.030, .046)
-            path = [at(x * .55, .25, .30 - i * .02), at(x * .9, .22, .50), at(x * 1.02, .08, .74), at(x * 1.0, -.14, .82), at(x * .92, -.36, .66), at(x * .8, -.42, .40)]
+            r = pick(.020, .046)
+            path = np.array([at(x * .55, .25, .30 - i * .02), at(x * .9, .22, .50), at(x * 1.02, .08, .74), at(x * 1.0, -.14, .82), at(x * .92, -.36, .66), at(x * .8, -.42, .40)]) * BIG + rng.normal(size=(6, 3)) * .018
             lines.append(lay(part, body, path, r, beats=3, phase=i * 2.1, lift=1.05, over=.45))
     return lines
 
@@ -86,7 +90,7 @@ def crawlers(part, n):
 def great_thorns(part, rows):
     """The long ones, out of the back and shoulders. Each: where on the trunk, which way, how long, how thick."""
     for p, way, long, r in rows:
-        p = settle(body, at(*p), .02, 12)
+        p = settle(body, at(*p) * BIG, .02, 12)
         spine(part, p, unit(at(*way)), long, r, bend=pick(.03, .20), spurs=int(long / .16), kink=.05)
 
 
@@ -113,7 +117,7 @@ def stubs(part, cut, spots):
     how thick."""
     for p, way, long, r in spots:
         way = unit(at(*way))
-        p = settle(body, at(*p), .03, 12)
+        p = settle(body, at(*p) * BIG, .03, 12)
         side = unit(np.cross(way, rng.normal(size=3)))
         end = p + way * long + side * long * .10
         part.tube([p - way * .08, p, p + way * long * .5 + side * long * .06, end], r * np.array([.9, 1.1, 1., 1.02, 1.]), sides=22, step=.005, ridge=.12, k=.1)

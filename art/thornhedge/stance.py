@@ -10,22 +10,22 @@ from kit import unit
 from pose import frame_of, knee, move
 from shapes import SIDES, at, turned
 
-THIGH, SHIN, UPPER, FORE = .400, .390, .465, .475
+THIGH, SHIN, UPPER, FORE = .380, .365, .480, .490
 ANKLE = .110  # How high above the ground it is.
-NECK = at(0, .235, .570)  # Seen from the chest.
-SHOULDER = at(.480, .010, .430)  # Of the right arm, seen from the chest.
+NECK = at(0, .250, .615)  # Seen from the chest.
+SHOULDER = at(.505, .010, .455)  # Of the right arm, seen from the chest.
 HIP = at(.165, .0, -.050)  # Seen from the hips.
 GRIP = at(0, -.080, -.135)  # Where the middle of the stake is, seen from a hand.
 STAKE = .043  # Its radius where the hands are.
 
 # What a stance is made of. Others change some of it.
 STANCE = dict(
-    hips=(.0, -.080, .845), tilt=.10, lean=.08, twist=-.42, roll=.03,
+    hips=(.0, -.080, .795), tilt=.10, lean=.08, twist=-.44, roll=.03,
     head=(-.06, .10, .05),  # Down, to its left, and over to its left, in the world.
-    shoulders={"Right": (0, 0, 0), "Left": (.02, .05, -.02)},
+    shoulders={"Right": (0, 0, 0), "Left": (.03, .06, -.02)},
     feet={"Right": (.390, -.250, -.55), "Left": (-.350, .230, .22)},  # Where the ankles are, and which way they point.
-    stake=(.385, .450, .720), way=(-.12, .40, .91), roll_stake=0.,  # Where the right hand holds it, and where it points.
-    grips={"Right": 0., "Left": .46},  # How far along it the hands are.
+    stake=(.425, .440, .690), way=(-.085, .40, .91), roll_stake=0.,  # Where the right hand holds it, and where it points.
+    grips={"Right": 0., "Left": .42},  # How far along it the hands are.
     elbows={"Right": (.95, -.40, .05), "Left": (-.70, .15, -.70)},
 )
 

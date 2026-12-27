@@ -151,9 +151,9 @@ def lay(part, shape, points, r, beats=0., phase=0., lift=.35, over=.9, k=(0., .3
 
 def petals(cup, turn=0.):
     """One flower of the blackthorn: five white petals and a brush of long stamens. Its radius is 1."""
-    t = np.linspace(0, 1, 5)
-    wide = np.array([.07, .30, .50, .53, .24])
-    u = np.array([-1, -.35, .35, 1.])
+    t = np.array([0, .34, .74, 1.])
+    wide = np.array([.09, .40, .54, .22])
+    u = np.array([-1, 0., 1.])
     v, f, k = [], [], []
     count = 0
     for j in range(5):
@@ -162,16 +162,16 @@ def petals(cup, turn=0.):
         z = cup * t ** 1.4 + .05 * np.sin(j * 5 + cup * 9)
         q = (out * (.06 + .94 * t * np.sqrt(np.clip(1 - .55 * cup ** 2, .1, 1)))[:, None, None] + side * (wide[:, None] * u)[..., None] + at(0, 0, 1) * (z[:, None] + .16 * u ** 2 * t[:, None])[..., None])
         v.append(q.reshape(-1, 3))
-        a = np.arange(4)[:, None] * 4 + np.arange(3)[None]
-        f.append(np.stack([a, a + 1, a + 5, a + 4], -1).reshape(-1, 4) + count)
-        k.append(np.repeat([.66, .84, .95, 1., 1.], 4))
-        count += 20
-    for j in range(11):
+        a = np.arange(3)[:, None] * 3 + np.arange(2)[None]
+        f.append(np.stack([a, a + 1, a + 4, a + 3], -1).reshape(-1, 4) + count)
+        k.append(np.repeat([.66, .88, 1., 1.], 3))
+        count += 12
+    for j in range(9):
         th = j * 2.39996
-        lean = .20 + .34 * ((j * 7) % 11) / 11
+        lean = .20 + .34 * ((j * 7) % 9) / 9
         d = unit(at(np.cos(th) * lean, np.sin(th) * lean, .60))
         side = unit(np.cross(d, [.2, .1, 1.])) * .014
-        top = d * (.50 + .16 * ((j * 5) % 11) / 11)
+        top = d * (.50 + .16 * ((j * 5) % 9) / 9)
         w = np.cross(d, unit(side))
         v += [np.array([-side, side, top + side, top - side]), top + np.array([-side * 3.6, w * .05, side * 3.6, -w * .05]) + d * .02]
         f += [np.array([[0, 1, 2, 3]]) + count, np.array([[0, 1, 2, 3]]) + count + 4]

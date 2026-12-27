@@ -10,8 +10,8 @@ from hedge import lay, prickles, spine
 from kit import TAU, carve, egg, noise, rng, rod, settle, smax, smin, spline, unit
 from shapes import SIDES, at, ball, groove, pick
 
-EYE = at(.064, .218, .006)
-SIZE = 1.16
+EYE = at(.066, .212, -.004)
+SIZE = 1.16  # How much larger it is than the numbers below.
 
 
 def lump(p):
@@ -22,24 +22,24 @@ def lump(p):
 
 
 def gap(p):
-    return egg(p, (0, .330, .000), (.138, .135, .078))
+    return egg(p, (0, .335, -.008), (.146, .150, .092))
 
 
 def skull(wood):
     carve((-.30, -.34, -.24), (.30, .42, .28), .0040, lambda p: smax(lump(p) + .008 * groove(p * [1, .3, 1], 22, 3), -gap(p), .012), wood, k=.02)
     lines = []
-    for i in range(13):  # From the brow back over the crown, and down into the shoulders.
-        u = (i / 12 - .5) * 2 + rng.normal() * .03
-        r = pick(.019, .029)
-        path = [at(u * .150, .300 - .05 * u * u, .085 + .01 * (i % 2)), at(u * .175, .215, .165 - .07 * u * u), at(u * .190, .080, .185 - .09 * u * u), at(u * .175, -.080, .125 - .06 * u * u), at(u * .165, -.220, .03 - .05 * u * u)]
-        lines.append(lay(wood, lump, path, r, beats=2, phase=i * 2.4, lift=.55, over=.5))
+    for i in range(21):  # From the brow back over the crown, and down into the shoulders.
+        u = (i / 20 - .5) * 2 + rng.normal() * .05
+        r = .010 + .017 * rng.random() ** 1.3
+        path = rng.normal(size=(5, 3)) * [.016, .010, .012] + [at(u * .150, .300 - .05 * u * u, .085 + .01 * (i % 2)), at(u * .175, .215, .165 - .07 * u * u), at(u * .190, .080, .185 - .09 * u * u), at(u * .175, -.080, .125 - .06 * u * u), at(u * .165, -.220, .03 - .05 * u * u)]
+        lines.append(lay(wood, lump, path, r, beats=pick(2, 4), phase=i * 2.4, lift=.9, over=.9, sides=14))
     for s in SIDES.values():  # From the chin back around the cheeks.
-        for i in range(6):
-            u = i / 5
-            r = pick(.018, .027)
+        for i in range(9):
+            u = i / 8
+            r = .011 + .015 * rng.random()
             path = [at(-s * .035 * (1 - u), .325 - .05 * u, -.135 + .055 * u), at(s * (.070 + .05 * u), .292 - .03 * u, -.120 + .085 * u), at(s * .165, .200, -.095 + .150 * u), at(s * .205, .060, -.075 + .170 * u),
                     at(s * .180, -.100, -.065 + .130 * u), at(s * .120, -.240, -.060 + .08 * u)]
-            lines.append(lay(wood, lump, path, r, beats=3, phase=i * np.pi + s, lift=.65, over=.55))
+            lines.append(lay(wood, lump, path, r, beats=3, phase=i * np.pi + s, lift=.8, over=.8, sides=14))
     for i in range(5):  # Under the chin.
         x = (i - 2) * .045
         lines.append(lay(wood, lump, [at(x * .5, .325, -.125), at(x, .240, -.165), at(x * 1.2, .080, -.150), at(x * 1.3, -.16, -.12)], pick(.018, .025), lift=.4))
@@ -63,6 +63,8 @@ def bough(wood, prickle, look):
         lines.append((tine[::4], np.tile(at(0, 0, 1.), (len(tine[::4]), 1)), thick * .6))
         spine(prickle, tine[-3], tine[-1] - tine[-5], .055, thick * .26, bend=.03)
     for end, before in ((c[0], c[6]), (c[-1], c[-7])):
+        if np.linalg.norm(end - at(0, .3, .1)) < .33:
+            continue  # Broken off: `stump` closes it.
         spine(prickle, end + (before - end) * .2, end - before, .085, .0100, bend=.05)
     prickles(prickle, lines, look.get("bough_thorns", 46), .022, .065)
     return c, big
@@ -77,19 +79,39 @@ def embers(ember, eyes):
         ember.k[first] = np.clip(.30 + .75 * d, 0, 1)
 
 
-def bars_of_thorn(prickle, rows):
-    """A gate of thorns, let down in front of the gap. Each: where across, how long, how thick, how far it leans."""
+def bars_of_thorn(prickle, wood, rows, across=()):
+    """A gate of thorns, let down in front of the gap, and briars woven through it. Each bar: where across, how long, how
+    thick, how far it leans. Each briar: how high at both ends."""
+    front = lambda x: .345 - 1.5 * x * x
     for x, long, r, lean in rows:
-        spine(prickle, at(x, .335 - 1.4 * x * x, .080), at(lean, .10, -1), long, r, bend=.09, up=(0, 1, 0), sides=18)
+        spine(prickle, at(x, front(x), .085), at(lean, .06, -1), long, r, bend=.06, up=(0, 1, 0), sides=18, kink=.02)
+    lines = []
+    for n, (z0, z1) in enumerate(across):
+        x = np.linspace(-.165, .165, 34)
+        weave = np.sin((x / .165 * len(rows) / 2 + n) * np.pi) * .015
+        line = np.stack([x, front(x) + weave - .02 * (np.abs(x) > .15), z0 + (z1 - z0) * (x / .33 + .5) + .006 * np.sin(x * 40 + n)], 1)
+        wood.tube(line, np.array([.6, 1, 1.05, 1, 1, .8, .5]) * .0085, sides=12, step=.004, ridge=.14, wobble=.006, k=.8)
+        lines.append((line[::3], np.tile(at(0, 1., 0), (len(line[::3]), 1)), .0085))
+    if lines:
+        prickles(prickle, lines, 12, .014, .032)
 
 
 def bars_of_bone(bone, rows):
-    """Ribs that close over the gap from both sides, like fingers. Each: side, how high, how far round, how thick."""
+    """Ribs that close over the gap from both sides, like fingers. Each: side, how high, how far past the middle, how thick."""
     for s, z, far, r in rows:
-        a = np.linspace(-1.95, far, 22)  # From behind the cheek to the front.
-        x, y = -np.sin(a - .0) * .212, .115 + np.cos(a) * .232
-        line = np.stack([s * -x * -1, y, z + .030 * np.cos(a) - .012 * np.sin(a * 2)], 1)
-        bone.tube(line, r * np.array([.85, 1.0, 1.0, .95, .95, 1.0, 1.12, .85]), sides=18, step=.004, ridge=.05, wobble=.006, wide=((0, 0, 1.), 1.45), k=.75)
+        a = np.linspace(2.05, -far / .2, 24)  # From behind the cheek to the front.
+        line = np.stack([s * np.sin(a) * .212, .085 + np.cos(a) * .275, z + .035 * (np.cos(a) - .6) - .02 * np.clip(-a, 0, 1)], 1)
+        bone.tube(line, r * np.array([.85, 1.0, 1.0, .95, .95, 1.0, 1.12, .80]), sides=18, step=.004, ridge=.05, wobble=.006, wide=((0, 0, 1.), 1.45), k=.75)
+
+
+def crossed(wood, prickle):
+    """Two boughs across the gap, like a barred stile."""
+    lines = []
+    for s, r in ((1, .0165), (-1, .0145)):
+        path = np.array([(-s * .175, .225, -.115), (-s * .100, .318, -.070), (0, .352 + .006 * s, -.008), (s * .100, .322, .058), (s * .165, .262, .115)])
+        wood.tube(path, r * np.array([.8, 1., 1.1, .95, 1.05, .9]), sides=18, step=.004, ridge=.18, wobble=.016, k=pick(.1, .4))
+        lines.append((spline(path, 12), np.tile(at(0, 1., 0), (12, 1)), r))
+    prickles(prickle, lines, 13, .022, .055)
 
 
 def grown_shut(wood, prickle):

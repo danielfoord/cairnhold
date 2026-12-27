@@ -1,5 +1,6 @@
 """What a Thornhedge is made of. Bone, bark, earth and cord are the Court's or the Mossbound's: see `build.py`."""
 
+import court
 from kit import Shader
 
 
@@ -31,13 +32,37 @@ def briar():
     flow, k = s.attr("flow"), s.attr("k")
     grain = s.noise(flow, 110, 7, (1, 1, .08), .64)
     broad = s.noise(s.geometry("Position"), 11, 5)
-    c = s.ramp(grain, (.30, (.045, .016, .010)), (.52, (.190, .083, .047)), (.72, (.390, .215, .130)))
+    c = s.ramp(grain, (.30, (.034, .012, .008)), (.52, (.130, .054, .031)), (.72, (.285, .150, .092)))
     c = s.mix(1., c, s.ramp(k, (0., (.62, .60, .66)), (.5, (1., 1., 1.)), (1., (1.30, 1.05, .85))), "MULTIPLY")
     c = s.mix(s.ramp(broad, (.50, 0.), (.66, .55)), c, (.230, .190, .165))
     c = s.mix(s.ramp(s.cavity(.03), (.15, 1.), (.75, 0.)), c, (.012, .005, .004))
     s.set(Base_Color=c, Roughness=.55)
     s.bump(grain, .008)
     return s.m
+
+
+def bough():
+    """A dead limb without its bark, bleached grey-brown like an old antler. `k` is how near its end it is."""
+    s = Shader("DeadBough")
+    pos, k = s.geometry("Position"), s.attr("k")
+    grain = s.noise(s.attr("flow"), 100, 7, (1, 1, .07), .64)
+    broad = s.noise(pos, 17, 5)
+    c = s.ramp(grain, (.30, (.055, .034, .022)), (.50, (.200, .145, .098)), (.72, (.410, .330, .240)))
+    c = s.mix(s.ramp(broad, (.44, .75), (.58, 0.)), c, (.075, .042, .030))  # Bark that still holds on.
+    c = s.mix(s.ramp(k, (.55, 0.), (1., .75)), c, (.640, .540, .390))
+    c = s.mix(s.ramp(s.cavity(.03), (.2, .9), (.8, 0.)), c, (.016, .009, .006))
+    s.set(Base_Color=c, Roughness=.62)
+    s.bump(s.math("ADD", grain, s.math("MULTIPLY", broad, .6)), .009)
+    return s.m
+
+
+def moss():
+    """A little of it, dark, low down where the hedge stays wet."""
+    return court.leafy("DarkMoss", (.018, .030, .006), (.060, .085, .016), (.150, .185, .040), .15)
+
+
+def egg_blue():
+    return court.plain("Egg", (.250, .500, .520), .45)
 
 
 def thorn():
@@ -109,8 +134,8 @@ def ironbark():
     grain = s.noise(s.attr("flow"), 90, 8, (1, 1, .14), .66)
     broad = s.noise(pos, 13, 5)
     height = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .50))
-    c = s.ramp(height, (.06, (.040, .011, .005)), (.28, (.082, .026, .011)), (.52, (.092, .043, .024)), (.80, (.150, .083, .050)), (1., (.235, .150, .098)))
-    c = s.mix(s.ramp(broad, (.55, 0.), (.70, .45)), c, (.150, .135, .105))
+    c = s.ramp(height, (.06, (.036, .009, .004)), (.28, (.058, .017, .008)), (.52, (.046, .023, .014)), (.80, (.080, .046, .030)), (1., (.150, .100, .070)))
+    c = s.mix(s.ramp(broad, (.55, 0.), (.70, .45)), c, (.105, .098, .080))
     spots = s.math("MULTIPLY", s.ramp(s.noise(pos, 48, 4), (.60, 0.), (.66, 1.)), s.ramp(s.noise(pos, 6, 3), (.55, 0.), (.63, .9)))
     c = s.mix(spots, c, (.520, .330, .040))
     c = s.mix(s.ramp(s.cavity(.03), (.2, .9), (.8, 0.)), c, (.010, .005, .003))

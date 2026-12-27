@@ -12,8 +12,9 @@ use crate::{
     Match,
     camera::Goal,
     fog::{cells, darkness},
-    hud::{GAP, LEFT, panel},
+    hud::Solid,
     loading::{MakeWorld, loaded},
+    look::Picture,
     menu::closed,
     selection::{PLAYER, Selection},
     terrain::{drawn_height, point},
@@ -245,33 +246,52 @@ fn setup(mut commands: Commands, current: Res<Match>, mut images: ResMut<Assets<
         height: percent(100),
         ..default()
     };
-    let place = Node {
+    let frame = Node {
+        width: px(210),
+        height: px(210),
+        left: px(0),
+        bottom: px(0),
         position_type: PositionType::Absolute,
-        left: px(GAP),
-        bottom: px(GAP),
         ..default()
     };
-    // Inside the panel's border and padding.
-    let wide = LEFT - 20.0;
-    let high = wide * map.height() as f32 / map.width() as f32;
-    commands.spawn(panel(place)).with_children(|panel| {
-        panel
-            .spawn((
-                Surface,
-                RelativeCursorPosition::default(),
-                Node {
-                    width: px(wide),
-                    height: px(high),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ))
-            .with_children(|surface| {
-                for image in [&ground, &fog, &marks] {
-                    surface.spawn((ImageNode::new(image.clone()), full.clone()));
-                }
+    // The opening in the frame. The whole map fits in it, whatever its shape.
+    const OPENING: f32 = 174.0;
+    let shape = Vec2::new(map.width() as f32, map.height() as f32);
+    let shape = shape / shape.max_element() * OPENING;
+    let opening = Node {
+        position_type: PositionType::Absolute,
+        left: px(9),
+        bottom: px(9),
+        width: px(OPENING),
+        height: px(OPENING),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    let picture = (full.clone(), Picture::frame("map"));
+    commands
+        .spawn((Solid, frame, GlobalZIndex(20)))
+        .with_children(|frame| {
+            frame.spawn((picture, Pickable::IGNORE));
+            frame.spawn(opening).with_children(|opening| {
+                opening
+                    .spawn((
+                        Surface,
+                        RelativeCursorPosition::default(),
+                        Node {
+                            width: px(shape.x),
+                            height: px(shape.y),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|surface| {
+                        for image in [&ground, &fog, &marks] {
+                            surface.spawn((ImageNode::new(image.clone()), full.clone()));
+                        }
+                    });
             });
-    });
+        });
     commands.insert_resource(Pictures {
         fog,
         marks,

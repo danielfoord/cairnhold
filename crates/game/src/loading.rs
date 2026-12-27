@@ -14,6 +14,8 @@ use bevy::{
     render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache},
 };
 
+use crate::look::{FAINT, Picture, WORK, gauge, label};
+
 /// Makes everything that is drawn. Runs once, after the message has appeared.
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MakeWorld;
@@ -22,7 +24,19 @@ pub struct MakeWorld;
 /// draw ask for their shaders a frame or two after they appear.
 const READY_FRAMES: u32 = 10;
 
-pub struct LoadingPlugin;
+#[derive(Default)]
+pub struct LoadingPlugin {
+    /// Never goes on, for a picture of the message.
+    pub stay: bool,
+}
+
+#[derive(Resource)]
+pub struct Stay;
+
+/// A run condition: there is only the message to see.
+pub fn stays(stay: Option<Res<Stay>>) -> bool {
+    stay.is_some()
+}
 
 /// How far loading has got.
 #[derive(Resource, Default, Debug, PartialEq)]
@@ -42,17 +56,22 @@ struct ShadersReady(Arc<AtomicBool>);
 pub struct Awaited(pub Vec<UntypedHandle>);
 
 impl Awaited {
-    /// Whether each has been read, or can't be. Bevy logs why not.
-    fn settled(&self, assets: &AssetServer) -> bool {
-        self.0.iter().all(|file| {
-            let state = assets.recursive_dependency_load_state(file);
+    /// How many have been read, or can't be. Bevy logs why not.
+    fn settled(&self, assets: &AssetServer) -> usize {
+        let settled = self.0.iter().filter(|file| {
+            let state = assets.recursive_dependency_load_state(*file);
             state.is_loaded() || state.is_failed()
-        })
+        });
+        settled.count()
     }
 }
 
 #[derive(Component)]
 struct Message;
+
+/// The part of the bar that is filled.
+#[derive(Component)]
+struct Filled;
 
 /// A run condition: the world is made and can be drawn.
 pub fn loaded(loading: Res<Loading>) -> bool {
@@ -67,12 +86,16 @@ pub fn world_made(loading: Res<Loading>) -> bool {
 impl Plugin for LoadingPlugin {
     fn build(&self, app: &mut App) {
         let ready = ShadersReady::default();
+        if self.stay {
+            app.insert_resource(Stay);
+        }
         app.init_schedule(MakeWorld)
             .init_resource::<Loading>()
             .init_resource::<Awaited>()
             .insert_resource(ready.clone())
             .add_systems(Startup, show_message)
-            .add_systems(First, load);
+            .add_systems(First, load.run_if(not(stays)))
+            .add_systems(Update, fill_bar.run_if(not(loaded)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .insert_resource(ready)
@@ -87,31 +110,67 @@ fn check_shaders(cache: Res<PipelineCache>, ready: Res<ShadersReady>) {
 }
 
 fn show_message(mut commands: Commands) {
-    commands.spawn((
+    let mut screen = commands.spawn((
         Message,
         Node {
             width: percent(100),
             height: percent(100),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(28),
             ..default()
         },
         BackgroundColor(Color::srgb(0.035, 0.050, 0.050)),
         GlobalZIndex(100),
-        children![(crate::look::label_in(
-            crate::look::TITLE,
-            "Loading",
-            44.0,
-            crate::look::HEADING
-        ),)],
     ));
+    screen.with_children(|screen| {
+        let logo = Node {
+            width: px(460),
+            height: px(322),
+            ..default()
+        };
+        screen.spawn((logo, Picture::logo()));
+        let bar = Node {
+            width: px(460),
+            height: px(12),
+            ..default()
+        };
+        gauge(screen, Filled, WORK, bar);
+        screen.spawn(label("Loading", 21.0, FAINT));
+    });
+}
+
+/// How much is done. Making the world is one step, as nothing is drawn during it.
+fn done(loading: &Loading, settled: usize, files: usize) -> f32 {
+    match loading {
+        Loading::Message => 0.05,
+        Loading::Shaders => 0.2 + 0.7 * settled as f32 / files.max(1) as f32,
+        Loading::Done => 1.0,
+    }
+}
+
+fn fill_bar(
+    loading: Res<Loading>,
+    awaited: Res<Awaited>,
+    assets: Option<Res<AssetServer>>,
+    mut bar: Query<&mut Node, With<Filled>>,
+) {
+    let settled = assets.map_or(0, |assets| awaited.settled(&assets));
+    for mut bar in &mut bar {
+        let wanted = percent(done(&loading, settled, awaited.0.len()) * 100.0);
+        if bar.width != wanted {
+            bar.width = wanted;
+        }
+    }
 }
 
 fn load(world: &mut World, mut frames: Local<u32>) {
     let ready = world.resource::<ShadersReady>().0.load(Ordering::Relaxed);
-    let read = world
-        .get_resource::<AssetServer>()
-        .is_none_or(|assets| world.resource::<Awaited>().settled(assets));
+    let read = world.get_resource::<AssetServer>().is_none_or(|assets| {
+        let awaited = world.resource::<Awaited>();
+        awaited.settled(assets) == awaited.0.len()
+    });
     *frames = if ready && read { *frames + 1 } else { 0 };
     if *frames < READY_FRAMES {
         return;
@@ -141,12 +200,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_bar_never_goes_back() {
+        let steps = [
+            done(&Loading::Message, 0, 0),
+            done(&Loading::Shaders, 0, 40),
+            done(&Loading::Shaders, 20, 40),
+            done(&Loading::Shaders, 40, 40),
+            done(&Loading::Done, 40, 40),
+        ];
+        assert!(steps.is_sorted(), "{steps:?}");
+        assert_eq!(steps[4], 1.0);
+        assert!(done(&Loading::Shaders, 0, 0).is_finite());
+    }
+
+    #[test]
     fn waits_for_the_world_and_then_for_shaders() {
         #[derive(Resource)]
         struct Made(u32);
 
         let mut app = App::new();
-        app.add_plugins(LoadingPlugin)
+        app.add_plugins(LoadingPlugin::default())
             .insert_resource(Made(0))
             .add_systems(MakeWorld, |mut made: ResMut<Made>| made.0 += 1);
         let ready = |app: &mut App, ready: bool, frames: u32| {

@@ -144,11 +144,19 @@ made of. The frames were modelled and rendered in Blender for this game, with no
 assets. Those renders are kept with the high-detail models; `art/interface/cut.py` makes
 the small pictures in `crates/game/assets/interface` from them.
 
+The pictures on buttons are renders of the game's own models and of tools and signs
+modelled for them, over painted backgrounds. They are in `crates/game/assets/interface/icons`,
+each named after what it is for.
+
 To see the interface without opening a window:
 
 ```sh
 task run -- --screenshot town.png --interface --size 3840x2160 --town
 ```
+
+`--point 881,725` leaves the pointer over a button, `--click` presses one first, and
+`--settings`, `--loading` and `--ending` show those screens. `--side court` plays the Hollow
+Court.
 
 The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).
 

@@ -12,14 +12,15 @@ use cairnhold_sim::{
 use crate::{
     Match,
     builder::Builder,
-    hud::{About, GAP, Interface, RIGHT, about_building, panel, tip_line},
+    hud::Interface,
     loading::{MakeWorld, loaded},
-    look::{FAINT, TEXT, button_in, button_look, label},
+    look::label,
     menu::Menu,
     models,
     powers::Aiming,
-    selection::{PLAYER, Selection, ground_under, idle_builders},
+    selection::{PLAYER, Selection, ground_under},
     terrain::{drawn_height, point},
+    training::Action,
     walls::{add_piece, draw_rubble, draw_walls, links, wall_cells},
 };
 
@@ -53,23 +54,9 @@ struct Preview;
 #[derive(Component)]
 struct Reason;
 
-/// The price on a button.
-#[derive(Component)]
-struct Price(u32);
-
-#[derive(Component)]
-struct BuildList;
-
 /// Selects the next builder with nothing to do.
 #[derive(Component)]
 pub struct IdleButton;
-
-/// How many of them there are.
-#[derive(Component)]
-struct IdleCount;
-
-#[derive(Component)]
-pub struct Choice(pub String);
 
 #[derive(Resource)]
 pub struct Looks {
@@ -96,15 +83,13 @@ impl Plugin for BuildingsPlugin {
                 MakeWorld,
                 (make_looks, (draw_buildings, draw_walls)).chain(),
             )
-            .add_systems(Startup, add_list)
+            .add_systems(Startup, add_reason)
             .add_systems(
                 Update,
                 (
                     (draw_buildings, draw_walls, draw_rubble, move_grilles)
                         .run_if(resource_exists::<Looks>),
                     sink,
-                    show_list,
-                    color_prices,
                 ),
             )
             // After the selection has had its clicks, so that the click that places
@@ -124,6 +109,11 @@ pub fn placing(placing: Res<Placing>, aiming: Res<Aiming>) -> bool {
 }
 
 impl Placing {
+    /// What is being placed.
+    pub fn kind(&self) -> Option<&str> {
+        self.0.as_ref().map(|plan| plan.kind.as_str())
+    }
+
     pub fn stop(&mut self) {
         self.0 = None;
     }
@@ -319,102 +309,20 @@ fn sink(
     }
 }
 
-/// Shows what the player can build, on the right.
-fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>) {
-    let faction = current.0.player(PLAYER).map(|player| player.faction);
-    if menu.is_none() || faction.is_none() {
+/// Says why a building can't be where the pointer is.
+fn add_reason(mut commands: Commands, menu: Option<Res<Menu>>) {
+    if menu.is_none() {
         return;
     }
-    let mut own: Vec<(&String, &BuildingStats)> = current
-        .0
-        .data()
-        .buildings
-        .iter()
-        .filter(|(_, stats)| Some(stats.faction) == faction && !stats.raised)
-        .collect();
-    own.sort_by_key(|(_, stats)| (stats.cost, &stats.name));
-    let list = (
-        BuildList,
-        panel(Node {
-            position_type: PositionType::Absolute,
-            bottom: px(GAP),
-            right: px(GAP),
-            width: px(RIGHT),
-            ..default()
-        }),
-    );
-    commands.spawn((
-        IdleButton,
-        About("Selects the next one, who can then build. Key: B.".into()),
-        button_in(Node {
-            position_type: PositionType::Absolute,
-            bottom: px(GAP),
-            right: px(GAP),
-            width: px(RIGHT),
-            height: px(34),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        }),
-        children![(IdleCount, label("", 14.0, TEXT))],
-    ));
-    commands.spawn(list).with_children(|list| {
-        list.spawn(label("Build", 16.0, TEXT));
-        for (kind, stats) in own {
-            list.spawn((
-                Choice(kind.clone()),
-                About(about_building(current.0.data(), stats)),
-                button_look(percent(100), JustifyContent::SpaceBetween),
-                children![
-                    label(&stats.name, 14.0, TEXT),
-                    (
-                        Price(stats.cost),
-                        label(&stats.cost.to_string(), 14.0, FAINT)
-                    )
-                ],
-            ));
-        }
-        let tip = "Click one, then where it goes. R turns it, Esc cancels.";
-        list.spawn(tip_line(tip));
-    });
     commands.spawn((
         Reason,
-        label("", 15.0, WARNING),
+        label("", 17.0, WARNING),
         Node {
             position_type: PositionType::Absolute,
             ..default()
         },
         GlobalZIndex(19),
     ));
-}
-
-/// The build list shows when builders are selected, and the way to them when nothing is.
-fn show_list(
-    current: Res<Match>,
-    selection: Res<Selection>,
-    placing: Res<Placing>,
-    mut lists: Query<&mut Visibility, (With<BuildList>, Without<IdleButton>)>,
-    mut buttons: Query<&mut Visibility, With<IdleButton>>,
-    mut counts: Query<&mut Text, With<IdleCount>>,
-) {
-    let shown = |shows: bool| {
-        if shows {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        }
-    };
-    let builds = placing.0.is_some() || !selection.builders(&current.0).is_empty();
-    for mut visibility in &mut lists {
-        visibility.set_if_neq(shown(builds));
-    }
-    for mut visibility in &mut buttons {
-        visibility.set_if_neq(shown(selection.is_empty() && !builds));
-    }
-    let idle = idle_builders(&current.0).count();
-    for mut text in &mut counts {
-        text.set_if_neq(Text(format!("Idle builders: {idle}")));
-    }
 }
 
 fn pick_idle(
@@ -428,21 +336,13 @@ fn pick_idle(
     }
 }
 
-/// Shows which prices are more than the player has.
-fn color_prices(current: Res<Match>, mut prices: Query<(&Price, &mut TextColor)>) {
-    let own = current.0.money(PLAYER);
-    for (price, mut color) in &mut prices {
-        color.set_if_neq(TextColor(if price.0 > own { WARNING } else { FAINT }));
-    }
-}
-
 fn choose(
     click: On<Activate>,
-    choices: Query<&Choice>,
+    actions: Query<&Action>,
     mut placing: ResMut<Placing>,
     mut aiming: ResMut<Aiming>,
 ) {
-    if let Ok(Choice(kind)) = choices.get(click.entity) {
+    if let Ok(Action::Build(kind)) = actions.get(click.entity) {
         aiming.0 = None;
         let turns = placing.0.as_ref().map_or(0, |plan| plan.turns);
         let kind = kind.clone();

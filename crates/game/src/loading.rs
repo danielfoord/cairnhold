@@ -37,7 +37,7 @@ pub enum Loading {
 #[derive(Resource, Clone, Default)]
 struct ShadersReady(Arc<AtomicBool>);
 
-/// Model files that must be read before the match is shown.
+/// Model files that must be read before the world is made.
 #[derive(Resource, Default)]
 pub struct Awaited(pub Vec<UntypedHandle>);
 

@@ -1,0 +1,119 @@
+"""What a Thornhedge is made of. Bone, bark, earth and cord are the Court's or the Mossbound's: see `build.py`."""
+
+from kit import Shader
+
+
+def blackthorn():
+    """Nearly black, with purple in it, and a dull shine. `k` is how young the wood is: young shoots are red."""
+    s = Shader("Blackthorn")
+    flow, pos, k = s.attr("flow"), s.geometry("Position"), s.attr("k")
+    grain = s.noise(flow, 85, 7, (1, 1, .10), .62)
+    pores = s.noise(flow, 150, 3, (.30, .30, 1.))  # Its bark is marked across, not along.
+    broad = s.noise(pos, 14, 5)
+    c = s.ramp(grain, (.30, (.0075, .0045, .0065)), (.50, (.034, .021, .028)), (.70, (.100, .068, .080)))
+    young = s.ramp(grain, (.30, (.030, .008, .010)), (.52, (.115, .032, .034)), (.72, (.240, .090, .075)))
+    c = s.mix(s.ramp(k, (.35, 0.), (1., .92)), c, young)
+    c = s.mix(s.ramp(pores, (.60, 0.), (.70, .55)), c, (.175, .125, .130))
+    up = s.node("SeparateXYZ", {0: s.geometry("Normal")}).outputs[2]
+    bloom = s.math("MULTIPLY", s.ramp(up, (.30, 0.), (.95, 1.)), s.ramp(broad, (.44, 0.), (.60, .55)))
+    c = s.mix(bloom, c, (.135, .110, .130))  # Grey where the weather gets at it.
+    spots = s.math("MULTIPLY", s.ramp(s.noise(pos, 60, 4), (.63, 0.), (.68, 1.)), s.ramp(s.noise(pos, 5, 3), (.52, 0.), (.60, .85)))
+    c = s.mix(s.math("MULTIPLY", spots, s.ramp(up, (.0, .2), (.6, 1.))), c, (.420, .270, .035))  # Golden lichen.
+    c = s.mix(s.ramp(s.cavity(.04), (.12, 1.), (.72, 0.)), c, (.0030, .0016, .0022))
+    s.set(Base_Color=c, Roughness=s.ramp(broad, (.35, .36), (.65, .62)))
+    s.bump(s.math("ADD", grain, s.math("MULTIPLY", pores, .35)), .011)
+    return s.m
+
+
+def briar():
+    """The stake: red-brown and weathered, so that it is seen against the body."""
+    s = Shader("Briar")
+    flow, k = s.attr("flow"), s.attr("k")
+    grain = s.noise(flow, 110, 7, (1, 1, .08), .64)
+    broad = s.noise(s.geometry("Position"), 11, 5)
+    c = s.ramp(grain, (.30, (.045, .016, .010)), (.52, (.190, .083, .047)), (.72, (.390, .215, .130)))
+    c = s.mix(1., c, s.ramp(k, (0., (.62, .60, .66)), (.5, (1., 1., 1.)), (1., (1.30, 1.05, .85))), "MULTIPLY")
+    c = s.mix(s.ramp(broad, (.50, 0.), (.66, .55)), c, (.230, .190, .165))
+    c = s.mix(s.ramp(s.cavity(.03), (.15, 1.), (.75, 0.)), c, (.012, .005, .004))
+    s.set(Base_Color=c, Roughness=.55)
+    s.bump(grain, .008)
+    return s.m
+
+
+def thorn():
+    """`k` runs from the wood to the tip, which is as pale as antler."""
+    s = Shader("Thorn")
+    k, grain = s.attr("k"), s.noise(s.geometry("Position"), 90, 5)
+    along = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .16))
+    c = s.ramp(along, (.04, (.018, .010, .012)), (.42, (.052, .026, .026)), (.64, (.190, .098, .060)), (.84, (.560, .420, .260)), (1., (.780, .670, .480)))
+    s.set(Base_Color=c, Roughness=.42, Subsurface_Weight=.05, Subsurface_Radius=(.01, .005, .003), Subsurface_Scale=.3)
+    s.bump(grain, .002)
+    return s.m
+
+
+def petals():
+    """Blossom: `k` is 0 at the anthers, a third in the green heart, and 1 out on the petals."""
+    s = Shader("Blossom")
+    c = s.ramp(s.attr("k"), (.05, (.640, .330, .040)), (.30, (.520, .560, .220)), (.72, (.780, .800, .660)), (.92, (.900, .895, .860)))
+    c = s.mix(s.ramp(s.noise(s.geometry("Position"), 7, 3), (.56, 0.), (.74, .22)), c, (.880, .740, .720))
+    s.set(Base_Color=c, Roughness=.60, Subsurface_Weight=.35, Subsurface_Radius=(.006, .006, .005), Subsurface_Scale=.5)
+    return s.m
+
+
+def sloe():
+    """Nearly black, under a blue bloom that has been rubbed off here and there."""
+    s = Shader("Sloe")
+    pos = s.geometry("Position")
+    dust = s.ramp(s.noise(pos, 70, 5), (.36, .10), (.56, 1.))
+    c = s.mix(dust, (.014, .009, .030), s.ramp(s.attr("k"), (0., (.085, .125, .290)), (1., (.150, .200, .400))))
+    s.set(Base_Color=c, Roughness=s.ramp(dust, (.1, .25), (.9, .70)), Coat_Weight=.15)
+    return s.m
+
+
+def haw():
+    s = Shader("Haw")
+    c = s.mix(s.ramp(s.noise(s.geometry("Position"), 140, 4), (.50, 0.), (.70, .6)), s.ramp(s.attr("k"), (0., (.360, .010, .010)), (1., (.600, .045, .012))), (.180, .020, .012))
+    s.set(Base_Color=c, Roughness=.28, Coat_Weight=.5, Subsurface_Weight=.12, Subsurface_Radius=(.006, .002, .001), Subsurface_Scale=.5)
+    return s.m
+
+
+def charred():
+    """Cut wood, orange inside as blackthorn is, and black where the fire was. `k` is how burnt."""
+    s = Shader("CutWood")
+    pos = s.geometry("Position")
+    grain = s.noise(pos, 120, 6, (1, 1, .05), .6)
+    c = s.ramp(grain, (.32, (.330, .150, .062)), (.55, (.620, .385, .190)), (.72, (.760, .560, .330)))
+    burnt = s.math("ADD", s.attr("k"), s.math("MULTIPLY", s.math("SUBTRACT", s.noise(pos, 26, 5), .5), .45))
+    c = s.mix(s.ramp(burnt, (.36, 0.), (.52, .75), (.70, 1.)), c, (.022, .013, .010))
+    s.set(Base_Color=c, Roughness=s.ramp(burnt, (.4, .62), (.8, .38)))
+    s.bump(grain, .002)
+    return s.m
+
+
+def flint():
+    """Dark grey glass from the chalk. Only the thinnest edge lets light through. `k` is 0 at the edge and 1 inside."""
+    s = Shader("DarkFlint")
+    pos, k = s.geometry("Position"), s.attr("k")
+    cloud = s.noise(pos, 20, 6)
+    c = s.ramp(cloud, (.34, (.016, .018, .021)), (.52, (.046, .050, .056)), (.70, (.120, .125, .130)))
+    c = s.mix(s.ramp(k, (.0, .55), (.12, 0.)), c, (.230, .220, .200))
+    s.set(Base_Color=c, Roughness=s.ramp(cloud, (.3, .20), (.7, .36)), IOR=1.55, Coat_Weight=.25, Coat_Roughness=.12)
+    s.bump(s.noise(pos, 70, 3), .0014)
+    return s.m
+
+
+def ironbark():
+    """Slabs of old bark, rust-brown so that they differ from the stems beneath. `k` is how far up a ridge it is."""
+    s = Shader("ThornhedgeIronbark")
+    pos, k = s.geometry("Position"), s.attr("k")
+    grain = s.noise(s.attr("flow"), 90, 8, (1, 1, .14), .66)
+    broad = s.noise(pos, 13, 5)
+    height = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .50))
+    c = s.ramp(height, (.06, (.040, .011, .005)), (.28, (.082, .026, .011)), (.52, (.092, .043, .024)), (.80, (.150, .083, .050)), (1., (.235, .150, .098)))
+    c = s.mix(s.ramp(broad, (.55, 0.), (.70, .45)), c, (.150, .135, .105))
+    spots = s.math("MULTIPLY", s.ramp(s.noise(pos, 48, 4), (.60, 0.), (.66, 1.)), s.ramp(s.noise(pos, 6, 3), (.55, 0.), (.63, .9)))
+    c = s.mix(spots, c, (.520, .330, .040))
+    c = s.mix(s.ramp(s.cavity(.03), (.2, .9), (.8, 0.)), c, (.010, .005, .003))
+    s.set(Base_Color=c, Roughness=.80)
+    s.bump(s.math("ADD", grain, s.math("MULTIPLY", broad, .3)), .010)
+    return s.m

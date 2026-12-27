@@ -20,10 +20,10 @@ import numpy as np  # noqa: E402
 from mathutils import Matrix  # noqa: E402
 
 import bark  # noqa: E402
-import bones  # noqa: E402
 import court  # noqa: E402
 import head  # noqa: E402
 import limbs  # noqa: E402
+import relics  # noqa: E402
 import stake  # noqa: E402
 import stuff  # noqa: E402
 import trunk  # noqa: E402
@@ -135,7 +135,7 @@ for look_name in wanted:
     if look.get("crossed"):
         head.crossed(put("Head"), put("HeadThorns"))
     if "nest" in look:
-        bones.nest(put("NestTwigs", "Head"), put("Eggs", "Head"), *look["nest"])
+        relics.nest(put("NestTwigs", "Head"), put("Eggs", "Head"), *look["nest"])
     for name in list(own):  # It is larger than its body calls for.
         own[name][1].v = [v * head.SIZE for v in own[name][1].v]
     p, n = skin(own["Head"][1])
@@ -148,27 +148,27 @@ for look_name in wanted:
     trunk.great_thorns(put("BackThorns"), trunk.fan(look.get("rays", 8), look.get("tilt", 0.)))
     begin(seed + 200)
     if "ribs" in look:
-        bones.ribs(put("Bones"), put("BoneBriars"), *look["ribs"])
+        relics.ribs(put("Bones"), put("BoneBriars"), *look["ribs"])
     held = []
     if "blade" in look:
-        bones.shoulder_blade(put("Bones"), *look["blade"])
+        relics.shoulder_blade(put("Bones"), *look["blade"])
         p, way, up, size = look["blade"]
-        held += bones.bound(put("BoneBriars"), at(*p) + unit(at(*way)) * .20 * size, up, .19, 4)
+        held += relics.bound(put("BoneBriars"), at(*p) + unit(at(*way)) * .20 * size, up, .19, 4)
     if "skull" in look:
-        bones.horse_skull(put("Bones"), *look["skull"])
+        relics.horse_skull(put("Bones"), *look["skull"])
         p, way, up, size = look["skull"]
-        held += bones.bound(put("BoneBriars"), at(*p) + unit(at(*way)) * .17 * size, up, .17, 4)
+        held += relics.bound(put("BoneBriars"), at(*p) + unit(at(*way)) * .17 * size, up, .17, 4)
     for a, b, r in look.get("bones", ()):
-        bones.long_bone(put("Bones"), settle(trunk.body, at(*a), .06, 12), settle(trunk.body, at(*b), .06, 12), r)
+        relics.long_bone(put("Bones"), settle(trunk.body, at(*a), .06, 12), settle(trunk.body, at(*b), .06, 12), r)
     if "antler" in look:
-        bones.cast_antler(put("Antler"), *look["antler"])
+        relics.cast_antler(put("Antler"), *look["antler"])
     for p, up in look.get("shoes", ()):
         p = settle(trunk.body, at(*p), .085, 12)
         away = slope(trunk.body, p[None])[0]  # Flat against the trunk.
         q = SKIN[0] - p
         high = q @ away
         p = p + away * max(0, high[(np.linalg.norm(q - high[:, None] * away, axis=1) < .070) & (np.abs(high) < .12)].max() - .002)  # On top of the stems there.
-        bones.horseshoe(put("Shoes"), p, away, up)
+        relics.horseshoe(put("Shoes"), p, away, up)
         spine(put("BackThorns"), p - away * .06 + at(0, 0, .058), away + at(0, 0, .5), .12, .0085, bend=.1)
     if held:
         prickles(put("BlossomThorns"), held, 24, .018, .045)

@@ -40,6 +40,9 @@ const WARY: f32 = 3.0;
 /// The count with which the dice choose how someone looks. No count of blows gets this far.
 const LOOKING: u32 = u32::MAX;
 
+/// Where a texture is more see-through than this, there is a hole.
+const HOLE: f32 = 0.4;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
     /// Raising the dead.
@@ -109,6 +112,7 @@ pub enum Kind {
     #[default]
     Rootstag,
     Rootwright,
+    Thornhedge,
 }
 
 /// What the file of one kind has in it. The numbers are as in its `rig.py`.
@@ -135,6 +139,8 @@ struct Model {
     fires: &'static [f32],
     /// How much of the metal in the texture to use.
     metal: f32,
+    /// Whether the textures have holes, such as those between petals.
+    holes: bool,
 }
 
 /// Where the meshes are, close by and far away: plain, with better weapons, with better
@@ -167,7 +173,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 8] = [
+static MODELS: [Model; 9] = [
     Model {
         file: "models/bridgeward.glb",
         fast: Clip::Run,
@@ -202,6 +208,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &[0.0],
         metal: 1.0,
+        holes: false,
     },
     Model {
         file: "models/fordlance.glb",
@@ -248,6 +255,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &[0.0],
         metal: 1.0,
+        holes: false,
     },
     Model {
         file: "models/fordwright.glb",
@@ -273,6 +281,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &[0.0],
         metal: 1.0,
+        holes: false,
     },
     Model {
         file: "models/mossbound.glb",
@@ -308,6 +317,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &FIRES,
         metal: 0.0,
+        holes: false,
     },
     Model {
         file: "models/reedguard.glb",
@@ -343,6 +353,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &[0.0],
         metal: 1.0,
+        holes: false,
     },
     Model {
         file: "models/regent.glb",
@@ -379,6 +390,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &FIRES,
         metal: 1.0,
+        holes: false,
     },
     Model {
         file: "models/rootstag.glb",
@@ -425,6 +437,7 @@ static MODELS: [Model; 8] = [
         },
         fires: &FIRES,
         metal: 0.0,
+        holes: false,
     },
     Model {
         file: "models/rootwright.glb",
@@ -450,6 +463,43 @@ static MODELS: [Model; 8] = [
         },
         fires: &FIRES,
         metal: 0.0,
+        holes: false,
+    },
+    Model {
+        file: "models/thornhedge.glb",
+        fast: Clip::Run,
+        stride: 3.0,
+        walk: 1.2,
+        clips: &[
+            Clip::Die,
+            Clip::Down,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Sweep,
+            Clip::Thrust,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Sweep, 1.3, 0.55), (Clip::Thrust, 1.2, 0.5)],
+        lots: &[Clip::Thrust, Clip::Thrust, Clip::Sweep],
+        casts: &[],
+        looks: &[geared(0), geared(8), geared(16), geared(24)],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 5,
+            rough: 6,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 1,
+            rough: 2,
+            normal: None,
+        },
+        fires: &FIRES,
+        metal: 0.0,
+        holes: true,
     },
 ];
 
@@ -641,6 +691,11 @@ fn skin(assets: &AssetServer, model: &Model, textures: &Textures, fire: f32) -> 
         // Ribs show their insides, and cloth has one side.
         cull_mode: None,
         double_sided: true,
+        alpha_mode: if model.holes {
+            AlphaMode::Mask(HOLE)
+        } else {
+            AlphaMode::Opaque
+        },
         ..default()
     }
 }
@@ -971,6 +1026,7 @@ mod tests {
         Kind::Regent,
         Kind::Rootstag,
         Kind::Rootwright,
+        Kind::Thornhedge,
     ];
 
     /// What the file says is in it.
@@ -1088,6 +1144,21 @@ mod tests {
     }
 
     #[test]
+    fn textures_with_holes_are_cut_out() {
+        for kind in KINDS {
+            let file = contents(kind);
+            for material in file["materials"].as_array().unwrap() {
+                let cut = material["alphaMode"] == "MASK";
+                assert_eq!(cut, kind.model().holes, "{kind:?}");
+                if cut {
+                    let from = material["alphaCutoff"].as_f64().unwrap() as f32;
+                    assert_eq!(from, HOLE, "{kind:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn meshes_show_the_gear() {
         for kind in KINDS {
             let file = contents(kind);
@@ -1103,6 +1174,7 @@ mod tests {
                     Kind::Fordlance => (gear, &[""]),
                     Kind::Mossbound => (gear, &["Bound", "Blind", "Crowned", "Veiled"]),
                     Kind::Reedguard => (gear, &["Badge", "Band", "Patch", "Rush"]),
+                    Kind::Thornhedge => (gear, &["Gate", "Nest", "Ribs", "Shut"]),
                     _ => ("", &[""]),
                 };
                 assert_eq!(kind.model().looks.len(), looks.len());
@@ -1217,6 +1289,10 @@ mod tests {
                 Kind::Rootwright,
                 include_str!("../../../art/rootwright/rig.py"),
             ),
+            (
+                Kind::Thornhedge,
+                include_str!("../../../art/thornhedge/rig.py"),
+            ),
         ] {
             let model = kind.model();
             let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
@@ -1236,6 +1312,10 @@ mod tests {
                 include_str!("../../../art/reedguard/rig.py"),
             ),
             (Kind::Regent, include_str!("../../../art/regent/rig.py")),
+            (
+                Kind::Thornhedge,
+                include_str!("../../../art/thornhedge/rig.py"),
+            ),
         ] {
             for &(clip, length, lands) in kind.model().blows {
                 let name = format!("{clip:?}").to_uppercase();
@@ -1256,10 +1336,11 @@ mod tests {
                 });
                 assert!(far * 2 < near, "{kind:?}: {far} of {near}");
                 // There are only ever a few builders, and one of each hero, but hundreds on foot.
+                // Thornhedge are few to a battalion, and all stems.
                 let most = match kind {
                     Kind::Bridgeward | Kind::Mossbound | Kind::Reedguard => 4_000,
                     Kind::Regent => 16_000,
-                    Kind::Fordwright | Kind::Rootwright => 12_000,
+                    Kind::Fordwright | Kind::Rootwright | Kind::Thornhedge => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,
                 };
                 assert!(near <= most, "{kind:?}: {near}");

@@ -126,10 +126,9 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 7] = [
+const LOOKS: [Look; 6] = [
     (Faction::Valemark, Role::Hero),
     (Faction::Valemark, Role::Shooter),
-    (Faction::HollowCourt, Role::Pike),
     (Faction::HollowCourt, Role::Shooter),
     (Faction::Valemark, Role::Crew),
     (Faction::HollowCourt, Role::Giant),
@@ -147,6 +146,7 @@ fn modelled(look: Look) -> Option<Kind> {
         (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
         (Faction::HollowCourt, Role::Hero) => Some(Kind::Regent),
         (Faction::HollowCourt, Role::Foot) => Some(Kind::Mossbound),
+        (Faction::HollowCourt, Role::Pike) => Some(Kind::Thornhedge),
         _ => None,
     }
 }
@@ -156,7 +156,7 @@ fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (_, Role::Rider | Role::Builder)
         | (Faction::Valemark, Role::Foot | Role::Pike)
-        | (Faction::HollowCourt, Role::Hero | Role::Foot) => {
+        | (Faction::HollowCourt, Role::Hero | Role::Foot | Role::Pike) => {
             unreachable!("they come from model files")
         }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
@@ -932,7 +932,7 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
     f.build()
 }
 
-/// The Hollow Court on foot: bone and root under moss, with antlers. Brutes have a
+/// The Hollow Court on foot: bone and root under moss, with antlers. Giants have a
 /// thorny back and a stake as long as a pike, and slingers a basket of burrs.
 fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
     let slinger = role == Role::Shooter;

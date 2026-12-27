@@ -131,7 +131,7 @@ def shoulders(plates, trims):
             rivets(brass, [c + out * np.sin(a) * .15 + up * np.cos(a) * .15 + ahead * y for y in (-.088, .088)], surface, .0018, .0050)
 
 
-THIGHS = [(1, 58, .335, .088), (1, 2, .300, .080), (-1, 122, .335, .088), (-1, 180, .300, .080)]  # Side, direction, length, half the width.
+THIGHS = [(1, 55, .335, .076), (1, 2, .300, .080), (-1, 125, .335, .076), (-1, 180, .300, .080)]  # Side, direction, length, half the width.
 
 
 def thighs(plates, trims, straps, cloud):
@@ -153,13 +153,17 @@ def thighs(plates, trims, straps, cloud):
         far = np.maximum(far, np.maximum.accumulate(far, 0) - .012)
         for _ in range(60):
             far = smooth(far[..., None], False, 1)[..., 0]
-        far = far + .024 + .012 * t - .010 * x ** 2
+        far = far + .028 + .012 * t - .010 * x ** 2
+        level = far.mean(1)
+        for _ in range(200):
+            level[1:-1] = level[1:-1] * .5 + (level[:-2] + level[2:]) * .25
+        a = a0 + x * w / level[:, None]  # Its edges are straight, whatever the cloth below does.
         step = t * 4
         lap = (.0052 * (step - np.floor(np.minimum(step, 3.999)))) * (t < 1)
         rib = .0085 * np.exp(-np.abs(x * w) / .012)
         p = np.stack([S.WAIST[0] + np.cos(a) * far, S.WAIST[1] + np.sin(a) * far, np.broadcast_to(z, a.shape)], -1)
         n = outward(smooth(p, False, 4), False, at(*S.WAIST, .9))
-        p = p + n * (lap + rib - dents(p, .35))[..., None]
+        p = p + n * (lap + rib - dents(p, .25))[..., None]
         sheet(plates[s], p, outward(p, False, at(*S.WAIST, .9)), .0036)
         edge = np.concatenate([p[:, 0], p[-1, 1:-1], p[::-1, -1], p[0, ::-1][1:-1]])
         trims[s].tube(np.vstack([edge, edge[:1]]), [.0042, .0042], sides=10, step=.003, ridge=.02)

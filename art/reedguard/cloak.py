@@ -232,9 +232,9 @@ def collar(part, cord):
     turn = np.linspace(np.pi / 2 + .05, np.pi / 2 + TAU - .05, 170)
     middle = at(-.008, -.020)
     rows = []
-    for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0240), (1.558, .0260), (1.530, .0265), (1.505, .0090)):
+    for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0245), (1.558, .0275), (1.535, .0290), (1.516, .0290)):
         front = np.clip(np.sin(turn), 0, 1)
-        rows.append(around(neck, middle, z - .036 * front, turn, off + .004 * front))
+        rows.append(around(neck, middle, z - .036 * front, turn, off + (.013 if off > .0265 else .004) * front))
     p = finer(np.array(rows), False, 1)
     p = p + (noise(p, 40)[..., None] - .5) * .003
     out = outward(p, False, at(-.008, -.020, 1.53))

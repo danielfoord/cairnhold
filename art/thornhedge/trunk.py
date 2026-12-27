@@ -36,7 +36,7 @@ def weave(part):
         q = np.stack([np.sin(a) * .4, np.cos(a) * .4, p[..., 2] * .22], -1)
         return body(p) + .020 * groove(q, 14, 3) + .008 * groove(q + 5, 34, 3) - .020 * (noise(p, 7) - .5)
 
-    carve((-.72, -.56, -.26), (.72, .46, .92), .0062, rough, part, k=.05)
+    carve((-.72, -.56, -.26), (.72, .46, .92), .0080, rough, part, k=.05)
     lines = []
     n = 17
     for i in range(n):  # The stakes, from the waist up over the shoulders.
@@ -131,7 +131,7 @@ def stubs(part, cut, spots):
         rows.append(rows[-1] - way * r * 1.6)
         v = np.vstack(rows)
         i, j = np.arange(9)[:, None] * 40, np.arange(40)[None]
-        cut.add(v, np.stack([i + j, i + 40 + j, i + 40 + (j + 1) % 40, i + (j + 1) % 40], -1).reshape(-1, 4), v, np.r_[np.repeat(np.abs(np.sin(far * 17)) * .22, 40), np.full(40, .8)])
+        cut.add(v, np.stack([i + j, i + 40 + j, i + 40 + (j + 1) % 40, i + (j + 1) % 40], -1).reshape(-1, 4), v, np.r_[np.repeat(.05 * np.abs(np.sin(far * 17)), 40), np.full(40, .9)])
 
 
 # --- Hips ------------------------------------------------------------------

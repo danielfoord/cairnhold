@@ -17,7 +17,7 @@ def blackthorn():
     c = s.mix(s.ramp(pores, (.60, 0.), (.70, .55)), c, (.175, .125, .130))
     up = s.node("SeparateXYZ", {0: s.geometry("Normal")}).outputs[2]
     bloom = s.math("MULTIPLY", s.ramp(up, (.30, 0.), (.95, 1.)), s.ramp(broad, (.44, 0.), (.60, .55)))
-    c = s.mix(bloom, c, (.135, .110, .130))  # Grey where the weather gets at it.
+    c = s.mix(bloom, c, (.090, .073, .086))  # Grey where the weather gets at it.
     spots = s.math("MULTIPLY", s.ramp(s.noise(pos, 60, 4), (.63, 0.), (.68, 1.)), s.ramp(s.noise(pos, 5, 3), (.52, 0.), (.60, .85)))
     c = s.mix(s.math("MULTIPLY", spots, s.ramp(up, (.0, .2), (.6, 1.))), c, (.420, .270, .035))  # Golden lichen.
     c = s.mix(s.ramp(s.cavity(.04), (.12, 1.), (.72, 0.)), c, (.0030, .0016, .0022))
@@ -47,9 +47,9 @@ def bough():
     pos, k = s.geometry("Position"), s.attr("k")
     grain = s.noise(s.attr("flow"), 100, 7, (1, 1, .07), .64)
     broad = s.noise(pos, 17, 5)
-    c = s.ramp(grain, (.30, (.055, .034, .022)), (.50, (.200, .145, .098)), (.72, (.410, .330, .240)))
+    c = s.ramp(grain, (.30, (.080, .052, .034)), (.50, (.290, .220, .152)), (.72, (.540, .450, .335)))
     c = s.mix(s.ramp(broad, (.44, .75), (.58, 0.)), c, (.075, .042, .030))  # Bark that still holds on.
-    c = s.mix(s.ramp(k, (.55, 0.), (1., .75)), c, (.640, .540, .390))
+    c = s.mix(s.ramp(k, (.55, 0.), (1., .75)), c, (.720, .620, .460))
     c = s.mix(s.ramp(s.cavity(.03), (.2, .9), (.8, 0.)), c, (.016, .009, .006))
     s.set(Base_Color=c, Roughness=.62)
     s.bump(s.math("ADD", grain, s.math("MULTIPLY", broad, .6)), .009)
@@ -71,7 +71,7 @@ def thorn():
     k, grain = s.attr("k"), s.noise(s.geometry("Position"), 90, 5)
     along = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .16))
     c = s.ramp(along, (.04, (.018, .010, .012)), (.42, (.052, .026, .026)), (.64, (.190, .098, .060)), (.84, (.560, .420, .260)), (1., (.780, .670, .480)))
-    s.set(Base_Color=c, Roughness=.42, Subsurface_Weight=.05, Subsurface_Radius=(.01, .005, .003), Subsurface_Scale=.3)
+    s.set(Base_Color=c, Roughness=.52, Subsurface_Weight=.05, Subsurface_Radius=(.01, .005, .003), Subsurface_Scale=.3)
     s.bump(grain, .002)
     return s.m
 
@@ -79,7 +79,7 @@ def thorn():
 def petals():
     """Blossom: `k` is 0 at the anthers, a third in the green heart, and 1 out on the petals."""
     s = Shader("Blossom")
-    c = s.ramp(s.attr("k"), (.05, (.640, .330, .040)), (.30, (.520, .560, .220)), (.72, (.780, .800, .660)), (.92, (.900, .895, .860)))
+    c = s.ramp(s.attr("k"), (.05, (.620, .270, .025)), (.30, (.430, .500, .150)), (.66, (.700, .730, .520)), (.90, (.890, .885, .850)))
     c = s.mix(s.ramp(s.noise(s.geometry("Position"), 7, 3), (.56, 0.), (.74, .22)), c, (.880, .740, .720))
     s.set(Base_Color=c, Roughness=.60, Subsurface_Weight=.35, Subsurface_Radius=(.006, .006, .005), Subsurface_Scale=.5)
     return s.m

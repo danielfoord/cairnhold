@@ -200,7 +200,7 @@ for ob in list(bpy.data.objects):
     bpy.data.objects.remove(ob)
 for group in list(bpy.data.collections):
     bpy.data.collections.remove(group)
-MATERIALS = dict(blackthorn=woods.blackthorn(), briar=woods.briar(), thorn=woods.thorn(), petals=woods.petals(), sloe=woods.sloe(), haw=woods.haw(), charred=woods.charred(), horn=court.horn(), bough=woods.bough(), moss=woods.moss(), egg=woods.egg_blue(), iron=court.metal("Iron", (.200, .190, .180), (.140, .050, .020), .56), flint=woods.flint(), ironbark=woods.ironbark(),
+MATERIALS = dict(blackthorn=woods.blackthorn(), briar=woods.briar(), thorn=woods.thorn(), petals=woods.petals(), sloe=woods.sloe(), haw=woods.haw(), charred=woods.charred(), horn=court.horn(), bough=woods.bough(), moss=woods.moss(), egg=woods.egg_blue(), iron=court.metal("Iron", (.130, .120, .115), (.062, .024, .012), .58), flint=woods.flint(), ironbark=woods.ironbark(),
                  bone=stuff.bone(), bast=stuff.bast(), earth=stuff.earth(), ember=stuff.ember())
 scene = bpy.context.scene
 

@@ -26,18 +26,18 @@ def gap(p):
 
 
 def skull(wood):
-    carve((-.30, -.34, -.24), (.30, .42, .28), .0040, lambda p: smax(lump(p) + .008 * groove(p * [1, .3, 1], 22, 3), -gap(p), .012), wood, k=.02)
+    carve((-.30, -.34, -.24), (.30, .42, .28), .0052, lambda p: smax(lump(p) + .008 * groove(p * [1, .3, 1], 22, 3), -gap(p), .012), wood, k=.02)
     lines = []
-    for i in range(21):  # From the brow back over the crown, and down into the shoulders.
-        u = (i / 20 - .5) * 2 + rng.normal() * .05
-        r = .010 + .017 * rng.random() ** 1.3
-        path = rng.normal(size=(5, 3)) * [.016, .010, .012] + [at(u * .150, .300 - .05 * u * u, .085 + .01 * (i % 2)), at(u * .175, .215, .165 - .07 * u * u), at(u * .190, .080, .185 - .09 * u * u), at(u * .175, -.080, .125 - .06 * u * u), at(u * .165, -.220, .03 - .05 * u * u)]
-        lines.append(lay(wood, lump, path, r, beats=pick(2, 4), phase=i * 2.4, lift=.9, over=.9, sides=14))
+    for i in range(34):  # From the brow back over the crown, and down into the shoulders.
+        u = (i / 33 - .5) * 2 + rng.normal() * .06
+        r = .008 + .014 * rng.random() ** 1.6
+        path = rng.normal(size=(5, 3)) * [.022, .010, .014] + [at(u * .150, .300 - .05 * u * u, .085 + .01 * (i % 2)), at(u * .175, .215, .165 - .07 * u * u), at(u * .190, .080, .185 - .09 * u * u), at(u * .175, -.080, .125 - .06 * u * u), at(u * .165, -.220, .03 - .05 * u * u)]
+        lines.append(lay(wood, lump, path, r, beats=pick(2, 4), phase=i * 2.4, lift=1.2, over=1.3, sides=12))
     for s in SIDES.values():  # From the chin back around the cheeks.
         for i in range(9):
             u = i / 8
             r = .011 + .015 * rng.random()
-            path = [at(-s * .035 * (1 - u), .325 - .05 * u, -.135 + .055 * u), at(s * (.070 + .05 * u), .292 - .03 * u, -.120 + .085 * u), at(s * .165, .200, -.095 + .150 * u), at(s * .205, .060, -.075 + .170 * u),
+            path = [at(-s * .040 * (1 - u), .325 - .04 * u, -.160 + .030 * u), at(s * (.070 + .070 * u), .292 - .035 * u, -.146 + .066 * u), at(s * (.150 + .025 * u), .195, -.115 + .165 * u), at(s * .205, .060, -.075 + .170 * u),
                     at(s * .180, -.100, -.065 + .130 * u), at(s * .120, -.240, -.060 + .08 * u)]
             lines.append(lay(wood, lump, path, r, beats=3, phase=i * np.pi + s, lift=.8, over=.8, sides=14))
     for i in range(5):  # Under the chin.
@@ -49,7 +49,8 @@ def skull(wood):
 def bough(wood, prickle, look):
     """One crooked limb from the tip of an antler, over the brow, to the tip of the other. Blackthorn grows in elbows."""
     line = np.array(look["bough"], float)
-    r = np.array(look["bough_r"], float)
+    line[:, 0] *= 1 + .5 * np.clip(np.abs(line[:, 0]) - .22, 0, 1)  # Its ends reach wide.
+    r = np.array(look["bough_r"], float) * .88
     c = wood.tube(line, np.interp(np.linspace(0, 1, 24), np.linspace(0, 1, len(r)), r), sides=24, step=.0045, ridge=.20, wobble=.016, k=.12)
     big = np.interp(np.linspace(0, 1, len(c)), np.linspace(0, 1, len(r)), r)
     lines = [(c[::6], np.tile(at(0, .3, 1.), (len(c[::6]), 1)), .020)]
@@ -64,7 +65,13 @@ def bough(wood, prickle, look):
         spine(prickle, tine[-3], tine[-1] - tine[-5], .055, thick * .26, bend=.03)
     for end, before in ((c[0], c[6]), (c[-1], c[-7])):
         if np.linalg.norm(end - at(0, .3, .1)) < .33:
-            continue  # Broken off: `stump` closes it.
+            way = unit(end - before)
+            a = unit(np.cross(way, [.2, .3, 1.]))
+            for i in range(13):  # Snapped off, in splinters.
+                th, far = i * 2.4, (r[0] if end is c[0] else r[-1]) * np.sqrt((i + .5) / 13) * .95
+                p = end + (a * np.cos(th) + np.cross(way, a) * np.sin(th)) * far
+                wood.tube([p - way * .03, p, p + way * pick(.010, .060)], [.0095, .0085, .0010], sides=7, step=.006, ridge=.2, k=pick(.7, 1.))
+            continue
         spine(prickle, end + (before - end) * .2, end - before, .085, .0100, bend=.05)
     prickles(prickle, lines, look.get("bough_thorns", 46), .022, .065)
     return c, big
@@ -97,21 +104,25 @@ def bars_of_thorn(prickle, wood, rows, across=()):
 
 
 def bars_of_bone(bone, rows):
-    """Ribs that close over the gap from both sides, like fingers. Each: side, how high, how far past the middle, how thick."""
-    for s, z, far, r in rows:
-        a = np.linspace(2.05, -far / .2, 24)  # From behind the cheek to the front.
-        line = np.stack([s * np.sin(a) * .212, .085 + np.cos(a) * .275, z + .035 * (np.cos(a) - .6) - .02 * np.clip(-a, 0, 1)], 1)
-        bone.tube(line, r * np.array([.85, 1.0, 1.0, .95, .95, 1.0, 1.12, .80]), sides=18, step=.004, ridge=.05, wobble=.006, wide=((0, 0, 1.), 1.45), k=.75)
+    """Ribs that close over the gap from both sides, like the fingers of two hands. Each: side, how high it starts, how low
+    its end hangs, how far past the middle that is, how thick."""
+    for s, z, drop, past, r in rows:
+        line = [(s * .150, .020, z + .020), (s * .216, .110, z + .030), (s * .212, .225, z + .012), (s * .145, .335, z - drop * .35), (s * .055, .378, z - drop * .75), (-s * past, .372, z - drop)]
+        bone.tube(line, r * np.array([.9, 1.0, 1.05, 1.05, 1.0, .95, .85, .72, .60]), sides=18, step=.004, ridge=.05, wobble=.008, wide=((0, .3, 1.), 1.55), k=.80, tip_k=.45)
+        ball(bone, line[-1], r * .74, 12, .3, .4)
 
 
 def crossed(wood, prickle):
-    """Two boughs across the gap, like a barred stile."""
+    """Boughs that have fallen across the gap, like a barred stile. They hide one of the embers."""
     lines = []
-    for s, r in ((1, .0165), (-1, .0145)):
-        path = np.array([(-s * .175, .225, -.115), (-s * .100, .318, -.070), (0, .352 + .006 * s, -.008), (s * .100, .322, .058), (s * .165, .262, .115)])
-        wood.tube(path, r * np.array([.8, 1., 1.1, .95, 1.05, .9]), sides=18, step=.004, ridge=.18, wobble=.016, k=pick(.1, .4))
+    for path, r in ((((-.170, .235, -.125), (-.105, .322, -.080), (-.010, .356, -.020), (.070, .345, .045), (.130, .305, .095)), .0205),
+                    (((.165, .235, -.105), (.120, .312, -.070), (.052, .352, -.005), (.030, .352, .070), (.035, .330, .110)), .0130),
+                    (((-.030, .300, -.150), (-.024, .345, -.100), (-.012, .372, -.020), (-.018, .360, .060), (-.040, .330, .110)), .0110),
+                    (((-.178, .215, .010), (-.120, .305, .012), (-.040, .362, -.050), (.060, .345, -.090), (.130, .270, -.120)), .0100)):
+        path = np.array(path)
+        wood.tube(path, r * np.array([.8, 1., 1.1, .95, 1.05, .9]), sides=16, step=.004, ridge=.18, wobble=.016, k=pick(.1, .5))
         lines.append((spline(path, 12), np.tile(at(0, 1., 0), (12, 1)), r))
-    prickles(prickle, lines, 13, .022, .055)
+    prickles(prickle, lines, 20, .018, .050)
 
 
 def grown_shut(wood, prickle):

@@ -22,10 +22,11 @@ def stamp(part, one, p, way, size, k=0.):
              np.clip((np.broadcast_to(k, n)[:, None] + tone[None]).ravel(), 0, 1))
 
 
-def cone(sides=9, bend=1.0):
+def cone(sides, bend, rows=slice(None)):
     """A thorn: thick where it grows out of the wood, and a little bent."""
     t = np.array([-.10, 0, .05, .14, .32, .55, .78, .93, 1.])
     r = np.array([1.9, 1.7, 1.25, .95, .74, .54, .32, .13, .01])
+    t, r = t[rows], r[rows]
     th = np.linspace(0, TAU, sides, endpoint=False)
     v = np.stack(np.broadcast_arrays(np.cos(th)[None] * r[:, None] + bend * (t * t)[:, None], np.sin(th)[None] * r[:, None], t[:, None]), -1).reshape(-1, 3)
     i, j = np.arange(len(t) - 1)[:, None] * sides, np.arange(sides)[None]
@@ -33,20 +34,21 @@ def cone(sides=9, bend=1.0):
     return v, f, np.repeat(np.clip(t, 0, 1), sides)
 
 
-THORNS = [cone(9, b) for b in (-1.2, .5, 1.6, 2.6)]
+THORNS = [cone(7, b, [1, 3, 4, 5, 6, 8]) for b in (-1.2, .5, 1.6, 2.6)]
+TINY = [cone(5, b, [1, 4, 6, 8]) for b in (-1.2, .5, 1.6, 2.6)]
 
 
-def thorns(part, p, way, long, r):
+def thorns(part, p, way, long, r, kinds=THORNS):
     """Small thorns, at many places."""
-    kind = rng.integers(len(THORNS), size=len(p))
+    kind = rng.integers(len(kinds), size=len(p))
     long, r = np.broadcast_to(long, len(p)), np.broadcast_to(r, len(p))
-    for i, one in enumerate(THORNS):
+    for i, one in enumerate(kinds):
         on = kind == i
         if on.any():
             stamp(part, one, p[on], way[on], np.c_[r[on], long[on]])
 
 
-def spine(part, p, way, long, r, bend=.10, spurs=0, up=(0, 0, 1), sides=16, kink=0.):
+def spine(part, p, way, long, r, bend=.10, spurs=0, up=(0, 0, 1), sides=14, kink=0., tip=1.):
     """A great thorn, with smaller ones on it."""
     way = unit(np.array(way, float))
     side = np.array(up, float)
@@ -54,7 +56,7 @@ def spine(part, p, way, long, r, bend=.10, spurs=0, up=(0, 0, 1), sides=16, kink
     p = np.array(p, float)
     line = np.array([p - way * r * 2.2, p, p + way * long * .16 + side * bend * long * .02, p + way * long * .36 + side * bend * long * .20, p + way * long * .62 + side * bend * long * .55, p + way * long + side * bend * long])
     line[2:5] += rng.normal(size=(3, 3)) * long * kink * [[.5], [1.], [1.]]  # It grows in elbows.
-    c = part.tube(line, np.array([1.75, 1.55, 1.22, 1.06, .97, .88, .77, .64, .49, .31, .02]) * r, sides=sides, step=max(.005, long / 60), ridge=.13, wobble=.02 * long, k=0, tip_k=1)
+    c = part.tube(line, np.array([1.75, 1.55, 1.22, 1.06, .97, .88, .77, .64, .49, .31, .02]) * r, sides=sides, step=max(.005, long / 50), ridge=.13, wobble=.02 * long, k=0, tip_k=tip)
     for i in range(spurs):
         t = pick(.22, .62)
         j = int(t * (len(c) - 1))
@@ -164,16 +166,16 @@ def petals(cup, turn=0.):
         v.append(q.reshape(-1, 3))
         a = np.arange(3)[:, None] * 3 + np.arange(2)[None]
         f.append(np.stack([a, a + 1, a + 4, a + 3], -1).reshape(-1, 4) + count)
-        k.append(np.repeat([.66, .88, 1., 1.], 3))
+        k.append(np.repeat([.50, .84, 1., 1.], 3))
         count += 12
-    for j in range(9):
+    for j in range(8):
         th = j * 2.39996
         lean = .20 + .34 * ((j * 7) % 9) / 9
         d = unit(at(np.cos(th) * lean, np.sin(th) * lean, .60))
-        side = unit(np.cross(d, [.2, .1, 1.])) * .014
+        side = unit(np.cross(d, [.2, .1, 1.])) * .012
         top = d * (.50 + .16 * ((j * 5) % 9) / 9)
         w = np.cross(d, unit(side))
-        v += [np.array([-side, side, top + side, top - side]), top + np.array([-side * 3.6, w * .05, side * 3.6, -w * .05]) + d * .02]
+        v += [np.array([-side, side, top + side, top - side]), top + np.array([-side * 5.5, w * .066, side * 5.5, -w * .066]) + d * .02]
         f += [np.array([[0, 1, 2, 3]]) + count, np.array([[0, 1, 2, 3]]) + count + 4]
         k += [np.full(4, .90), np.full(4, .0)]
         count += 8
@@ -211,7 +213,7 @@ def sprays(twigs, prickle, bloom, p, n, count, low, high, full=1., size=.016, up
         side = unit(np.cross(d, rng.normal(size=3)))
         line = np.array([p[i] - d * .02, p[i] + d * long * .30 + side * long * .05, p[i] + d * long * .66 - side * long * .02, p[i] + d * long + side * long * .12 + at(0, 0, -.06) * long])
         thick = r * (.7 + long * 2.2)
-        c = twigs.tube(line, np.array([1.3, 1., .8, .35]) * thick, sides=7, step=.010, ridge=.10, wobble=.02, k=pick(0, .5))
+        c = twigs.tube(line, np.array([1.3, 1., .8, .35]) * thick, sides=6, step=.013, ridge=.10, wobble=.02, k=pick(0, .5))
         way = unit(np.gradient(c, axis=0))
         m = int(long / .0058 * full * pick(.7, 1.1))
         j = np.clip((rng.random(m) ** .85 * (len(c) - 1)), 1, len(c) - 1.001)
@@ -227,7 +229,7 @@ def sprays(twigs, prickle, bloom, p, n, count, low, high, full=1., size=.016, up
     flowers(bloom, np.vstack(at_), np.vstack(ways), size)
     tp, tw = np.vstack(tp), np.vstack(tw)
     long = rng.uniform(.022, .052, len(tp))
-    thorns(prickle, tp, tw, long, .0013 + long * .05)
+    thorns(prickle, tp, tw, long, .0013 + long * .05, TINY)
 
 
 def berries(part, stalks, p, n, bunches, each, r, hang=.03, spread=.02):

@@ -29,7 +29,7 @@ def shaft(wood, prickle, cord):
         d = at(np.cos(a), np.sin(a), -.5)
         spine(prickle, at(0, .012, BUTT + .01) + d * .03, d, pick(.08, .12), .0165, bend=.2)
     for low, high in ((-.115, -.100), (.105, .120), (.86, .885)):
-        rope(cord, around((0, 0, (low + high) / 2), (0, 0, 1), .049, 2.4, 60, high - low + .016), .0050, step=.0035, frays=20)
+        rope(cord, around((0, 0, (low + high) / 2), (0, 0, 1), .049, 2.4, 60, high - low + .016), .0050, step=.006, frays=20)
 
 
 def hardened(point, cord):
@@ -47,7 +47,7 @@ def hardened(point, cord):
         return np.maximum(np.maximum(d, p[..., 2] - high), low - p[..., 2])
 
     carve((-.07, -.07, low - .01), (.07, .07, high + .01), .0018, shape, point, k=lambda p: np.clip((p[:, 2] - low) / (high - low) * 1.0 + .22 * (noise(p, 22) - .5), 0, 1))
-    rope(cord, around((0, 0, NECK_ + .015), (0, 0, 1), (.050, .050), 6.2, 170, .080), .0056, step=.0035, frays=30)
+    rope(cord, around((0, 0, NECK_ + .015), (0, 0, 1), (.050, .050), 6.2, 170, .080), .0056, step=.006, frays=30)
 
 
 def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
@@ -101,4 +101,4 @@ def flint(blade, wood, pitch, cord):
         for x in (-.012, .012):
             wood.tube([at(x, s * .030, NECK_ - .20), at(x, s * .040, NECK_ - .06), at(x * 1.2, s * .034, NECK_ + .06), at(x * 1.6, s * .021, NECK_ + .155)], [.014, .018, .016, .011, .003], sides=14, step=.004, ridge=.16, k=.2)
     for low, high, turns in ((-.215, -.165, 4.2), (-.055, .035, 7.2)):
-        rope(cord, around((0, 0, NECK_ + (low + high) / 2), (0, 0, 1), (.056, .058), turns, int(turns * 28), high - low), .0062, step=.0035, frays=30)
+        rope(cord, around((0, 0, NECK_ + (low + high) / 2), (0, 0, 1), (.056, .058), turns, int(turns * 28), high - low), .0062, step=.006, frays=30)

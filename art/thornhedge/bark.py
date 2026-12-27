@@ -6,7 +6,7 @@ from kit import TAU, carve, noise, rng, smax, unit
 from shapes import SIDES, around, at, groove, pick, rope
 
 
-def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07, hollow=0., voxel=.0056):
+def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07, hollow=0., voxel=.0066):
     """A piece of thick bark: it runs from `foot` along `way`, its outside looks `out`, and it bends around with a radius
     of `bend`. `wide` is half its width, and `hollow` curls its end outwards. After the Mossbound's."""
     way = unit(np.array(way, float))
@@ -68,10 +68,10 @@ def hip(part, s):
 def forearm(part, cord):
     slab(part, (0, -.205, -.425), (0, -.08, 1), (0, -1, 0), .560, .140, .165, taper=1.10, jag=.09, hollow=.04)
     for z, r in ((-.330, .172), (-.150, .228)):
-        rope(cord, around((0, -.022, z), (0, -.05, 1), (r, r * 1.02), 2.1, 70, .024), .0072, step=.005, frays=30)
+        rope(cord, around((0, -.022, z), (0, -.05, 1), (r, r * 1.02), 2.1, 70, .024), .0072, step=.010, frays=20)
 
 
 def shin(part, cord):
     slab(part, (0, .150, -.360), (0, .06, 1), (0, 1, 0), .455, .118, .135, taper=1.12, jag=.08, hollow=.06)
     for z, r in ((-.285, .148), (-.095, .176)):
-        rope(cord, around((0, .010, z), (0, .06, 1), (r, r * 1.04), 2.1, 70, .022), .0068, step=.005, frays=30)
+        rope(cord, around((0, .010, z), (0, .06, 1), (r, r * 1.04), 2.1, 70, .022), .0068, step=.010, frays=20)

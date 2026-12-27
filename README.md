@@ -92,6 +92,9 @@ disk. Later builds take seconds.
   close it. Continue on the title screen goes on from there. A save holds your orders, and
   loading one plays the match again up to that point, so it only works in the version that
   made it. Saves are in `saves`, beside the settings
+- Replays: the last 50 matches that were played to their end are on the title screen, and in
+  `replays`, beside the settings. While watching, Space stops and goes on, and a click on
+  the bar goes to that time
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
 - V changes between blades and bows, for those who carry both
@@ -163,7 +166,7 @@ task run -- --screenshot town.png --interface --size 3840x2160 --town
 
 `--point 881,725` leaves the pointer over a button, `--click` presses one first, and
 `--title`, `--settings`, `--loading` and `--ending` show those screens. `--records
-FOLDER` keeps saves elsewhere. `--side court` plays the Hollow Court.
+FOLDER` keeps saves and replays elsewhere. `--side court` plays the Hollow Court.
 
 The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).
 

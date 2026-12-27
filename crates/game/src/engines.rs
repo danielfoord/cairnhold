@@ -11,6 +11,7 @@ use crate::{
     builder::Builder,
     buildings::Falling,
     loading::{MakeWorld, world_made},
+    replay::{Follows, Redraw},
     step_match,
     terrain::point,
     walls::standing_height,
@@ -34,6 +35,7 @@ pub struct EnginesPlugin;
 impl Plugin for EnginesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(MakeWorld, make_shapes)
+            .add_systems(Redraw, follow_match)
             .add_systems(
                 FixedUpdate,
                 follow_match.after(step_match).run_if(world_made),
@@ -257,6 +259,7 @@ fn follow_match(
         };
         let at = place(battalion.position());
         commands.spawn((
+            Follows,
             Mesh3d(shape[0].clone()),
             MeshMaterial3d(shapes.material.clone()),
             Transform::from_xyz(at.x, 0.0, -at.y),

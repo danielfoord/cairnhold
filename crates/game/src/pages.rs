@@ -14,7 +14,8 @@ use crate::{
     },
     matches::{self, Lasting, Terms, place_name, side_name},
     menu::{self, Menu, Page},
-    records::{Entry, clock},
+    records::{Entry, Kind, clock},
+    replay::Watching,
     saving::Keeper,
 };
 
@@ -157,6 +158,7 @@ pub fn show(
     current: Res<Match>,
     loading: Res<Loading>,
     keeper: Keeper,
+    watching: Option<Res<Watching>>,
     mut library: ResMut<Library>,
     roots: Query<Entity, With<Root>>,
     mut shown: Local<Page>,
@@ -181,18 +183,24 @@ pub fn show(
             add_new_match(page, &plan.0);
         }),
         Page::Load => {
-            library.open(keeper.shelf());
+            library.open(keeper.shelf(), Kind::Save);
             let back = if *loading == Loading::Title {
                 Page::Title
             } else {
                 Page::Pause
             };
             page(&mut commands, "hall", 16.0 / 9.0, true, |page| {
-                library::add_list(page, back);
+                library::add_list(page, "Load match", back);
+            });
+        }
+        Page::Replays => {
+            library.open(keeper.shelf(), Kind::Replay);
+            page(&mut commands, "hall", 16.0 / 9.0, true, |page| {
+                library::add_list(page, "Replays", Page::Title);
             });
         }
         Page::Save => {
-            library.open(keeper.shelf());
+            library.open(keeper.shelf(), Kind::Save);
             let name = keeper.name();
             over_match(&mut commands, 660.0, |panel| {
                 library::add_save(panel, &library, &name);
@@ -208,7 +216,11 @@ pub fn show(
                 (None, false) => "The match ends when you leave.".into(),
             };
             over_match(&mut commands, 440.0, |panel| {
-                add_pause(panel, &about, keeper.can_save(), &after);
+                if watching.is_some() {
+                    add_pause_of_replay(panel);
+                } else {
+                    add_pause(panel, &about, keeper.can_save(), &after);
+                }
             });
         }
     }
@@ -402,8 +414,11 @@ pub const WHOLE: (Val, f32, f32) = (Val::Percent(100.0), 54.0, 21.0);
 /// With the match that was left last, if there is one to go on with.
 fn add_title(page: &mut ChildSpawnerCommands, last: Option<&Entry>) {
     page.spawn((at(549.0, 22.0, 342.0, 240.0), Picture::logo()));
-    let (width, height) = (424.0, if last.is_some() { 430.0 } else { 367.0 });
-    page.spawn(at((DESIGN.x - width) / 2.0, 300.0, width, height))
+    let (width, top, height) = match last {
+        Some(_) => (424.0, 264.0, 494.0),
+        None => (424.0, 300.0, 431.0),
+    };
+    page.spawn(at((DESIGN.x - width) / 2.0, top, width, height))
         .with_children(|frame| {
             // Half of it is of each side.
             for (left, side) in [(0.0, Faction::Valemark), (0.5, Faction::HollowCourt)] {
@@ -432,6 +447,8 @@ fn add_title(page: &mut ChildSpawnerCommands, last: Option<&Entry>) {
                 }
                 let load = Action::Go(Page::Load);
                 add_button(list, load, Skin::Stone, "Load match", WHOLE);
+                let replays = Action::Go(Page::Replays);
+                add_button(list, replays, Skin::Stone, "Replays", WHOLE);
                 let settings = menu::Action::Settings;
                 add_button(list, settings, Skin::Stone, "Settings", WHOLE);
                 add_button(list, Action::Quit, Skin::Stone, "Quit", WHOLE);
@@ -741,6 +758,16 @@ fn over_match(commands: &mut Commands, width: f32, add: impl FnOnce(&mut ChildSp
                 add(panel);
             });
         });
+}
+
+fn add_pause_of_replay(panel: &mut ChildSpawnerCommands) {
+    panel.spawn(label_in(TITLE, "Paused", 48.0, HEADING));
+    let resume = Action::Go(Page::None);
+    add_button(panel, resume, Skin::Main, "Resume", WHOLE);
+    let settings = menu::Action::Settings;
+    add_button(panel, settings, Skin::Stone, "Settings", WHOLE);
+    let leave = Action::Go(Page::Replays);
+    add_button(panel, leave, Skin::Stone, "Leave replay", WHOLE);
 }
 
 /// `after` says what comes of the match.

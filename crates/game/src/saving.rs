@@ -15,6 +15,7 @@ use bevy::{
     render::view::screenshot::{Screenshot, ScreenshotCaptured},
     tasks::AsyncComputeTaskPool,
 };
+use cairnhold_sim::Place;
 use jiff::{Timestamp, ZonedDateTime};
 
 use crate::{
@@ -22,7 +23,7 @@ use crate::{
     loading::{Loading, loaded},
     matches::{PerMatch, SetUp, Terms},
     menu::{Menu, Page},
-    records::{self, AUTOSAVE, About, CHECK, Feed, Kind, Shelf, Tape},
+    records::{self, AUTOSAVE, About, CHECK, Entry, Feed, Kind, Shelf, Tape},
     step_match,
 };
 
@@ -53,19 +54,42 @@ pub struct Keeper<'w> {
     photos: Option<ResMut<'w, Photos>>,
 }
 
+/// The match that has just ended, to watch it again.
+#[derive(Resource, Default)]
+pub struct Finished(pub Option<Entry>);
+
+/// What came of a match, in a few words.
+fn result(won: Option<bool>, place: Place) -> String {
+    let word = match won {
+        Some(true) => "Won",
+        Some(false) => "Lost",
+        None => "Nobody won",
+    };
+    let place = match place {
+        Place::Valley => "in the valley",
+        Place::Highland => "on the highland",
+    };
+    format!("{word} {place}")
+}
+
 impl Plugin for SavingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Photos>()
+            .init_resource::<Finished>()
             .init_resource::<Shelf>()
             .add_systems(
                 FixedUpdate,
                 save_each_minute.after(step_match).run_if(loaded),
             )
-            .add_systems(SetUp, |photos: Res<Photos>| {
-                // It shows another match.
-                *photos.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
-            })
-            .add_systems(Update, (look_before_the_menu, forget_when_over))
+            .add_systems(
+                SetUp,
+                |photos: Res<Photos>, mut finished: ResMut<Finished>| {
+                    finished.0 = None;
+                    // It shows another match.
+                    *photos.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                },
+            )
+            .add_systems(Update, (look_before_the_menu, close))
             .add_systems(
                 Last,
                 autosave.run_if(on_message::<AppExit>.and_then(resource_equals(Loading::Done))),
@@ -219,14 +243,35 @@ fn look_before_the_menu(
     }
 }
 
-/// There is nothing to go on with once a match is over.
-fn forget_when_over(keeper: Keeper, loading: Option<Res<Loading>>, mut done: PerMatch<bool>) {
+/// Once a match is over, it is kept to watch again, and there is nothing to go on with.
+pub fn close(
+    keeper: Keeper,
+    loading: Option<Res<Loading>>,
+    cameras: Query<&RenderTarget, With<Camera3d>>,
+    mut finished: ResMut<Finished>,
+    mut commands: Commands,
+    mut done: PerMatch<bool>,
+) {
     let is_over = loading.is_some_and(|loading| *loading == Loading::Done)
         && keeper.tape.is_some()
         && keeper.feed.is_none()
         && keeper.current.0.ending().is_some();
-    if !is_over || std::mem::replace(done.get(), true) {
+    if !is_over || std::mem::replace(done.get(), true) || keeper.shelf.0.is_none() {
         return;
+    }
+    if let (Some(terms), Some(tape)) = (&keeper.terms, &keeper.tape)
+        && let Some(about) = keeper.about(&result(records::won(&keeper.current.0), terms.place))
+    {
+        match keeper.shelf.keep(Kind::Replay, &about, &tape.course) {
+            Ok(file) => {
+                if let Some(mut photos) = keeper.photos {
+                    take(&mut photos, &cameras, &mut commands);
+                    photos.put(file.with_extension("jpg"));
+                }
+                finished.0 = Some(Entry { file, about });
+            }
+            Err(error) => error!("can't keep the match to watch again: {error}"),
+        }
     }
     if let Some(save) = keeper.shelf.autosave()
         && let Err(error) = keeper.shelf.remove(&save)
@@ -316,6 +361,13 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    #[test]
+    fn a_replay_is_named_after_what_came_of_it() {
+        assert_eq!(result(Some(true), Place::Valley), "Won in the valley");
+        assert_eq!(result(Some(false), Place::Highland), "Lost on the highland");
+        assert_eq!(result(None, Place::Valley), "Nobody won in the valley");
+    }
 
     #[test]
     fn days_are_named_as_one_would() {

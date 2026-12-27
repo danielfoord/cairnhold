@@ -72,7 +72,7 @@ pub struct Tape {
 }
 
 /// Gives the orders of a course again.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct Feed {
     course: Course,
     given: usize,
@@ -81,7 +81,6 @@ pub struct Feed {
 }
 
 impl Moment {
-    #[expect(dead_code, reason = "the page for replays will show them")]
     pub fn words(self) -> &'static str {
         match self {
             Self::FirstFight => "First fight",
@@ -161,7 +160,6 @@ impl Feed {
         }
     }
 
-    #[expect(dead_code, reason = "the page for replays will show them")]
     pub fn moments(&self) -> &[(u64, Moment)] {
         &self.course.moments
     }
@@ -188,14 +186,23 @@ impl Feed {
 }
 
 /// Plays one tick. With a feed, the player's orders come from that.
-pub fn step(sim: &mut Sim, opponents: &mut [Ai], tape: &mut Tape, feed: Option<&mut Feed>) {
+pub fn step(
+    sim: &mut Sim,
+    opponents: &mut [Ai],
+    mut tape: Option<&mut Tape>,
+    feed: Option<&mut Feed>,
+) {
     let mut feed = feed;
     if let Some(feed) = &mut feed {
         feed.give(sim);
     }
-    tape.hear(sim);
+    if let Some(tape) = &mut tape {
+        tape.hear(sim);
+    }
     cairnhold_ai::step(sim, opponents);
-    tape.note(sim);
+    if let Some(tape) = tape {
+        tape.note(sim);
+    }
     if let Some(feed) = feed {
         feed.check(sim);
     }
@@ -413,7 +420,7 @@ pub mod tests {
                     sim.order(PLAYER, order);
                 }
             }
-            step(&mut sim, &mut enemy, &mut tape, None);
+            step(&mut sim, &mut enemy, Some(&mut tape), None);
         }
         (sim, tape)
     }
@@ -424,7 +431,7 @@ pub mod tests {
         let (mut enemy, mut tape) = (opponents(terms), Tape::new(seed));
         let mut feed = Feed::new(course);
         for _ in 0..ticks {
-            step(&mut sim, &mut enemy, &mut tape, Some(&mut feed));
+            step(&mut sim, &mut enemy, Some(&mut tape), Some(&mut feed));
         }
         (sim, tape, feed)
     }
@@ -470,15 +477,52 @@ pub mod tests {
         assert_eq!(feed.strayed, Some(CHECK));
     }
 
+    /// A match between two computer players, one of whom plays for the player.
+    fn duel(terms: &Terms, seed: u64, is_enough: impl Fn(&Sim, &Tape) -> bool) -> (Sim, Tape) {
+        let mut sim = terms.sim(seed);
+        let (mut enemy, mut tape) = (opponents(terms), Tape::new(seed));
+        let mut own = Ai::new(PLAYER, Skill::Hard);
+        while sim.ending().is_none() && !is_enough(&sim, &tape) {
+            for command in own.think(sim.view(PLAYER)) {
+                sim.order(PLAYER, command);
+            }
+            step(&mut sim, &mut enemy, Some(&mut tape), None);
+        }
+        (sim, tape)
+    }
+
+    #[test]
+    fn a_fight_is_noted_once_and_goes_the_same_again() {
+        let terms = Terms {
+            skill: Skill::Hard,
+            ..default()
+        };
+        let first = |tape: &Tape| {
+            let moments = tape.course.moments.iter();
+            let mut fights = moments.filter(|(_, moment)| *moment == Moment::FirstFight);
+            (fights.next().map(|(tick, _)| *tick), fights.count())
+        };
+        let (sim, tape) = duel(&terms, 3, |sim, tape| {
+            first(tape).0.is_some_and(|tick| sim.tick() > tick + 600)
+        });
+        assert!(sim.ending().is_none(), "they fight before the end");
+        assert_eq!(first(&tape).1, 0, "only one is the first");
+        let ticks = sim.tick();
+        let (same, taped, feed) = again(&terms, 3, tape.course.clone(), ticks);
+        assert_eq!(same.state_hash(), sim.state_hash());
+        assert_eq!(taped.course, tape.course);
+        assert_eq!(feed.strayed, None);
+    }
+
     #[test]
     fn moments_are_noted_once() {
         let mut sim = crate::first_match();
         let (mut tape, mut nobody) = (Tape::default(), Vec::new());
-        step(&mut sim, &mut nobody, &mut tape, None);
+        step(&mut sim, &mut nobody, Some(&mut tape), None);
         assert_eq!(tape.course.moments, []);
         sim.order(PlayerId(1), Command::Surrender);
-        step(&mut sim, &mut nobody, &mut tape, None);
-        step(&mut sim, &mut nobody, &mut tape, None);
+        step(&mut sim, &mut nobody, Some(&mut tape), None);
+        step(&mut sim, &mut nobody, Some(&mut tape), None);
         assert_eq!(won(&sim), Some(true));
     }
 

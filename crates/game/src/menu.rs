@@ -9,6 +9,7 @@ use crate::{
     look::{HEADING, Skin, TEXT, TITLE, button_of, label, label_in},
     matches::Lasting,
     powers::Aiming,
+    replay::keep_time,
     selection::Selection,
     settings::{Level, Preset, Settings},
 };
@@ -31,6 +32,8 @@ pub enum Page {
     NewMatch,
     /// What was saved. It has no match behind it at the title screen only.
     Load,
+    /// The matches that were played to their end.
+    Replays,
     Pause,
     Save,
 }
@@ -96,7 +99,7 @@ impl Plugin for MenuPlugin {
         })
         .add_observer(act)
         .add_systems(Startup, setup)
-        .add_systems(Update, (show, mark_choices, pause))
+        .add_systems(Update, (show, mark_choices, keep_time))
         .add_systems(
             PreUpdate,
             press_keys
@@ -213,7 +216,7 @@ impl Item {
 impl Page {
     /// Whether there is no match behind it.
     pub fn is_before_a_match(self) -> bool {
-        matches!(self, Self::Title | Self::NewMatch)
+        matches!(self, Self::Title | Self::NewMatch | Self::Replays)
     }
 }
 
@@ -283,8 +286,8 @@ fn press_keys(
         Page::Pause => menu.go(Page::None),
         Page::Save => menu.go(Page::Pause),
         Page::Load if !at_title => menu.go(Page::Pause),
-        Page::NewMatch | Page::Load if escape => menu.go(Page::Title),
-        Page::Title | Page::NewMatch | Page::Load => return,
+        Page::NewMatch | Page::Load | Page::Replays if escape => menu.go(Page::Title),
+        Page::Title | Page::NewMatch | Page::Load | Page::Replays => return,
         Page::None if !in_match || escape && is_busy => return,
         Page::None => menu.go(Page::Pause),
     }
@@ -298,18 +301,6 @@ fn show(menu: Res<Menu>, mut panel: Single<&mut Visibility, With<Panel>>) {
     } else {
         Visibility::Hidden
     });
-}
-
-/// Everything in the match stands still while a menu is open.
-fn pause(menu: Res<Menu>, time: Option<ResMut<Time<Virtual>>>) {
-    let Some(mut time) = time.filter(|_| menu.is_changed()) else {
-        return;
-    };
-    if menu.is_open() {
-        time.pause();
-    } else {
-        time.unpause();
-    }
 }
 
 fn skin(item: Item, place: usize, settings: &Settings) -> Skin {

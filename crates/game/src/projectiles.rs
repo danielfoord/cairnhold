@@ -9,6 +9,7 @@ use crate::{
     Match,
     builder::Builder,
     loading::{MakeWorld, world_made},
+    replay::{Follows, Redraw},
     soldiers::{burr, flame},
     step_match,
     walls::standing_height,
@@ -23,6 +24,7 @@ pub struct ProjectilesPlugin;
 impl Plugin for ProjectilesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(MakeWorld, make_shapes)
+            .add_systems(Redraw, follow_match)
             .add_systems(
                 FixedUpdate,
                 follow_match.after(step_match).run_if(world_made),
@@ -171,6 +173,7 @@ fn follow_match(
             Faction::HollowCourt => &shapes.burr,
         };
         let mut shot = commands.spawn((
+            Follows,
             Mesh3d(shape.clone()),
             MeshMaterial3d(shapes.material.clone()),
             Transform::from_translation(from),

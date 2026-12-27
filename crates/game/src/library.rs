@@ -14,7 +14,7 @@ use crate::{
     matches,
     menu::{Menu, Page},
     pages::{self, WHOLE, add_button, add_head, at},
-    records::{self, AUTOSAVE, Entry, Kind, Shelf, VERSION, clock},
+    records::{self, AUTOSAVE, Entry, Kind, MOST_REPLAYS, Shelf, VERSION, clock},
     saving::{Keeper, day_and_time, read_picture},
 };
 
@@ -48,8 +48,9 @@ pub enum Action {
 }
 
 /// What the pages show.
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct Library {
+    kind: Kind,
     entries: Vec<Entry>,
     /// How often they were read.
     read: u32,
@@ -60,6 +61,20 @@ pub struct Library {
     trouble: Option<String>,
     /// The name of a save that was just made.
     pub saved: Option<String>,
+}
+
+impl Default for Library {
+    fn default() -> Self {
+        Self {
+            kind: Kind::Save,
+            entries: Vec::new(),
+            read: 0,
+            chosen: 0,
+            asks: false,
+            trouble: None,
+            saved: None,
+        }
+    }
 }
 
 #[derive(Component)]
@@ -106,8 +121,9 @@ impl Plugin for LibraryPlugin {
 }
 
 impl Library {
-    pub fn open(&mut self, shelf: &Shelf) {
-        self.entries = shelf.list(Kind::Save);
+    pub fn open(&mut self, shelf: &Shelf, kind: Kind) {
+        self.kind = kind;
+        self.entries = shelf.list(kind);
         self.read += 1;
         self.chosen = 0;
         self.asks = false;
@@ -152,11 +168,11 @@ fn act(
     match action {
         Action::Continue => {
             let entry = keeper.shelf().autosave();
-            go_on(entry, &mut library, &mut menu, &mut commands);
+            go_on(entry, Kind::Save, &mut library, &mut menu, &mut commands);
         }
         Action::Open => {
-            let entry = library.picked().cloned();
-            go_on(entry, &mut library, &mut menu, &mut commands);
+            let (entry, kind) = (library.picked().cloned(), library.kind);
+            go_on(entry, kind, &mut library, &mut menu, &mut commands);
         }
         Action::Pick(place) => {
             library.chosen = place;
@@ -171,7 +187,8 @@ fn act(
                 .picked()
                 .map_or(Ok(()), |entry| keeper.shelf().remove(entry));
             library.trouble = gone.err().map(|error| format!("It can't go: {error}"));
-            library.open(keeper.shelf());
+            let kind = library.kind;
+            library.open(keeper.shelf(), kind);
             library.chosen = place.min(library.entries.len().saturating_sub(1));
         }
         Action::Over(place) => {
@@ -200,21 +217,33 @@ fn act(
     }
 }
 
-/// Starts to load a saved match. If it can't be read, the list says why.
-fn go_on(entry: Option<Entry>, library: &mut Library, menu: &mut Menu, commands: &mut Commands) {
+/// Starts to load a match that was kept. If it can't be read, the list says why.
+pub fn go_on(
+    entry: Option<Entry>,
+    kind: Kind,
+    library: &mut Library,
+    menu: &mut Menu,
+    commands: &mut Commands,
+) {
     let Some(Entry { file, about }) = entry.filter(|entry| entry.about.fits()) else {
         return;
     };
     match records::read(&file) {
         Ok(course) => {
             menu.go(Page::None);
-            commands.queue(move |world: &mut World| {
-                matches::resume(world, about.terms, about.seed, course, about.ticks);
+            commands.queue(move |world: &mut World| match kind {
+                Kind::Save => {
+                    matches::resume(world, about.terms, about.seed, course, about.ticks);
+                }
+                Kind::Replay => matches::watch(world, about, course),
             });
         }
         Err(error) => {
             library.trouble = Some(format!("It can't be read: {error}"));
-            menu.go(Page::Load);
+            menu.go(match kind {
+                Kind::Save => Page::Load,
+                Kind::Replay => Page::Replays,
+            });
         }
     }
 }
@@ -240,8 +269,8 @@ pub fn add_continue(list: &mut ChildSpawnerCommands, last: &Entry) {
 }
 
 /// The list on the left, and what is chosen on the right.
-pub fn add_list(page: &mut ChildSpawnerCommands, back: Page) {
-    add_head(page, "Load match", pages::Action::Go(back));
+pub fn add_list(page: &mut ChildSpawnerCommands, title: &str, back: Page) {
+    add_head(page, title, pages::Action::Go(back));
     let place = at(82.0, 146.0, 750.0, 628.0);
     let rows = Node {
         flex_direction: FlexDirection::Column,
@@ -298,11 +327,21 @@ fn fill_rows(
     *read = library.read;
     let mut list = commands.entity(list);
     list.despawn_children().with_children(|list| {
-        if library.entries.is_empty() {
+        if library.entries.is_empty() && library.kind == Kind::Save {
             list.spawn(label("Nothing is saved yet.", 22.0, FAINT));
         }
         for (place, entry) in library.entries.iter().enumerate() {
             add_row(list, place, entry, skin(place));
+        }
+        if library.kind == Kind::Replay {
+            let about = format!(
+                "Every match you finish is kept here. The oldest goes after {MOST_REPLAYS}."
+            );
+            let below = Node {
+                margin: UiRect::new(px(10), px(0), px(8), px(0)),
+                ..default()
+            };
+            list.spawn((below, label(&about, 19.0, TEXT)));
         }
     });
 }
@@ -422,7 +461,11 @@ fn add_details(
             }
         });
         if about.fits() {
-            add_button(panel, Action::Open, Skin::Main, "Load match", WHOLE);
+            let word = match library.kind {
+                Kind::Save => "Load match",
+                Kind::Replay => "Watch",
+            };
+            add_button(panel, Action::Open, Skin::Main, word, WHOLE);
         } else {
             let why = format!(
                 "It needs version {}, and this is {VERSION}. The rules have changed since.",
@@ -444,7 +487,11 @@ fn add_details(
                 add_button(row, Action::KeepIt, Skin::Stone, "Keep it", WHOLE);
             });
         } else {
-            add_button(panel, Action::Delete, Skin::Stone, "Delete save", WHOLE);
+            let word = match library.kind {
+                Kind::Save => "Delete save",
+                Kind::Replay => "Delete replay",
+            };
+            add_button(panel, Action::Delete, Skin::Stone, word, WHOLE);
         }
     });
 }

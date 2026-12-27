@@ -13,6 +13,7 @@ use crate::{
     builder::Builder,
     buildings::{Falling, Looks},
     models::{FOOTING, PALE_STONE, STONE},
+    replay::Follows,
     terrain::{drawn_height, point},
 };
 
@@ -289,6 +290,7 @@ pub fn draw_walls(
         let links = links_of(building);
         let risen = building.progress().to_f32().max(0.04);
         commands.spawn((
+            Follows,
             DrawnWall {
                 building: building.id(),
                 links,

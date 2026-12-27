@@ -18,6 +18,7 @@ use crate::{
     models,
     orders::{MOST, Order, Price, State, orders},
     powers::{Aim, Aiming},
+    replay::watching,
     selection::{MarkLook, PLAYER, Selection},
     terrain::drawn_height,
 };
@@ -76,7 +77,7 @@ impl Plugin for TrainingPlugin {
                     show_outline.run_if(resource_exists::<MarkLook>),
                     show_flag,
                 )
-                    .run_if(resource_exists::<Menu>),
+                    .run_if(resource_exists::<Menu>.and_then(not(watching))),
             );
     }
 }
@@ -459,7 +460,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(crate::settings::Settings::default())
             .insert_resource(selection)
-            .insert_resource(Match(sim))
+            .insert_resource(Match::new(sim))
             .add_plugins((
                 MenuPlugin {
                     page: Page::None,

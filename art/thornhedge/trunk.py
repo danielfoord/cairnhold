@@ -36,7 +36,7 @@ def weave(part):
         q = np.stack([np.sin(a) * .4, np.cos(a) * .4, p[..., 2] * .22], -1)
         return body(p) + .020 * groove(q, 14, 3) + .008 * groove(q + 5, 34, 3) - .020 * (noise(p, 7) - .5)
 
-    carve((-.72, -.56, -.26), (.72, .46, .92), .0100, rough, part, k=.05)
+    carve((-.72, -.56, -.26), (.72, .46, .92), .0110, rough, part, k=.05)
     lines = []
     n = 17
     for i in range(n):  # The stakes, from the waist up over the shoulders.
@@ -50,16 +50,16 @@ def weave(part):
         for i in range(13):
             u = i / 12
             r = pick(.018, .046) * (1 - .15 * u)
-            a0, a1 = s * (.02 + .10 * (i % 3) - .10), s * pick(2.5, 3.0)
+            a0, a1 = s * (.02 + .10 * (i % 3) - .10), s * pick(2.7, 3.9)
             z0, z1 = -.10 + .56 * u + pick(-.02, .02), .20 + .62 * u
             path = [ring(a0 + (a1 - a0) * t, z0 + (z1 - z0) * (t ** .85) + .05 * np.sin(np.pi * t)) for t in np.linspace(0, 1, 7)]
-            lines.append(lay(part, body, path, r, beats=7, phase=i * np.pi + (s > 0) * 1.3, lift=1.0, over=.70))
+            lines.append(lay(part, body, path, r, beats=7, phase=i * np.pi + (s > 0) * 1.3, lift=1.0, over=.70, sunk=True))
     for s in SIDES.values():  # Over the shoulders, from the breast to the shoulder blades.
         for i in range(6):
             x = s * (.10 + .075 * i)
             r = pick(.020, .046)
             path = np.array([at(x * .55, .25, .30 - i * .02), at(x * .9, .22, .50), at(x * 1.02, .08, .74), at(x * 1.0, -.14, .82), at(x * .92, -.36, .66), at(x * .8, -.42, .40)]) * BIG + rng.normal(size=(6, 3)) * .018
-            lines.append(lay(part, body, path, r, beats=3, phase=i * 2.1, lift=1.05, over=.45))
+            lines.append(lay(part, body, path, r, beats=3, phase=i * 2.1, lift=1.05, over=.45, sunk=True))
     return lines
 
 
@@ -91,7 +91,7 @@ def great_thorns(part, rows):
     """The long ones, out of the back and shoulders. Each: where on the trunk, which way, how long, how thick."""
     for p, way, long, r in rows:
         p = settle(body, at(*p) * BIG, .02, 12)
-        spine(part, p, unit(at(*way)), long, r, bend=pick(.03, .20), spurs=int(long / .16), kink=.05)
+        spine(part, p, unit(at(*way)), long, r, bend=pick(-.02, .09), spurs=int(long / .16), kink=.028)
 
 
 def fan(n, tilt=0., long=(.34, .74), r=(.024, .038), side=(.26, .42)):

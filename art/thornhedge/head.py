@@ -110,7 +110,7 @@ def bars_of_bone(bone, rows, long=.170):
     z = np.linspace(.082, .082 - long, 60)
     line = np.stack([.004 * np.sin(z * 40), front(z), z], 1)
     knots = np.linspace(0, 1, 60) * 5
-    bone.tube(line, .0125 * (1 + .30 * np.cos(knots * 2 * np.pi)) * np.interp(knots, [0, .3, 4.6, 5], [1.1, 1, .95, .55]), sides=20, step=.0028, ridge=.05, wide=((1., 0, 0), 1.9), k=.7)
+    bone.tube(line, .0125 * (1 + .30 * np.cos(knots * 2 * np.pi)) * np.interp(knots, [0, .3, 4.6, 5], [1.1, 1, .95, .55]), sides=18, step=.0032, ridge=.05, wide=((1., 0, 0), 1.9), k=.7)
     for s, z, end, r, left in rows:
         line = spline(np.array([(s * .140, .000, z - .010), (s * .214, .100, z + .012), (s * .218, .215, z + .010), (s * .165, .322, z * .7 + end * .3), (s * .085, .380, z * .3 + end * .7 - .004), (s * .014, front(end) - .004, end)]), 40)
         size = np.interp(np.linspace(0, 1, 40), [0, .3, .8, .93, 1], [.9, 1.05, .92, .85, 1.1])

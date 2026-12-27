@@ -56,7 +56,7 @@ def spine(part, p, way, long, r, bend=.10, spurs=0, up=(0, 0, 1), sides=14, kink
     p = np.array(p, float)
     line = np.array([p - way * r * 2.2, p, p + way * long * .16 + side * bend * long * .02, p + way * long * .36 + side * bend * long * .20, p + way * long * .62 + side * bend * long * .55, p + way * long + side * bend * long])
     line[2:5] += rng.normal(size=(3, 3)) * long * kink * [[.5], [1.], [1.]]  # It grows in elbows.
-    c = part.tube(line, np.array([1.75, 1.55, 1.22, 1.06, .97, .88, .77, .64, .49, .31, .02]) * r, sides=sides, step=max(.005, long / 50), ridge=.13, wobble=.02 * long, k=0, tip_k=tip)
+    c = part.tube(line, np.array([1.75, 1.55, 1.22, 1.06, .97, .88, .77, .64, .49, .31, .02]) * r, sides=sides, step=max(.005, long / 50), ridge=.20, wobble=.02 * long, k=0, tip_k=tip)
     for i in range(spurs):
         t = pick(.22, .62)
         j = int(t * (len(c) - 1))
@@ -94,7 +94,7 @@ def bundle(part, core, n, r, turn, lift=.15, ends=(0, 1), stray=.10, k=(0., .35)
     lines = []
     for i in range(n):
         t = np.linspace(ends[0] + pick(0, .05), ends[1] - pick(0, .05), 14)
-        thick = r * pick(.74, 1.24)
+        thick = r * pick(.58, 1.30)
         sway = noise(np.c_[t * 2.2, 0 * t, 0 * t] + rng.random(3) * 40, 1) - .5
         th = first + i * TAU / n + rng.normal() * stray + turn * (t - .5) + sway * .9 * stray * 4
         p, out = core.on(t, th, thick * (lift + .7 * sway) + bulge * np.sin(np.pi * t))
@@ -137,11 +137,12 @@ def prickles(part, lines, count, low, high, lean=(-.35, .55), keep=None, fat=.10
     thorns(part, p, w, long, .0022 + long * fat * .75)
 
 
-def lay(part, shape, points, r, beats=0., phase=0., lift=.35, over=.9, k=(0., .35), sides=18, taper=(.70, .95, 1.05, .95, 1.08, 1., .72), n=46):
+def lay(part, shape, points, r, beats=0., phase=0., lift=.35, over=.9, k=(0., .35), sides=18, taper=(.70, .95, 1.05, .95, 1.08, 1., .72), n=46, sunk=False):
     """A stem laid over a surface. `beats` says how often it goes over and under the others."""
     line = spline(points, n)
     t = np.linspace(0, 1, n)
-    line = settle(shape, line, r * (lift + over * np.sin(phase + beats * np.pi * t) * (beats > 0)), 12)
+    held = np.clip(np.minimum(t, 1 - t) * 9, 0, 1) if sunk else 1.  # Its ends go in under the others.
+    line = settle(shape, line, r * ((lift + over * np.sin(phase + beats * np.pi * t) * (beats > 0)) * held - 1.1 * (1 - held)), 12)
     part.tube(line, r * np.array(taper) * rng.uniform(.92, 1.08, len(taper)), sides=sides, step=.007 + r * .08, ridge=.17, wobble=.020, k=pick(*k))
     c = np.gradient(line, axis=0)
     e = .004

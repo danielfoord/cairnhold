@@ -8,7 +8,7 @@ from shapes import around, at, ball, groove, pick
 from trunk import body, ring
 
 
-def ribs(part, wood, s, rows, front=.35, off=.075):
+def ribs(part, wood, s, rows, off=.122):
     """Ribs of an ox around one side of the trunk, and stems that have grown over them. Each: height, how far, thickness."""
     lines = []
     for z, end, r in rows:
@@ -16,11 +16,11 @@ def ribs(part, wood, s, rows, front=.35, off=.075):
         path = np.array([ring(s * b, z + .085 * np.sin((b - end) / (2.75 - end) * np.pi) - .10 * (1 - (b - end) / (2.75 - end)) ** 2) for b in a])
         line = settle(body, path, off, 12)
         out = unit(line - at(0, -.05, .3))
-        part.tube(line, r * np.array([.9, 1.05, 1., .95, .95, 1., 1.10, 1.2, .80]), sides=20, step=.005, ridge=.05, wobble=.01, wide=((0, 0, 1.), 1.55), k=.75)
+        part.tube(line, r * np.array([.55, .95, 1., .95, .95, 1., 1.10, 1.2, .70]), sides=20, step=.005, ridge=.05, wobble=.01, wide=((0, 0, 1.), 1.55), k=.75)
         lines.append(line)
     for a in (2.35, 1.75, 1.15, .75):
         path = [ring(s * (a + t * .35 - .17), rows[0][0] - .06 + (rows[-1][0] - rows[0][0] + .14) * t) for t in np.linspace(0, 1, 6)]
-        lay(wood, body, path, pick(.012, .018), beats=len(rows) * 1.0, phase=pick(0, 3), lift=6.2, over=1.9, k=(.3, .7), sides=13)
+        lay(wood, body, path, pick(.012, .018), beats=len(rows) * 1.0, phase=pick(0, 3), lift=8.6, over=1.7, k=(.3, .7), sides=13)
 
 
 def long_bone(part, a, b, r):

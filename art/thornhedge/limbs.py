@@ -22,7 +22,7 @@ def limb(wood, prickle, points, radii, n, r, turn, count, long=(.03, .09), wraps
 
 
 def upper_arm(wood, prickle, s):
-    limb(wood, prickle, [(-s * .045, -.005, .085), (s * .012, -.004, .015), (s * .022, -.004, -.090), (s * .008, .0, -.250), (0, 0, -UPPER - .015)], [.110, .158, .158, .122, .108], 11, .036, .85, 54,
+    limb(wood, prickle, [(-s * .045, -.005, .085), (s * .012, -.004, .015), (s * .022, -.004, -.090), (s * .008, .0, -.250), (0, 0, -UPPER - .045)], [.110, .158, .158, .122, .100], 11, .036, .85, 54,
          inner=-s)
     for a, z, long, w in ((.05, -.02, .27, .75), (-.75, -.07, .22, .45), (.45, -.13, .17, .5)):  # Great ones on the shoulder.
         d = unit(at(s * np.cos(a), np.sin(a), w))
@@ -37,7 +37,7 @@ def forearm(wood, prickle, s):
 
 
 def thigh(wood, prickle, s):
-    limb(wood, prickle, [(-s * .010, 0, .070), (s * .012, 0, -.030), (s * .014, .006, -.150), (s * .006, .006, -.280), (0, 0, -THIGH - .010)], [.110, .146, .150, .124, .104], 11, .037, .70, 42, inner=-s)
+    limb(wood, prickle, [(-s * .010, 0, .070), (s * .012, 0, -.030), (s * .014, .006, -.150), (s * .006, .006, -.280), (0, 0, -THIGH - .045)], [.110, .146, .150, .124, .096], 11, .037, .70, 42, inner=-s)
 
 
 def shin(wood, prickle, s):

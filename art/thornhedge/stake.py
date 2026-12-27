@@ -46,7 +46,7 @@ def hardened(point, cord):
             d = np.maximum(d, flat)
         return np.maximum(np.maximum(d, p[..., 2] - high), low - p[..., 2])
 
-    carve((-.07, -.07, low - .01), (.07, .07, high + .01), .0025, shape, point, k=lambda p: np.clip((p[:, 2] - low) / (high - low) * 1.0 + .22 * (noise(p, 22) - .5), 0, 1))
+    carve((-.07, -.07, low - .01), (.07, .07, high + .01), .0030, shape, point, k=lambda p: np.clip((p[:, 2] - low) / (high - low) * 1.0 + .22 * (noise(p, 22) - .5), 0, 1))
     rope(cord, around((0, 0, NECK_ + .015), (0, 0, 1), (.050, .050), 6.2, 170, .080), .0056, step=.006, frays=30)
 
 
@@ -70,12 +70,12 @@ def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
         x, y, z = q[..., 0], q[..., 1], q[..., 2]
         t = np.clip(z / long, 0, 1)
         of = (x > 0) * 2 + (y > 0)
-        big, which = flakes(z, y, of, .050 * (long / .6) ** .5, -.45, 1.6)
-        small, _ = flakes(z, y, of, .015, -.2, 1.2)
-        half = outline(t) * (1.02 - .07 * small - .05 * big)
+        big, which = flakes(z, y, of, .064 * (long / .6) ** .5, -.55, 3.4)
+        small, _ = flakes(z, y, of, .017, -.2, 2.0)
+        half = outline(t) * (1.02 - .028 * small - .05 * big)
         across = np.clip(np.abs(y) / half, 0, 1.3)
         full = thick * (1 - across ** 1.35) * (1 - .55 * t)
-        uneven = .24 + .26 * noise(np.stack([which * .37, of * 1.3, 0 * t], -1) + seed, 3)  # Some went in deeper.
+        uneven = .10 + .46 * noise(np.stack([which * .37, of * 1.3, 0 * t], -1) + seed, 3)  # Some went in deeper.
         height = full - thick * (1 - .6 * t) * (uneven * big * np.clip(across * 2.4, .15, 1) + .16 * small * np.clip((across - .55) * 3, 0, 1))
         d = np.maximum((np.abs(x) - np.maximum(height, .0016 * np.clip(1.4 - across, 0, 1))) * .7, (np.abs(y) - half) * .8)
         return np.maximum(np.maximum(d, -z), z - long)
@@ -86,7 +86,7 @@ def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
         q = (p - foot) @ m.T
         return np.clip((1 - np.abs(q[:, 1]) / outline(np.clip(q[:, 2] / long, 0, 1))) * 1.6, 0, 1)
 
-    carve(points.min(0) - .004, points.max(0) + .004, .0024, shape, blade, k=tone)
+    carve(points.min(0) - .004, points.max(0) + .004, .0026, shape, blade, k=tone)
 
 
 def flint(blade, wood, pitch, cord):

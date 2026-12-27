@@ -68,11 +68,11 @@ def egg_blue():
 def thorn():
     """`k` runs from the wood to the tip, which is as pale as antler."""
     s = Shader("Thorn")
-    k, grain = s.attr("k"), s.noise(s.geometry("Position"), 90, 5)
+    k, grain = s.attr("k"), s.noise(s.attr("flow"), 130, 6, (1, 1, .08), .62)
     along = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .16))
     c = s.ramp(along, (.04, (.018, .010, .012)), (.42, (.052, .026, .026)), (.64, (.190, .098, .060)), (.84, (.560, .420, .260)), (1., (.780, .670, .480)))
     s.set(Base_Color=c, Roughness=.52, Subsurface_Weight=.05, Subsurface_Radius=(.01, .005, .003), Subsurface_Scale=.3)
-    s.bump(grain, .002)
+    s.bump(grain, .004)
     return s.m
 
 
@@ -90,14 +90,14 @@ def sloe():
     s = Shader("Sloe")
     pos = s.geometry("Position")
     dust = s.ramp(s.noise(pos, 70, 5), (.36, .10), (.56, 1.))
-    c = s.mix(dust, (.014, .009, .030), s.ramp(s.attr("k"), (0., (.085, .125, .290)), (1., (.150, .200, .400))))
+    c = s.mix(dust, (.014, .009, .030), s.ramp(s.attr("k"), (0., (.040, .056, .125)), (1., (.090, .115, .205))))
     s.set(Base_Color=c, Roughness=s.ramp(dust, (.1, .25), (.9, .70)), Coat_Weight=.15)
     return s.m
 
 
 def haw():
     s = Shader("Haw")
-    c = s.mix(s.ramp(s.noise(s.geometry("Position"), 140, 4), (.50, 0.), (.70, .6)), s.ramp(s.attr("k"), (0., (.360, .010, .010)), (1., (.600, .045, .012))), (.180, .020, .012))
+    c = s.mix(s.ramp(s.noise(s.geometry("Position"), 140, 4), (.50, 0.), (.70, .6)), s.ramp(s.attr("k"), (0., (.300, .008, .008)), (1., (.480, .028, .010))), (.180, .020, .012))
     s.set(Base_Color=c, Roughness=.28, Coat_Weight=.5, Subsurface_Weight=.12, Subsurface_Radius=(.006, .002, .001), Subsurface_Scale=.5)
     return s.m
 

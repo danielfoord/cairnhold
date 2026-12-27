@@ -19,19 +19,20 @@ SETS = ("BaseWeapon", "FlintEdges", "Ironbark")
 
 # Where the camera is, what it looks at, focal length, width to height, and which joint that is seen from.
 VIEWS = {
-    "hero": ((-2.9, 7.6, 1.45), (.06, .25, 1.53), 90, .74),
-    "front": ((.4, 8.2, 1.35), (.04, .20, 1.53), 92, .74),
+    "hero": ((-2.9, 7.6, 1.45), (.06, .25, 1.60), 84, .74),
+    "front": ((.4, 8.2, 1.35), (.04, .20, 1.62), 84, .74),
     "back": ((-2.6, -7.4, 2.5), (.06, .25, 1.48), 88, .74),
-    "side": ((8.2, .5, 1.35), (0, .45, 1.53), 92, .80),
-    "left": ((-8.2, 1.2, 1.35), (0, .45, 1.53), 92, .80),
+    "side": ((8.2, .5, 1.35), (0, .45, 1.58), 84, .80),
+    "left": ((-8.2, 1.2, 1.35), (0, .45, 1.58), 84, .80),
     "body": ((-1.9, 5.4, 1.55), (.02, .05, 1.10), 74, 1.0),
     "head": ((-.62, 2.35, .28), (.0, .10, .05), 88, 1.1, "Head"),
     "hands": ((.55, 2.3, .55), (-.08, .08, .20), 74, 1.0, "HandRight"),
     "feet": ((-1.0, 2.6, .75), (.02, .0, .22), 62, 1.7),
+    "bones": ((-1.1, -3.0, 1.75), (.0, -.35, 1.35), 84, 1.1),
     "bark": ((-2.4, 4.9, 2.3), (.02, .05, 1.30), 88, 1.1),
     "flint": ((-1.2, 2.2, .2), (0, 0, 2.60), 92, .80, "Stake"),
-    "upgraded": ((-2.9, 7.6, 1.45), (.06, .25, 1.53), 90, .74),
-    "variants": ((-1.6, 17.5, 2.4), (.10, .20, 1.45), 77, 2.35),
+    "upgraded": ((-2.9, 7.6, 1.45), (.06, .25, 1.60), 84, .74),
+    "variants": ((-1.6, 17.5, 2.4), (.05, .20, 1.58), 60, 2.45),
     # As the game shows them, about 70 pixels high on a screen 1080 pixels high.
     "game": ((9.6, 21.5, 19.0), (0, 0, .75), 58.9, 2.0),
 }
@@ -182,7 +183,7 @@ def daylight():
 camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
 scene.collection.objects.link(camera)
 scene.camera = camera
-for view in views or [v for v in VIEWS if v not in ("left", "body", "flint", "bark")]:  # "game" comes last: it changes the light.
+for view in views or [v for v in VIEWS if v not in ("left", "body", "flint", "bark", "bones")]:  # "game" comes last: it changes the light.
     name, _, who = view.partition(":")
     look, *gear = who.split("+") if who else (LOOKS[0],)
     look = look or LOOKS[0]

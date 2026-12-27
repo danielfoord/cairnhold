@@ -540,7 +540,7 @@ mod tests {
                 ..default()
             };
             // From close by to all the way out, as the camera moves.
-            for (height, back) in [(7.0, 13.0), (33.0, 37.0), (89.0, 65.0)] {
+            for (height, back) in [(12.0, 15.6), (20.0, 26.1), (30.0, 39.1)] {
                 let camera = Transform::from_xyz(0.0, height, back).looking_at(Vec3::ZERO, Vec3::Y);
                 let range = ShadowRange::seen_from(&camera, &lens);
                 let up = (lens.fov / 2.0).tan();

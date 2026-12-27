@@ -20,8 +20,15 @@ use crate::{
     terrain::drawn_height,
 };
 
-const NEAREST: f32 = 14.0;
-const FARTHEST: f32 = 110.0;
+/// Metres of the camera above the ground it looks at, zoomed all the way in and out,
+/// from the source: `DefaultCameraMinHeight` and `DefaultCameraMaxHeight`.
+const LOWEST: f32 = 12.0;
+const HIGHEST: f32 = 30.0;
+/// Degrees it looks down from the horizon at every zoom: `DefaultCameraPitchAngle`.
+const PITCH: f32 = 37.5;
+/// Degrees that it sees across a screen of 4:3, as in the source's engine. Wider
+/// screens see more at the sides.
+const ACROSS: f32 = 50.0;
 /// Lowest the camera may be above the ground, in metres.
 const CLEARANCE: f32 = 3.0;
 /// Pixels from the window's edge where the view starts to scroll.
@@ -64,7 +71,7 @@ impl Plugin for CameraPlugin {
         let start = self.start.unwrap_or(View {
             east: at.x,
             north: at.y,
-            distance: 50.0,
+            distance: farthest(),
             turn: 0.0,
         });
         let focus = Focus {
@@ -116,6 +123,24 @@ fn army_middle(sim: &Sim) -> Option<Vec2> {
     (!own.is_empty()).then(|| own.iter().sum::<Vec2>() / own.len() as f32)
 }
 
+/// Metres from the camera to what it looks at, zoomed all the way in.
+fn nearest() -> f32 {
+    LOWEST / PITCH.to_radians().sin()
+}
+
+/// The same, zoomed all the way out.
+fn farthest() -> f32 {
+    HIGHEST / PITCH.to_radians().sin()
+}
+
+fn lens() -> PerspectiveProjection {
+    let up = (ACROSS.to_radians() / 2.0).tan() * 3.0 / 4.0;
+    PerspectiveProjection {
+        fov: 2.0 * up.atan(),
+        ..default()
+    }
+}
+
 fn map_size(map: &Map) -> Vec2 {
     Vec2::new(map.size().x.to_f32(), map.size().y.to_f32())
 }
@@ -125,7 +150,7 @@ impl Focus {
     fn limited(self, map: &Map) -> Self {
         Self {
             at: self.at.clamp(Vec2::ZERO, map_size(map)),
-            distance: self.distance.clamp(NEAREST, FARTHEST),
+            distance: self.distance.clamp(nearest(), farthest()),
             turn: self.turn,
         }
     }
@@ -141,12 +166,10 @@ impl Focus {
     }
 
     fn camera(self, map: &Map) -> Transform {
-        // Flatter when close, to see faces; steeper when far, to see the field.
-        let out = ((self.distance - NEAREST) / (FARTHEST - NEAREST)).sqrt();
-        let pitch = 24_f32.to_radians().lerp(54_f32.to_radians(), out);
+        let pitch = PITCH.to_radians();
         let target = Vec3::new(
             self.at.x,
-            drawn_height(map, self.at.x, self.at.y).max(0.0) + 1.0,
+            drawn_height(map, self.at.x, self.at.y).max(0.0),
             -self.at.y,
         );
         let back = Vec3::new(-self.turn.sin(), 0.0, self.turn.cos());
@@ -161,6 +184,7 @@ impl Focus {
 fn spawn(mut commands: Commands, focus: Res<Focus>, current: Res<Match>) {
     commands.spawn((
         Camera3d::default(),
+        Projection::Perspective(lens()),
         focus.camera(current.0.map()),
         Bloom::NATURAL,
         DistanceFog {
@@ -294,8 +318,27 @@ mod tests {
     fn stays_on_the_map_and_within_zoom_limits() {
         let map = Map::river_valley(0);
         let far = focus(-50.0, 9_999.0, 9_999.0, 0.0).limited(&map);
-        assert_eq!(far, focus(0.0, map_size(&map).y, FARTHEST, 0.0));
-        assert_eq!(focus(9.0, 9.0, 0.0, 0.0).limited(&map).distance, NEAREST);
+        assert_eq!(far, focus(0.0, map_size(&map).y, farthest(), 0.0));
+        assert_eq!(focus(9.0, 9.0, 0.0, 0.0).limited(&map).distance, nearest());
+    }
+
+    #[test]
+    fn heights_angle_and_lens_are_those_of_the_source() {
+        let map = Map::river_valley(0);
+        let middle = map_size(&map) / 2.0;
+        // 120 and 300 there, where 10 are a metre.
+        for (zoom, height) in [(0.0, 12.0), (9_999.0, 30.0)] {
+            let focus = focus(middle.x, middle.y, zoom, 0.0).limited(&map);
+            let camera = focus.camera(&map);
+            let ground = drawn_height(&map, middle.x, middle.y).max(0.0);
+            let above = camera.translation.y - ground;
+            assert!((above - height).abs() < 0.01, "{above} m, not {height}");
+            let down = (-camera.forward().y).asin().to_degrees();
+            assert!((down - 37.5).abs() < 0.01, "looks down {down} degrees");
+        }
+        let up = (lens().fov / 2.0).tan();
+        let across = 2.0 * (up * 4.0 / 3.0).atan().to_degrees();
+        assert!((across - 50.0).abs() < 0.01, "{across} degrees across");
     }
 
     #[test]
@@ -305,7 +348,7 @@ mod tests {
             let place = focus(
                 (i * 37 % 193) as f32,
                 (i * 71 % 193) as f32,
-                [NEAREST, 30.0, FARTHEST][i % 3],
+                [nearest(), 30.0, farthest()][i % 3],
                 i as f32,
             );
             let eye = place.camera(&map).translation;

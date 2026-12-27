@@ -4,13 +4,16 @@
 use std::time::Duration;
 
 use bevy::{
+    asset::RenderAssetUsages,
     gltf::{Gltf, GltfAssetLabel},
     prelude::*,
+    tasks::ComputeTaskPool,
     world_serialization::WorldInstanceReady,
 };
 
 use crate::{
     loading::{Awaited, MakeWorld, world_made},
+    mipmaps,
     settings::Settings,
     soldiers::{Drawn, Fallen, Gear, MoveSoldiers},
 };
@@ -26,6 +29,9 @@ const PLAIN: usize = 2;
 const UPGRADED: usize = 0;
 /// Seconds between one and the next.
 const COOLING: f32 = 0.6;
+/// The shorter side of a texture's smallest size, in pixels. In smaller ones, the parts of a
+/// model would run into each other.
+const SMALLEST: u32 = 128;
 /// Seconds after a blow that they stay ready for another.
 const WARY: f32 = 3.0;
 
@@ -110,6 +116,14 @@ struct Textures {
     color: usize,
     rough: usize,
     normal: Option<usize>,
+}
+
+impl Textures {
+    fn all(&self) -> impl Iterator<Item = usize> {
+        [self.fire, Some(self.color), Some(self.rough), self.normal]
+            .into_iter()
+            .flatten()
+    }
 }
 
 static MODELS: [Model; 4] = [
@@ -292,7 +306,9 @@ pub struct ActorsPlugin;
 impl Plugin for ActorsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Actors>()
+            .init_resource::<Unread>()
             .add_systems(MakeWorld, load)
+            .add_systems(Update, add_sizes)
             .add_systems(
                 Update,
                 (act, die, show)
@@ -329,6 +345,10 @@ impl Actors {
     }
 }
 
+/// Textures of the models that haven't been read yet.
+#[derive(Resource, Default)]
+struct Unread(Vec<Handle<Image>>);
+
 /// One of them, with their mount if they have one. The parts are unknown until the model has been put together.
 #[derive(Component, Default)]
 pub struct Actor {
@@ -354,6 +374,7 @@ struct Parts {
 fn load(
     mut actors: ResMut<Actors>,
     mut awaited: ResMut<Awaited>,
+    mut unread: ResMut<Unread>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
@@ -361,6 +382,10 @@ fn load(
     actors.0 = MODELS.each_ref().map(|model| {
         let file = model.file;
         awaited.0.push(assets.load::<Gltf>(file).untyped());
+        let textures = model.near.all().chain(model.far.all());
+        unread
+            .0
+            .extend(textures.map(|i| assets.load(GltfAssetLabel::Texture(i).from_asset(file))));
         let mut graph = AnimationGraph::new();
         let clips = (0..model.clips.len())
             .map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(file)));
@@ -395,6 +420,34 @@ fn skin(assets: &AssetServer, model: &Model, textures: &Textures, fire: f32) -> 
         cull_mode: None,
         double_sided: true,
         ..default()
+    }
+}
+
+/// Adds smaller sizes to textures that have just been read, before they go to the graphics
+/// card. The files have only the full size.
+fn add_sizes(mut unread: ResMut<Unread>, mut images: ResMut<Assets<Image>>) {
+    let mut read = Vec::new();
+    unread.0.retain(|handle| {
+        let Some(mut image) = images.get_mut(handle) else {
+            return true;
+        };
+        read.push((handle.id(), std::mem::take(&mut *image)));
+        false
+    });
+    if read.is_empty() {
+        return;
+    }
+    ComputeTaskPool::get().scope(|scope| {
+        for (_, image) in &mut read {
+            scope.spawn(async move { mipmaps::add(image, SMALLEST) });
+        }
+    });
+    for (id, mut image) in read {
+        // Nothing else reads them, so only the graphics card needs to keep them.
+        image.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        if let Some(mut place) = images.get_mut(id) {
+            *place = image;
+        }
     }
 }
 
@@ -655,6 +708,8 @@ fn show(
 
 #[cfg(test)]
 mod tests {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
     use cairnhold_sim::BattalionId;
     use serde_json::Value;
 
@@ -701,6 +756,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn textures_get_smaller_sizes_once_they_are_read() {
+        ComputeTaskPool::get_or_init(Default::default);
+        let mut images = Assets::<Image>::default();
+        let size = Extent3d {
+            width: 512,
+            height: 512,
+            depth_or_array_layers: 1,
+        };
+        let read = images.add(Image::new_fill(
+            size,
+            TextureDimension::D2,
+            &[90, 90, 90, 255],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        ));
+        let missing = images.reserve_handle();
+        let mut app = App::new();
+        app.insert_resource(images)
+            .insert_resource(Unread(vec![read.clone(), missing.clone()]))
+            .add_systems(Update, add_sizes);
+        app.update();
+        app.update();
+        let image = app.world().resource::<Assets<Image>>().get(&read).unwrap();
+        // 512, 256 and 128 pixels, and only once.
+        assert_eq!(image.texture_descriptor.mip_level_count, 3);
+        assert_eq!(image.asset_usage, RenderAssetUsages::RENDER_WORLD);
+        assert_eq!(app.world().resource::<Unread>().0, [missing]);
     }
 
     #[test]

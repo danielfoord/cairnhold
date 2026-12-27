@@ -7,6 +7,8 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
+use crate::mipmaps;
+
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1)
         ^ (y as u32).wrapping_mul(0x85EB_CA77)
@@ -76,11 +78,11 @@ const SIZE: usize = 512;
 
 /// A repeating texture of four noises: broad, fine, cracks and streaks.
 pub fn texture() -> Image {
-    let mut level: Vec<[f32; 4]> = Vec::with_capacity(SIZE * SIZE);
+    let mut pixels: Vec<[f32; 4]> = Vec::with_capacity(SIZE * SIZE);
     for y in 0..SIZE {
         for x in 0..SIZE {
             let p = Vec2::new(x as f32, y as f32) / SIZE as f32;
-            level.push([
+            pixels.push([
                 repeating_fractal(p * 6.0, 6, 6, 11),
                 repeating_fractal(p * 40.0, 40, 3, 23),
                 cells(p * 12.0, 12, 37),
@@ -89,7 +91,7 @@ pub fn texture() -> Image {
         }
     }
     with_mipmaps(
-        level,
+        pixels,
         SIZE,
         TextureFormat::Rgba8Unorm,
         ImageAddressMode::Repeat,
@@ -99,49 +101,29 @@ pub fn texture() -> Image {
 /// Builds an image with every smaller size included, so it doesn't shimmer in
 /// the distance.
 pub fn with_mipmaps(
-    mut level: Vec<[f32; 4]>,
+    pixels: Vec<[f32; 4]>,
     size: usize,
     format: TextureFormat,
     address: ImageAddressMode,
 ) -> Image {
-    let bytes = |level: &[[f32; 4]]| -> Vec<u8> {
-        level
-            .iter()
-            .flatten()
-            .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
-            .collect()
-    };
+    let data = pixels
+        .iter()
+        .flatten()
+        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+        .collect();
     let extent = Extent3d {
         width: size as u32,
         height: size as u32,
         depth_or_array_layers: 1,
     };
-    let mut data = bytes(&level);
     let mut image = Image::new(
         extent,
         TextureDimension::D2,
-        data.clone(),
+        data,
         format,
         RenderAssetUsages::RENDER_WORLD,
     );
-    let (mut side, mut levels) = (size, 1);
-    while side > 1 {
-        let half = side / 2;
-        level = (0..half * half)
-            .map(|i| {
-                let (x, y) = (i % half * 2, i / half * 2);
-                std::array::from_fn(|channel| {
-                    let at = |dx: usize, dy: usize| level[(y + dy) * side + x + dx][channel];
-                    (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.0
-                })
-            })
-            .collect();
-        data.extend(bytes(&level));
-        side = half;
-        levels += 1;
-    }
-    image.data = Some(data);
-    image.texture_descriptor.mip_level_count = levels;
+    mipmaps::add(&mut image, 1);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: address,
         address_mode_v: address,

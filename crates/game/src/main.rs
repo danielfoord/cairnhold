@@ -12,6 +12,7 @@ mod hud;
 mod loading;
 mod menu;
 mod minimap;
+mod mipmaps;
 mod models;
 mod neutral;
 mod noise;

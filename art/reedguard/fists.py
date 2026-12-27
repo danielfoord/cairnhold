@@ -110,7 +110,7 @@ def creases(p, side):
     return worn
 
 
-def build(parts, voxel=.0011):
+def build(parts, voxel=.00130):
     """The hand, and as much of the forearm as may show in the bracer."""
     for s, part in parts.items():
         up = S.WRIST[s] - S.FORE[s] * .075

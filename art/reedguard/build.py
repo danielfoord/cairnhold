@@ -28,7 +28,7 @@ from shapes import move  # noqa: E402
 
 made = []  # Parts, what they are made of, and which collection they go in.
 section = None
-SMOOTH = {"Steel", "Iron", "Point", "RiverSteel", "Plate", "Brass", "EnamelIvory", "Lead"}
+SMOOTH = {"Steel", "Dull", "Iron", "Point", "RiverSteel", "Plate", "Brass", "EnamelIvory", "Lead"}
 OPEN = ("Common", "Look A", "Plain Head", "Cape")
 
 
@@ -73,18 +73,18 @@ def make_waders():
 def make_coat():
     import cloak
     solid = cloak.solid_body()
-    under = cloak.skirts(part("Skirt", "Skirt"), [cloud("WaderRight"), cloud("WaderLeft")])
-    cloak.coat(part("Scales", "Scale"), part("ScalesSteel", "Steel"), part("ScalesBrass", "Brass"), part("ScalesBase", "ScaleBase"), under)
+    under = cloak.skirts(part("Skirt", "Skirt"), [cloud("WaderRight"), cloud("WaderLeft")], part("SkirtPatch", "OldLinen"), part("SkirtThread", "Tarred"))
+    cloak.coat(part("Scales", "Scale"), part("ScalesSteel", "Dull"), part("ScalesBrass", "Brass"), part("ScalesBase", "ScaleBase"), under)
     cloak.sleeves(pair("Sleeve", "Sleeve"), solid)
-    cloak.arms(pair("ArmScales", "Scale"), pair("ArmScalesSteel", "Steel"), pair("ArmScalesBase", "ScaleBase"), solid)
-    cloak.mantle(part("ShoulderScales", "Scale"), part("ShoulderScalesSteel", "Steel"), part("ShoulderScalesBase", "ScaleBase"), solid)
+    cloak.arms(pair("ArmScales", "Scale"), pair("ArmScalesSteel", "Dull"), pair("ArmScalesBase", "ScaleBase"), solid)
+    cloak.mantle(part("ShoulderScales", "Scale"), part("ShoulderScalesSteel", "Dull"), part("ShoulderScalesBase", "ScaleBase"), solid)
     cloak.collar(part("Collar", "Collar"), part("CollarLace", "Cord"))
     cloak.bracers(pair("Bracer", "Bracer"), pair("BracerLace", "Cord"), pair("BracerBrass", "Brass"))
 
 
 def make_cape():
     import cloak
-    cloak.cape(part("Cape", "Cape", "Cape"), part("CapeCollar", "Cowl", "Cape"), part("CapePins", "Brass", "Cape"), part("CapeCord", "Cord", "Cape"), cloak.solid_body())
+    cloak.cape(part("Cape", "Cape", "Cape"), part("CapeCollar", "Cowl", "Cape"), part("CapePins", "Brass", "Cape"), part("CapeCord", "Cord", "Cape"), part("CapePatch", "TealCloth", "Cape"), part("CapeThread", "Cord", "Cape"), cloak.solid_body())
 
 
 def make_arms():

@@ -131,7 +131,7 @@ def build(leather, sole, nails, linen, cord, strap, brass, voxel=.0020):
             q = foot.local(p)
             return smax(smax(winding(q, foot), WOUND[0] - .004 + .25 * (q[..., 1] - .01) - q[..., 2], .004), q[..., 2] - WOUND[1], .004)
 
-        carve(low * [1, 1, 0] + [0, 0, .09], [high[0], high[1], .425], .0017, bound, linen[s])
+        carve(low * [1, 1, 0] + [0, 0, .09], [high[0], high[1], .425], .0020, bound, linen[s])
         # The seam up the instep, and the welt.
         surface = lambda q: upper(q, foot)
         for x in (-.0105, -.0015):

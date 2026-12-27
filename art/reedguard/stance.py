@@ -99,7 +99,7 @@ SHIELD_ALONG = np.cross(SHIELD_OUT, SHIELD_UP)
 if SHIELD_ALONG @ FORE[-1] < 0:
     SHIELD_ALONG = -SHIELD_ALONG
 SHIELD_H, SHIELD_W = .600, .238
-SHIELD = GRIP[-1] - SHIELD_ALONG * .205 + SHIELD_OUT * .086 - SHIELD_UP * .190
+SHIELD = GRIP[-1] - SHIELD_ALONG * .182 + SHIELD_OUT * .100 - SHIELD_UP * .190
 
 # --- The body ----------------------------------------------------------------
 

@@ -20,7 +20,7 @@ LOOKS = {
               frown=1.0, squint=.8, mouth=-.0010, uneven=1.2, hair=.020,
               scars=[[(.0290, .0360), (.0335, .0260), (.0350, .0170)], [(.0400, -.0170), (.0420, -.0280), (.0400, -.0400)]]),
     # A woman of forty-five, with her hair tied behind.
-    "B": dict(jaw=-.0062, cheek=.0040, hollow=-.0010, brow=-.0032, age=.28, chin=-.0044, seed=31, beard=None, neck=.84, slim=.105, rouge=.95,
+    "B": dict(jaw=-.0062, cheek=.0040, hollow=-.0010, brow=-.0032, age=.20, chin=-.0044, seed=31, beard=None, neck=.84, slim=.105, rouge=.95,
               nose=dict(bridge=-.0022, tip=-.0014, long=-.0034, wide=.90, hump=.0008, bent=-.0004), lips=(1.75, 1.70, .0240),
               eyes=dict(open=.0050, low=.0047, tilt=.0014), brows=(.62, 400),
               frown=.22, squint=.25, mouth=.0005, uneven=.55, hair=.050, bun=True, scars=[[(-.0180, -.0480), (-.0205, -.0560), (-.0215, -.0650)]]),
@@ -135,10 +135,10 @@ class Veteran(faces.Face):
         return ramp(z - low, -.004, .008) * ramp(a, 66, 76) * (1 - ramp(p[..., 2], .055, .070)) * (1 - ear)
 
     def grow_hair(self, hair):
-        n = 52_000
+        n = 24_000
         root = self.scatter(n, (-.085, -.115, -.085), (.085, .055, .060), lambda p: self.hairline(p))
         out = slope(self.skin, root)
-        n, c = len(root), 7
+        n, c = len(root), 6
         behind = ramp(-root[:, 1], -.030, .030)
         down = np.stack([-root[:, 0] * 2.5 * behind, -.75 * (1 - behind) - .15, -1. + 0 * behind], -1)
         if self.bun:  # Combed back to the knot.
@@ -153,33 +153,33 @@ class Veteran(faces.Face):
         lift = np.maximum((.0010 + .0035 * rng.random((n, 1))) * np.minimum(u[..., 0] * 3 + .1, 1) - d, 0)
         p = p + slope(self.skin, p.reshape(-1, 3)).reshape(n, c, 3) * lift[..., None]
         tone = np.clip(.45 + rng.normal(size=n) * .20 + (.5 - noise(root, 50)) * .4, 0, 1)
-        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .35, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0005, .0008, .0007, .0002])[None], tone)
+        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .35, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0008, .0013, .0011, .0003])[None], tone)
         if self.bun:
             c0 = np.array([0, -.112, -.040])
-            m = 5200
+            m = 3400
             th, ph = rng.uniform(0, 2 * np.pi, m), rng.uniform(-1.2, 1.2, m)
             t = np.linspace(0, 1.5, 10)[None]
             a = th[:, None] + t * 1.5
             r = .0255 * np.cos(ph)[:, None] * (1 + .08 * np.sin(a * 3 + ph[:, None] * 4)) + rng.uniform(-.0012, .0012, m)[:, None]
             q = c0 + np.stack([np.cos(a) * r * 1.05, np.sin(ph)[:, None] * .0190 + .004 * np.sin(a * 2), np.sin(a) * r], -1)
-            locks(hair, q, unit(q - c0), np.full((1, 10), .0011), np.clip(.42 + rng.normal(size=m) * .22, 0, 1))
+            locks(hair, q, unit(q - c0), np.full((1, 10), .0015), np.clip(.42 + rng.normal(size=m) * .22, 0, 1))
             carve(c0 - .035, c0 + .035, .002, lambda p: egg(p, c0, (.0245, .0180, .0235)), hair, k=.2, flow=lambda p: 0 * p)
 
-    def grow_stubble(self, hair, count=30_000):
+    def grow_stubble(self, hair, count=22_000):
         root = self.scatter(count, (-.080, -.01, -.150), (.080, .12, -.02), lambda p: self.beard(p) * (.45 + .75 * noise(p + 5, 90)))
         out = slope(self.skin, root)
         n = len(root)
         way = unit(out * .75 + np.array([0, .1, -.9]) + rng.normal(size=(n, 3)) * .30)
         u = np.linspace(0, 1, 3)[None, :, None]
         p = root[:, None] - out[:, None] * .0002 + way[:, None] * u * rng.uniform(.0012, .0036, n)[:, None, None]
-        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .4, np.array([[.00026, .00024, .00008]]), np.clip(.62 + rng.normal(size=n) * .30, 0, 1))
+        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .4, np.array([[.00026, .00024, .00008]]), np.clip(.50 + rng.normal(size=n) * .30, 0, 1))
 
     def grow_full(self, hair):
         """A thick beard, a hand long at the chin, in curling locks."""
-        n = 46_000
+        n = 21_000
         root = self.scatter(n, (-.080, -.01, -.150), (.080, .12, -.02), lambda p: self.beard(p) * .85)
         out = slope(self.skin, root)
-        n, c = len(root), 8
+        n, c = len(root), 7
         lip = np.exp(-(((root[:, 2] + .053) / .008) ** 2)) * (np.abs(root[:, 0]) < .030)
         length = np.where(lip > .4, .0095, np.interp(-root[:, 2], [.02, .05, .08, .105, .13], [.006, .015, .029, .040, .030])) * rng.uniform(.7, 1.1, n)
         u = np.linspace(0, 1, c)[None, :, None]
@@ -195,7 +195,7 @@ class Veteran(faces.Face):
         lift = np.maximum((.0014 + .006 * rng.random((n, 1))) * np.minimum(u[..., 0] * 3, 1) - d, 0)
         p = p + slope(self.skin, p.reshape(-1, 3)).reshape(n, c, 3) * lift[..., None]
         tone = np.clip(.50 + rng.normal(size=n) * .18 + clump[:, 0] * .9, 0, 1)
-        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .4, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0005, .0008, .0007, .0002])[None], tone)
+        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .4, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0008, .0013, .0011, .0003])[None], tone)
 
     def grow_moustache(self, hair, n, droop=.35):
         x = np.sign(rng.uniform(-1, 1, n)) * rng.beta(1.0, 1.35, n) * .027
@@ -250,9 +250,9 @@ class Veteran(faces.Face):
             line = np.stack([x, y, z], -1)[:, None] + unit(way)[:, None] * u * length + np.array([0, 0, .42 if upper else -.2]) * u * u * length
             strands(hair, line * [s, 1, 1], np.linspace(.00012, .00003, 5)[None], np.full(count, .10))
 
-    def build(self, skin, eyes, hair, cover=None, voxel=.00105):
+    def build(self, skin, eyes, hair, cover=None, voxel=.00125):
         box, middle = np.array([.105, .150, .200]), np.array([0, 0, -.070])
-        carve(middle - box, middle + box, voxel, lambda p: smax(smax(self.skin(p), -.178 - p[..., 2], .004), p[..., 2] - .100, .004), skin, flow=self.tint, k=self.worn)
+        carve(middle - box, middle + box, voxel, lambda p: smax(smax(self.skin(p), -.178 - p[..., 2], .004), p[..., 2] - .074, .004), skin, flow=self.tint, k=self.worn)
         for s in (-1, 1):
             if s != self.patch:
                 self.eyeball(eyes, skin, hair, s)

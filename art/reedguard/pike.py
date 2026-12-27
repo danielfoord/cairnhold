@@ -27,7 +27,7 @@ def in_place(*parts):
 
 
 def pole(wood, iron, brass, brown, leather, cord):
-    z = np.linspace(.10, NECK, 700)
+    z = np.linspace(.10, NECK, 480)
     th = np.linspace(0, TAU, 28, False)
     near = np.stack(np.broadcast_arrays(np.cos(th)[None] * .02, np.sin(th)[None] * .02, z[:, None] * .12), -1)
     r = radius(z)[:, None] * (1 + .030 * (noise(near, 60) - .5)) + .0012 * (noise(near + 5, 25) - .5)
@@ -57,7 +57,7 @@ def pole(wood, iron, brass, brown, leather, cord):
                 cord.tube(np.vstack([q, q[:1]]), [.0021, .0021], sides=7, step=.003, ridge=.2)
     # The winding: tarred hair, packed tight like the seeds of a bulrush.
     low, high = WOUND
-    n, m = 320, 150
+    n, m = 240, 110
     s, th = np.linspace(low, high, n), np.linspace(0, TAU, m, False)
     x = (s - low) / (high - low)
     r = .0160 + .0215 * np.clip(1 - np.abs(2 * x - 1) ** 7, 0, 1) ** .55

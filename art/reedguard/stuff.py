@@ -21,10 +21,11 @@ def shifted(s, pos, seed):
     return s.node("VectorMath", {0: pos, 1: (seed * 3.7, seed * 1.9, seed)}, operation="ADD").outputs[0]
 
 
-def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False, much=1.4, deep=.75, seed=0.):
+def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False, much=1.4, deep=.75, seed=0., silt=0.):
     """Linen or wool. `flow` has metres across, down, and to the nearest edge. `hem` is what
     colours its border has, between gold cords, and `line` those of the reeds on it. `wax` keeps
-    the water out: it shines a little, and turns pale where it has been folded."""
+    the water out: it shines a little, and turns pale where it has been folded. `silt` is how far
+    up from its edge the river has left its mud."""
     s = Shader(name)
     x, y, edge = split(s, "flow")
     pos = s.geometry("Position")
@@ -60,6 +61,12 @@ def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False,
     if level:
         c = soaked(s, at, c, level, much)
         c = soaked(s, shifted(s, pos, seed + 5), c, level + .09, much * .5)
+    if silt:
+        lumps, runs = s.noise(at, 13, 8, rough=.68), s.noise(at, 26, 5, (1, 1, .12))
+        up = s.math("SUBTRACT", s.math("DIVIDE", edge, silt), s.math("MULTIPLY", s.math("SUBTRACT", lumps, .5), 3.2))
+        mud = s.math("MULTIPLY", s.ramp(up, (.05, 1.), (1.1, 0.)), s.ramp(fine, (.30, .55), (.60, 1.)))
+        c = s.mix(s.math("MULTIPLY", mud, .72), c, s.mix(lumps, (.052, .041, .027), (.190, .155, .104)))
+        c = s.mix(s.math("MULTIPLY", s.ramp(runs, (.52, 0.), (.70, .55)), s.ramp(s.math("DIVIDE", edge, silt), (.4, 1.), (3.6, 0.))), c, (.42, .34, .23), "MULTIPLY")
     c = s.mix(s.ramp(s.cavity(.030), (.10, deep), (.80, 0.)), c, tuple(t * .20 for t in tones[0]))
     r = s.ramp(s.noise(at, 14, 6), (.35, .42), (.70, .66)) if wax else (.90, .90, .90)
     s.set(Base_Color=c, Roughness=s.mix(gold, r, (.45,) * 3) if hem else (r if wax else .90), Specular_IOR_Level=.38 if wax else .22, Sheen_Weight=.06 if wax else .18, Sheen_Roughness=.5)
@@ -256,10 +263,11 @@ LINEN = ((.330, .285, .200), (.520, .465, .350))
 HIDE = ((.036, .021, .012), (.092, .052, .028))
 MAKE = {
     **matter.MAKE,
-    "Skirt": lambda: woven("Skirt", IVORY, (.700, .655, .550), .660, TEAL, (.560, .500, .375), wide=.062, seed=1.),
+    "Skirt": lambda: woven("Skirt", IVORY, (.700, .655, .550), .760, TEAL, (.560, .500, .375), wide=.062, much=2.4, seed=1., silt=.120),
     "Sleeve": lambda: woven("Sleeve", LINEN, (.640, .590, .480), None, seed=2.),
+    "OldLinen": lambda: woven("OldLinen", ((.180, .140, .085), (.300, .245, .160)), (.480, .420, .310), None, seed=8.),
     "Collar": lambda: woven("Collar", TEAL, (.050, .170, .155), None, seed=3.),
-    "Cape": lambda: woven("Cape", ((.0030, .040, .043), (.0070, .080, .082)), (.060, .200, .190), 1.02, IVORY, None, wide=.026, wax=True, much=.8, seed=4.),
+    "Cape": lambda: woven("Cape", ((.0030, .040, .043), (.0070, .080, .082)), (.060, .200, .190), 1.02, IVORY, None, wide=.026, wax=True, much=.8, seed=4., silt=.050),
     "Cowl": lambda: woven("Cowl", ((.0030, .040, .043), (.0070, .080, .082)), (.060, .200, .190), None, wax=True, seed=4.),
     "TealCloth": lambda: woven("TealCloth", TEAL, (.050, .170, .155), None, seed=6.),
     "Linen": lambda: muddy_wraps(),
@@ -277,6 +285,7 @@ MAKE = {
     "Bulrush": bulrush,
     "BadgeDark": lambda: flat("BadgeDark", (.050, .022, .010), (.120, .060, .026), .6),
     "Steel": lambda: steel("Steel", (.52, .54, .56), (.28, .50), .55),
+    "Dull": lambda: steel("Dull", (.26, .255, .25), (.42, .62), .70),
     "Plate": lambda: steel("Plate", (.68, .71, .73), (.24, .42), .20),
     "Point": lambda: steel("Point", (.58, .60, .62), (.28, .46), .30, along=True),
     "Lead": lambda: steel("Lead", (.20, .21, .22), (.50, .70), 0.),

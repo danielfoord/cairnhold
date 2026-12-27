@@ -3,6 +3,7 @@ The cloth is simulated. The way it is made started from the Bridgeward's `coat.p
 
 import numpy as np
 
+import leafshield
 import stance as S
 from cloth import Drum, Solid, drape, finer, outside, rumple, smooth, soft_folds
 from kit import TAU, carve, noise, rod, say, settle, slope, smax, spline, unit
@@ -29,14 +30,6 @@ def dressed(p):
     return d
 
 
-def behind_shield(p, gap):
-    """Keeps cloth from going through the shield."""
-    import leafshield as L
-    q = L.local(p)
-    over = (np.abs(q[..., 0]) < L.half(q[..., 1]) + .02) & (np.abs(q[..., 1]) < L.H) & (q[..., 2] > -.16)
-    return p - S.SHIELD_OUT * (over * np.maximum(q[..., 2] - L.dish(q[..., 0], q[..., 1]) + L.THICK + gap, 0))[..., None]
-
-
 def solid_body():
     return Solid(dressed, (-.62, -.36, .30), (.62, .46, 1.62), .008)
 
@@ -61,7 +54,7 @@ def sleeves(parts, solid):
         p = rumple(p, True, .11, .040, .0042, .4 + .6 * t, lean=3. * s, seed=2 + s)
         p = smooth(p, True, 1)
         if s == -1:
-            p = behind_shield(p, .006)
+            p = leafshield.keep_behind(p, .006)
         sheet(part, p, outward(p, True, p.mean(1, keepdims=True)), .0024, True, back=False)
     say("sleeves")
 
@@ -93,7 +86,7 @@ def bracers(leathers, laces, brass):
             return smax(ends, (np.abs(turn) - 2.80 - .10 * np.sin(t * 9)) * .042, .006)
 
         middle = a + way * S.LOWER * .62
-        carve(middle - .13, middle + .13, .0016, lambda p: smax(np.abs(shell(p)) - .0017, edge(p), .0014), leathers[s])
+        carve(middle - .13, middle + .13, .0019, lambda p: smax(np.abs(shell(p)) - .0018, edge(p), .0014), leathers[s])
         plain = lambda p: S.forearm(p, s) - .0085 - .0070 * (1 - ramp(place(p)[0], .34, .55)) - .0030 * ramp(place(p)[0], .84, .93)
         spot = lambda t, turn: settle(plain, a + way * S.LOWER * t + (back * np.cos(turn) + side * np.sin(turn)) * .05, .0030, 8)
         steps = np.linspace(.42, .84, 7)
@@ -114,7 +107,18 @@ def bracers(leathers, laces, brass):
 LONG, BAND, SPLIT = .440, .058, -.42
 
 
-def skirts(part, legs):
+def mend(patch, thread, p, out, top, low, left, right, off):
+    """A piece of other cloth sewn over a hole."""
+    q, n = p[top:low, left:right], out[top:low, left:right]
+    q = q + n * off
+    x, y = lengths(q)
+    edge = np.minimum(np.minimum(x, x[:, -1:] - x), y[-1:] - y)
+    sheet(patch, q, n, .0022, False, np.stack([x, y, np.minimum(edge, y)], -1))
+    ring = lambda g: np.concatenate([g[2, 2:-2], g[2:-2, -3], g[-3, -3:1:-1], g[-3:1:-1, 2]])
+    sew(thread, ring(q) + ring(n) * .0016, ring(n), .0110, .0011, 2.)
+
+
+def skirts(part, legs, patch, thread):
     """Heavy linen that falls to the knee, open in front of the right thigh and behind the
     left. `flow` ends with how far it is to the edge. Gives back its points."""
     columns, rows = 240, 62
@@ -145,7 +149,10 @@ def skirts(part, legs):
         slit = np.minimum(x, x[:, -1:] - x) + np.maximum(.105 - y, 0) * 3
         edge = np.minimum(y[-1:] - y, slit * 2.6)
         flow = np.stack([x.mean(0)[None].repeat(len(q), 0), y, edge], -1)
-        sheet(part, q, outward(q, False, at(*S.WAIST, .8)), .0052, False, flow)
+        out = outward(q, False, at(*S.WAIST, .8))
+        sheet(part, q, out, .0052, False, flow)
+        if not cloud:
+            mend(patch, thread, q, out, 66, 88, 26, 54, .0034)
         cloud.append(q.reshape(-1, 3))
     say("skirts")
     return np.concatenate(cloud)
@@ -174,7 +181,7 @@ def coat(horn, steel, brass, base, cloud):
     p = coat_grid(cloud)
     out = unit(outward(smooth(p, True, 6), True, p.mean(1, keepdims=True)) * [1, 1, .4])
     sheet(base, p[::3, ::3], out[::3, ::3], .0016, True, back=False)
-    n = scales(horn, p, out, rows=slice(0, -1), others=[(steel, .035), (brass, .010)], first=.004)
+    n = scales(horn, p, out, rows=slice(0, -1), others=[(steel, .022), (brass, .008)], first=.004)
     n += scales(brass, p, out, rows=slice(-1, None), first=.004)
     say(f"{n} scales on the coat")
 
@@ -228,22 +235,22 @@ def collar(part, cord):
     for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0240), (1.556, .0250), (1.515, .0225), (1.475, .0190)):
         front = np.clip(np.sin(turn), 0, 1)
         rows.append(around(neck, middle, z - .036 * front, turn, off + .004 * front))
-    p = finer(np.array(rows), False, 2)
+    p = finer(np.array(rows), False, 1)
     p = p + (noise(p, 40)[..., None] - .5) * .003
     out = outward(p, False, at(-.008, -.020, 1.53))
     x = lengths(p)[0]
     ridge = np.abs(np.sin(x / .0165 * np.pi)) ** .5
     outer = ramp(np.arange(len(p)) / len(p), .55, .70)[:, None]
     sheet(part, p + out * ((ridge - .5) * .0034 * outer)[..., None], out, .0030)
-    for i in (26, 30, 34):
-        a, b = p[i, 3], p[i, -4]
-        n = unit(out[i, 3] + out[i, -4])
+    for i in (13, 15, 17):
+        a, b = p[i, 2], p[i, -3]
+        n = unit(out[i, 2] + out[i, -3])
         cord.tube([a - n * .002, a + n * .0045, (a + b) / 2 + n * .0070, b + n * .0045, b - n * .002], [.0020, .0022, .0022, .0022, .0020], sides=8, step=.002, ridge=.25)
 
 
 # --- The cape ----------------------------------------------------------------------
 
-def cape(part, cowl, brass, cord, solid):
+def cape(part, cowl, brass, cord, patch, thread, solid):
     """Waxed cloth to the small of the back, pinned below both collar bones, so that the chest
     and the arms stay free."""
     columns, rows = 210, 64
@@ -277,16 +284,21 @@ def cape(part, cowl, brass, cord, solid):
     start = np.where(held[..., None] > 0, start, outside(start, solid, .040, 2))
     p = drape(start, rest, held, solid, .042, closed=False, steps=280, rounds=18, stiff=.07, weight=9., grip=.30)
     p = finer(smooth(p, False, 1), False)
-    for _ in range(40):  # Its weight pulls out what lies across it, and leaves the folds that go down.
+    for _ in range(220):  # Its weight pulls out what lies across it, and leaves the folds that go down.
         p[3:-1] = p[3:-1] * .4 + (p[2:-2] + p[4:]) * .3
-    p = rumple(p, False, .40, .050, .0050, ramp(np.linspace(0, 1, len(p)), .15, .6)[:, None], lean=.1, seed=6)
-    p = rumple(p, False, .16, .026, .0009, .6, lean=.8, seed=16)  # Wax makes it crease.
-    p = behind_shield(outside(smooth(p, False, 1), solid, .041), .012)
+    a, t = np.interp(np.linspace(0, 1, p.shape[1]), np.linspace(0, 1, columns), turn), np.linspace(0, 1, len(p))[:, None]
+    deep = np.cos(a * 10.5 + 1.9 * np.sin(a * 1.7 + .5) + .35 * np.sin(t * 4)) + .45 * np.cos(a * 19 + 2.5 * np.sin(a * 2.3 + 2) - .5 * t)
+    deep = (deep - .3 * np.abs(deep)) * .0125 * ramp(t, .12, 1.) ** .8 * ramp(np.abs(a), 2.1, 1.8)
+    p = p + outward(smooth(p, False, 10), False, at(0, -.02, 1.30)) * deep[..., None]
+    p = rumple(p, False, .50, .044, .0026, ramp(t, .15, .6), lean=.1, seed=6)
+    p = rumple(p, False, .14, .024, .0007, .6, lean=.8, seed=16)  # Wax makes it crease.
+    p = leafshield.keep_behind(outside(smooth(p, False, 1), solid, .041), .012)
     x, y = lengths(p)
     edge = np.minimum(np.minimum(x, x[:, -1:] - x), y[-1:] - y)
     flow = np.stack([x.mean(0)[None].repeat(len(p), 0), y, edge], -1)
     out = outward(smooth(p, False, 4), False, at(0, -.02, 1.30))
     sheet(part, p, out, .0034, False, flow)
+    mend(patch, thread, p, out, 82, 109, 246, 288, .0024)
     # A rolled collar.
     turn = np.radians(np.linspace(-124, 124, 180))
     way = np.stack([np.sin(turn), -np.cos(turn), 0 * turn], -1)
@@ -294,7 +306,7 @@ def cape(part, cowl, brass, cord, solid):
     rows = []
     for z, r in ((1.528, .092), (1.548, .0895), (1.566, .0905), (1.577, .0945), (1.580, .1000), (1.574, .1060), (1.560, .1105), (1.543, .1140), (1.531, .1165), (1.526, .1150)):
         rows.append(at(-.007, -.016, z) + way * [r * .97, r, 0] - at(0, 0, 1) * (.058 * front)[:, None])
-    q = finer(np.array(rows), False, 2)
+    q = finer(np.array(rows), False, 1)
     q = q + outward(q, False, at(-.007, -.016, 1.54)) * ((noise(q * [1, 1, 2.], 26) - .5) * .010)[..., None]
     x, y = lengths(q)
     edge = np.minimum(np.minimum(x, x[:, -1:] - x), y[-1:] - y)

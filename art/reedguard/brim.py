@@ -88,7 +88,7 @@ def veins(a, u):
 
 def build(steel, enamel, under, brass, cap, leather):
     dent = lambda p: (noise(p, 23) - .5) * .0024 + .0070 * np.clip(noise(p + 3, 17) - .66, 0, 1) * 1.3
-    carve((-.112, -.140, .024), (.112, .120, .205), .0016, lambda p: smax(smax(bowl(p) + dent(p), -bowl(p, -.0048, True), .0008), FOOT - .010 - p[..., 2], .001), steel)
+    carve((-.112, -.140, .024), (.112, .120, .205), .0018, lambda p: smax(smax(bowl(p) + dent(p), -bowl(p, -.0048, True), .0008), FOOT - .010 - p[..., 2], .001), steel)
     a = np.linspace(0, TAU, 721)[:-1]
     u = np.linspace(0, 1, 46) ** .9
     p = leaf(a[None].repeat(46, 0), u[:, None])

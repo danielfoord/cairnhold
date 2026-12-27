@@ -67,7 +67,7 @@ def belt(leather, brass, pouch):
         lid = smax(np.abs(d - .0026) - .0017, np.maximum(-.024 + .44 * np.abs(q[..., 0]) - q[..., 2], -.014 - q[..., 1]), .002)
         return np.minimum(d + (noise(q * [1, 1, .6], 55) - .5) * .0055, lid)
 
-    carve(p - .095, p + .095, .0019, bag, pouch)
+    carve(p - .095, p + .095, .0024, bag, pouch)
     q = settle(bag, np.array([p + n * .040 - UP * .012]), .0010, 8)
     dome(brass, q[0], n, .0070)
     for e in (-1, 1):

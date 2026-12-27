@@ -1,7 +1,8 @@
 """The shield: tall and narrow like a leaf, ivory with a teal middle, a gold rib and veins.
 
-It hangs from a strap over the right shoulder, and the forearm goes through one loop. The hand reaches just past the front edge, where it holds a cord loop. To thrust, it
-lets go of the loop and takes the pike, and the shield stays where it is.
+It hangs from a strap over the right shoulder, and the forearm goes through one loop.
+The hand reaches almost to the front edge, where it holds a loop of cord. To thrust, it lets go of
+that and takes the pike, and the shield stays where it is.
 
 In its own space: x along the forearm, y up, and z out of its face.
 """
@@ -29,11 +30,18 @@ def half(y, scale=1.):
 def dish(x, y):
     """How far out the face is. It is bent round the arm, with a ridge down the middle."""
     x, y = np.asarray(x, float), np.asarray(y, float)
-    return -.058 * (x / W) ** 2 - .030 * ((y - .1) / H) ** 2 + .0100 * np.exp(-np.abs(x) / .030) - .0035 * np.sin(np.clip(np.abs(x) / W, 0, 1) * np.pi) * np.sin((y + .3 * np.abs(x)) * 21) * .55
+    return -.048 * (x / W) ** 2 - .030 * ((y - .1) / H) ** 2 + .0100 * np.exp(-np.abs(x) / .030) - .0035 * np.sin(np.clip(np.abs(x) / W, 0, 1) * np.pi) * np.sin((y + .3 * np.abs(x)) * 21) * .55
 
 
 def local(p):
     return (np.asarray(p, float) - S.SHIELD) @ FRAME
+
+
+def keep_behind(p, gap):
+    """Moves points of cloth or straps that would go through the shield to behind it."""
+    q = local(p)
+    over = (np.abs(q[..., 0]) < half(q[..., 1]) + .02) & (np.abs(q[..., 1]) < H) & (q[..., 2] > -.16)
+    return p - S.SHIELD_OUT * (over * np.maximum(q[..., 2] - dish(q[..., 0], q[..., 1]) + THICK + gap, 0))[..., None]
 
 
 def outline(n=500, scale=1., inset=0.):
@@ -57,7 +65,7 @@ def in_place(parts):
         move(part, FRAME, S.SHIELD)
 
 
-def panel(part, off, scale=1., rows=420, columns=150, flip=False, k=0.):
+def panel(part, off, scale=1., rows=320, columns=112, flip=False, k=0.):
     """The face or the back, as a grid that narrows with the leaf."""
     y = -(np.cos(np.linspace(.02, np.pi - .02, rows))) * H * scale
     s = np.sin(np.linspace(-np.pi / 2, np.pi / 2, columns))
@@ -84,7 +92,7 @@ def face(part):
     dents = lambda x, y: (noise(np.stack([x, y, 0 * x], -1), 13) - .5) * .0052 - .0075 * np.clip(noise(np.stack([x, y, 0 * x + 4], -1), 9) - .70, 0, 1) * 4
     panel(part, lambda x, y, e: dents(x, y))
     raised = lambda x, y, e: dents(x, y) + .0034 * ramp(e, 0, .0022)
-    panel(part, raised, .60, 330, 110, k=1.)
+    panel(part, raised, .60, 230, 76, k=1.)
     flow = lambda p: np.stack([p[..., 0], p[..., 1], half(p[..., 1]) - np.abs(p[..., 0])], -1)
     # A gold line round the teal.
     line, _ = outline(420, .60)
@@ -106,7 +114,7 @@ def face(part):
 
 
 def build(back, brass, iron, leather, pad, cord):
-    panel(back, lambda x, y, e: -THICK + (noise(np.stack([x * 9, y, 0 * x], -1), 9) - .5) * .0016 - .0010 * np.exp(-((np.abs((x + .3) % .058 - .029)) / .0012) ** 2), .992, 300, 90, True)
+    panel(back, lambda x, y, e: -THICK + (noise(np.stack([x * 9, y, 0 * x], -1), 9) - .5) * .0016 - .0010 * np.exp(-((np.abs((x + .3) % .058 - .029)) / .0012) ** 2), .992, 220, 70, True)
     # The rim is folded over the edge, hammered and nailed.
     line, out = outline(640)
     section = spline(np.array([(-.0190, .0030), (-.0180, .0052), (-.0100, .0064), (-.0020, .0068), (.0040, .0040), (.0052, -.0050), (.0036, -.0150), (-.0040, -.0175), (-.0150, -.0160), (-.0165, -.0135)]), 24)
@@ -173,7 +181,7 @@ def build(back, brass, iron, leather, pad, cord):
         return smax(flat * .06, np.abs(p[..., 2] - behind(p[..., 0], p[..., 1]) + .006) - puff * np.clip(1 - np.clip(flat + 1, 0, 1) ** 6 * .6, .2, 1), .006)
 
     middle = c + way * .040
-    carve((middle[0] - .14, middle[1] - .10, -.085), (middle[0] + .14, middle[1] + .10, .0), .0022, cushion, pad)
+    carve((middle[0] - .14, middle[1] - .10, -.085), (middle[0] + .14, middle[1] + .10, .0), .0028, cushion, pad)
     for x, y in RINGS:  # Where the shoulder strap is fastened.
         z = behind(x, y) - .004
         lathe(iron, (x, y, z + .002), (0, 0, -1), [(-.002, .0170), (.001, .0175), (.004, .0150), (.0045, .0005)], 22)
@@ -182,7 +190,7 @@ def build(back, brass, iron, leather, pad, cord):
     in_place([back, brass, iron, leather, pad, cord])
 
 
-RINGS = [(.120, .330), (-.120, .330)]  # In front, and behind.
+RINGS = [(.112, .325), (-.096, .325)]  # In front, and behind.
 
 
 def ring_at(i):
@@ -216,6 +224,9 @@ def strap(leather, brass, clouds, more=.0040):
         line[1:-1] = inner
         if step > 54:
             line = line + unit(n) * np.maximum(want - S.trunk(line), 0)[:, None]
+    for _ in range(12):
+        line = keep_behind(line, .024)
+        line[1:-1] = line[1:-1] * .5 + (line[:-2] + line[2:]) * .25
     n = unit(np.stack([S.trunk(line + e) - S.trunk(line - e) for e in np.eye(3) * .003], -1))
     n[:34] = n[:34] * np.linspace(0, 1, 34)[:, None] + at(0, 1, .2) * np.linspace(1, 0, 34)[:, None]
     n[-44:] = n[-44:] * np.linspace(1, 0, 44)[:, None] + at(-.3, -1, .1) * np.linspace(0, 1, 44)[:, None]

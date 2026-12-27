@@ -9,7 +9,7 @@ from kit import carve, egg, noise, settle, slope, smax, spline, unit
 from shapes import buckle, dome, outward, plate, ramp, ribbon, rivets, sheet, table
 from stance import at
 
-VOXEL = .0026
+VOXEL = .0028
 
 
 def bottom(p):
@@ -124,7 +124,7 @@ def shoulders(plates, trims):
                 far = np.maximum(np.linalg.norm(q[..., [0, 2]], axis=-1), .06) * np.pi / 180
                 return smax(low_edge(p), (first - a) * far, .004)
 
-            plate(steel, None, c - .235, c + .235, .0026, surface, edge, .0036)
+            plate(steel, None, c - .235, c + .235, .0030, surface, edge, .0036)
             shown = lambda p: (first + (12 if i else 0) - place(p)[1]) * .002
             carve(c - .235, c + .235, .0024, lambda p: smax(np.hypot(surface(p), low_edge(p)) - .0046, shown(p), .002), brass)
             a = np.radians(leaves[i][0] - 16)

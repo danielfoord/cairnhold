@@ -118,8 +118,7 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 12] = [
-    (Faction::Valemark, Role::Builder),
+const LOOKS: [Look; 11] = [
     (Faction::Valemark, Role::Hero),
     (Faction::HollowCourt, Role::Hero),
     (Faction::Valemark, Role::Foot),
@@ -137,6 +136,7 @@ const LOOKS: [Look; 12] = [
 fn modelled(look: Look) -> Option<Kind> {
     match look {
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
+        (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
         (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
         _ => None,
@@ -146,9 +146,7 @@ fn modelled(look: Look) -> Option<Kind> {
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (_, Role::Rider) | (Faction::HollowCourt, Role::Builder) => {
-            unreachable!("they come from model files")
-        }
+        (_, Role::Rider | Role::Builder) => unreachable!("they come from model files"),
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
@@ -764,65 +762,6 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         none,
         skin,
     );
-    if role == Role::Builder {
-        // A straw hat instead, a long apron, and planks across the back.
-        let straw = Vec3::new(0.520, 0.390, 0.150);
-        f.limb(
-            at(0.0, 1.70, 0.0),
-            at(0.0, 1.74, 0.0),
-            [0.270, 0.130],
-            straw,
-        );
-        f.blob(
-            at(0.0, 1.76, 0.0),
-            Vec3::new(0.120, 0.080, 0.125),
-            none,
-            straw,
-        );
-        f.blob(
-            at(0.0, 1.20, -0.055),
-            Vec3::new(0.180, 0.220, 0.125),
-            none,
-            leather * 1.8,
-        );
-        f.limb(
-            at(0.0, 1.05, -0.045),
-            at(0.0, 0.50, -0.070),
-            [0.160, 0.235],
-            leather * 1.8,
-        );
-        for (i, shade) in [1.5, 2.0, 1.7].into_iter().enumerate() {
-            let out = 0.185 + i as f32 * 0.052;
-            let (low, high) = (at(0.42, 0.92, out), at(-0.46, 1.52, out));
-            f.limb(low, high, [0.050, 0.050], wood * shade);
-        }
-        f.limb(
-            at(0.215, 1.40, 0.0),
-            at(-0.12, 1.02, -0.17),
-            [0.026, 0.026],
-            leather,
-        );
-        // A long mallet in both hands.
-        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.05);
-        let along = Vec3::new(-0.10, 0.80, -0.58).normalize();
-        let low = at(0.20, 0.98, -0.24 + swing);
-        for (side, hand) in [(1.0, low), (-1.0, low + along * 0.30)] {
-            let elbow = at(0.30 * side, 1.12, -0.05);
-            let shoulder = at(0.215 * side, 1.40, 0.0);
-            f.limb(shoulder, elbow, [0.070, 0.055], ivory * 0.85);
-            f.limb(elbow, hand, [0.052, 0.044], skin);
-            f.blob(hand, Vec3::splat(0.052), none, skin);
-        }
-        let head = low + along * 0.86;
-        f.limb(low - along * 0.18, head, [0.024, 0.022], wood);
-        let across = Vec3::new(0.0, 0.58, 0.80).normalize() * 0.17;
-        f.limb(head - across, head + across, [0.090, 0.090], wood * 1.6);
-        for end in [-0.75, 0.75] {
-            let (from, to) = (head + across * (end - 0.1), head + across * (end + 0.1));
-            f.limb(from, to, [0.098, 0.098], steel * 0.7);
-        }
-        return f.build();
-    }
     f.blob(
         at(0.0, 1.705, 0.0),
         Vec3::new(0.205, 0.022, 0.215),
@@ -1299,7 +1238,7 @@ mod tests {
         };
         for (look, gear) in every_figure().filter(|&(_, gear)| gear != Gear::default()) {
             // There is nothing better for these.
-            if matches!(look.1, Role::Crew | Role::Giant | Role::Builder) {
+            if matches!(look.1, Role::Crew | Role::Giant) {
                 continue;
             }
             assert_ne!(

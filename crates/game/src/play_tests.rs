@@ -21,6 +21,7 @@ use crate::{
     ending::{self, EndingPlugin},
     hud::{HudPlugin, SMALLEST, Solid, Tip},
     loading::{Loading, MakeWorld},
+    look::LookPlugin,
     menu::MenuPlugin,
     minimap::{MinimapPlugin, Surface},
     powers::{Aiming, PowerButton, PowersPlugin, Toggle},
@@ -63,6 +64,7 @@ impl Game {
                 SettingsPlugin {
                     settings: Settings::default(),
                 },
+                LookPlugin,
                 BuildingsPlugin { placing: None },
                 CameraPlugin { start: None },
                 SelectionPlugin {

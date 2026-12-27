@@ -5,7 +5,6 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     ui::RelativeCursorPosition,
-    window::PrimaryWindow,
 };
 use cairnhold_sim::{CELL_SIZE, Cell, Destination, Ground, Map, PlayerId, River, View};
 
@@ -233,15 +232,7 @@ fn marks(map: &Map, view: View, selection: &Selection, sight: Option<[Vec2; 4]>)
     canvas.data
 }
 
-fn setup(
-    mut commands: Commands,
-    current: Res<Match>,
-    mut images: ResMut<Assets<Image>>,
-    windows: Query<(), With<PrimaryWindow>>,
-) {
-    if windows.is_empty() {
-        return;
-    }
+fn setup(mut commands: Commands, current: Res<Match>, mut images: ResMut<Assets<Image>>) {
     let (map, view) = (current.0.map(), current.view());
     let coarse = UVec2::new(map.width() as u32, map.height() as u32);
     let fine = coarse * (CELL_SIZE * FINE) as u32;

@@ -98,11 +98,12 @@ fn show_message(mut commands: Commands) {
         },
         BackgroundColor(Color::srgb(0.035, 0.050, 0.050)),
         GlobalZIndex(100),
-        children![(
-            Text::new("Loading..."),
-            TextFont::from_font_size(30.0),
-            TextColor(Color::srgb(0.80, 0.76, 0.64)),
-        )],
+        children![(crate::look::label_in(
+            crate::look::TITLE,
+            "Loading",
+            44.0,
+            crate::look::HEADING
+        ),)],
     ));
 }
 

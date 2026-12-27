@@ -7,7 +7,7 @@ use crate::{
     Match,
     buildings::{GOLD, WARNING},
     loading::loaded,
-    menu::{EDGE, FAINT, PANEL, TEXT, button_look, label},
+    look::{FAINT, Skin, TEXT, TITLE, button_look, label, label_in},
     selection::PLAYER,
 };
 
@@ -105,15 +105,13 @@ fn show(mut commands: Commands, current: Res<Match>, mut shown: Local<bool>) {
     );
     let panel = (
         Node {
-            width: px(520),
+            width: px(560),
             flex_direction: FlexDirection::Column,
             row_gap: px(5),
-            padding: UiRect::all(px(24)),
-            border: UiRect::all(px(1)),
+            padding: UiRect::axes(px(42), px(34)),
             ..default()
         },
-        BackgroundColor(PANEL),
-        BorderColor::all(EDGE),
+        Skin::Slab,
     );
     let row = |panel: &mut ChildSpawnerCommands, cells: [(&str, Color); 3]| {
         panel.spawn(Node::default()).with_children(|row| {
@@ -134,7 +132,7 @@ fn show(mut commands: Commands, current: Res<Match>, mut shown: Local<bool>) {
     let (word, color) = title(ending);
     commands.spawn(screen).with_children(|screen| {
         screen.spawn(panel).with_children(|panel| {
-            panel.spawn(label(word, 34.0, color));
+            panel.spawn(label_in(TITLE, word, 44.0, color));
             panel.spawn(label(&length(sim), 15.0, FAINT));
             let (ours, theirs) = (lines(ours), lines(theirs));
             for ((heading, ours), (_, theirs)) in ours.into_iter().zip(theirs) {

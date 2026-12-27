@@ -13,8 +13,9 @@ use crate::{
     Match,
     builder::Builder,
     hud::Interface,
-    loading::{MakeWorld, loaded},
+    loading::{MakeWorld, loaded, world_made},
     look::label,
+    matches::SetUp,
     menu::Menu,
     models,
     powers::Aiming,
@@ -81,14 +82,14 @@ impl Plugin for BuildingsPlugin {
             .add_observer(pick_idle)
             .add_systems(
                 MakeWorld,
-                (make_looks, (draw_buildings, draw_walls)).chain(),
+                (make_looks, (draw_buildings, draw_walls, add_reason)).chain(),
             )
-            .add_systems(Startup, add_reason)
+            .add_systems(SetUp, |mut placing: ResMut<Placing>| placing.stop())
             .add_systems(
                 Update,
                 (
                     (draw_buildings, draw_walls, draw_rubble, move_grilles)
-                        .run_if(resource_exists::<Looks>),
+                        .run_if(resource_exists::<Looks>.and_then(world_made)),
                     sink,
                 ),
             )

@@ -6,11 +6,14 @@ use bevy::math::{UVec2, Vec2};
 
 use crate::settings::Preset;
 use cairnhold_ai::Skill;
-use cairnhold_sim::{HouseRules, Place};
+use cairnhold_sim::{Faction, HouseRules, Place};
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png [--interface] [--click X,Y]... [--point X,Y]] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--loading] [--ending] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--side valemark|court] [--morale] [--floods]
+usage: cairnhold-game [--title] [--screenshot FILE.png [--interface] [--click X,Y]... [--point X,Y]] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--loading] [--ending] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--side valemark|court] [--morale] [--floods]
 
+Opens the title screen. With any option about a match, that match starts at once.
+
+  --title       the title screen, whatever else is given
   --screenshot  save one picture without opening a window, then quit
   --interface   with --screenshot: the interface too, not only the match
   --click       with --interface: click there first, in pixels. More than one go in turn
@@ -47,6 +50,7 @@ pub struct View {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options {
+    pub title: bool,
     pub screenshot: Option<PathBuf>,
     pub interface: bool,
     pub clicks: Vec<Vec2>,
@@ -67,16 +71,28 @@ pub struct Options {
     pub skip: u32,
     pub size: Option<UVec2>,
     pub level: Option<Skill>,
-    pub place: Place,
-    pub court: bool,
+    pub place: Option<Place>,
+    pub side: Option<Faction>,
     pub rules: HouseRules,
 }
 
 impl Options {
     /// Whether the match is set up to look at something, without an opponent who acts.
     pub fn is_scene(&self) -> bool {
-        let in_valley = self.place == Place::Valley;
+        let in_valley = self.place.unwrap_or_default() == Place::Valley;
         self.bench || self.fight || self.town || self.upgraded || self.reveal && in_valley
+    }
+
+    /// Whether to open the title screen instead of a match.
+    pub fn opens_title(&self) -> bool {
+        // These don't say anything about a match.
+        let others = Self {
+            size: self.size,
+            quality: self.quality,
+            settings: self.settings,
+            ..Self::default()
+        };
+        self.title || *self == others
     }
 
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
@@ -86,6 +102,7 @@ impl Options {
             let mut value = || args.next().ok_or(format!("{flag} needs a value"));
             match flag.as_str() {
                 "--screenshot" => options.screenshot = Some(value()?.into()),
+                "--title" => options.title = true,
                 "--interface" => options.interface = true,
                 "--click" => options.clicks.push(parse_point(&value()?)?),
                 "--point" => options.point = Some(parse_point(&value()?)?),
@@ -117,12 +134,13 @@ impl Options {
                 }
                 "--map" => {
                     let name = value()?;
-                    options.place = Place::parse(&name).ok_or(format!("unknown map: {name}"))?;
+                    let place = Place::parse(&name);
+                    options.place = Some(place.ok_or(format!("unknown map: {name}"))?);
                 }
                 "--side" => {
-                    options.court = match value()?.as_str() {
-                        "valemark" => false,
-                        "court" => true,
+                    options.side = match value()?.as_str() {
+                        "valemark" => Some(Faction::Valemark),
+                        "court" => Some(Faction::HollowCourt),
                         other => return Err(format!("unknown side: {other}")),
                     }
                 }
@@ -142,7 +160,7 @@ impl Options {
             return Err("--click, --point and --loading are only for --interface".into());
         }
         let scene = options.bench || options.fight || options.town || options.upgraded;
-        if scene && options.place != Place::Valley {
+        if scene && options.place.unwrap_or_default() != Place::Valley {
             let scenes = "--bench, --fight, --town and --upgraded";
             return Err(format!("{scenes} are only in the valley"));
         }
@@ -226,9 +244,9 @@ mod tests {
         let level = parse(&["--level", "hard"]).unwrap().level;
         assert_eq!(level, Some(Skill::Hard));
         assert!(parse(&["--level", "unfair"]).is_err());
-        assert_eq!(parse(&[]).unwrap().place, Place::Valley);
+        assert_eq!(parse(&[]).unwrap().place, None);
         let place = parse(&["--map", "highland"]).unwrap().place;
-        assert_eq!(place, Place::Highland);
+        assert_eq!(place, Some(Place::Highland));
         assert!(parse(&["--map", "moon"]).is_err());
         assert!(parse(&["--map", "highland", "--town"]).is_err());
         assert!(
@@ -236,13 +254,33 @@ mod tests {
                 .unwrap()
                 .is_scene()
         );
-        assert!(parse(&["--side", "court"]).unwrap().court);
-        assert!(!parse(&["--side", "valemark"]).unwrap().court);
+        let side = |name| parse(&["--side", name]).unwrap().side;
+        assert_eq!(side("court"), Some(Faction::HollowCourt));
+        assert_eq!(side("valemark"), Some(Faction::Valemark));
         assert!(parse(&["--side", "moon"]).is_err());
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
         let view = parse(&["--view", "1,2,3.5,-4"]).unwrap().view.unwrap();
         assert_eq!((view.east, view.turn), (1.0, -4.0));
+    }
+
+    #[test]
+    fn the_title_opens_unless_a_match_is_asked_for() {
+        for (args, wanted) in [
+            (&[][..], true),
+            (&["--quality", "low", "--size", "1920x1080"], true),
+            (&["--settings"], true),
+            (&["--title", "--screenshot", "a.png", "--interface"], true),
+            (&["--screenshot", "a.png"], false),
+            (&["--map", "valley"], false),
+            (&["--side", "valemark"], false),
+            (&["--level", "medium"], false),
+            (&["--morale"], false),
+            (&["--fight"], false),
+            (&["--bench"], false),
+        ] {
+            assert_eq!(parse(args).unwrap().opens_title(), wanted, "{args:?}");
+        }
     }
 
     #[test]

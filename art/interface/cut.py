@@ -67,6 +67,16 @@ if __name__ == "__main__":
             pixels = shorten(pixels, corner, middle).swapaxes(0, 1)
         write(pixels, f"{out}/{name}.png")
         print(name, pixels.shape)
+    # The slab without its middle, to put around a picture.
+    for side in ("", "-court"):
+        pixels = read(f"{out}/slab{side}.png")
+        rows, columns = np.indices(pixels.shape[:2])
+        down = np.minimum(rows, pixels.shape[0] - 1 - rows)
+        along = np.minimum(columns, pixels.shape[1] - 1 - columns)
+        # Inside its inner edge, except for the stones in the corners.
+        pixels[(np.minimum(down, along) >= 56) & (down + along > 143)] = 0
+        write(pixels, f"{out}/rim{side}.png")
+        print("rim" + side, pixels.shape)
     for name in [name + side for name in WHOLE for side in ("", "-court")]:
         pixels = read(f"{renders}/hud-{name}.png", SIZES.get(name))
         write(pixels, f"{out}/{name}.png")

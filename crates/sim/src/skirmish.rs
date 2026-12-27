@@ -11,7 +11,12 @@ impl Sim {
 
     /// The same in a place of one's choice.
     pub fn skirmish_in(place: Place, seed: u64, factions: [Faction; 2]) -> Self {
-        let mut sim = Self::on_map(seed, Map::of(place, seed));
+        Self::skirmish_on(Map::of(place, seed), seed, factions)
+    }
+
+    /// The same on a map that is there already, so that the seed only decides the rest.
+    pub fn skirmish_on(map: Map, seed: u64, factions: [Faction; 2]) -> Self {
+        let mut sim = Self::on_map(seed, map);
         for (player, faction) in (0..).map(PlayerId).zip(factions) {
             sim.settle(player, faction);
         }

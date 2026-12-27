@@ -20,8 +20,11 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::loading::world_made;
-use crate::sky::{self, Sky};
+use crate::{
+    loading::world_made,
+    matches::Lasting,
+    sky::{self, Sky},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Level {
@@ -242,6 +245,7 @@ fn setup(mut commands: Commands, window: Query<(), With<PrimaryWindow>>) {
         return;
     }
     commands.spawn((
+        Lasting,
         Camera2d,
         Camera {
             order: 1,
@@ -251,6 +255,7 @@ fn setup(mut commands: Commands, window: Query<(), With<PrimaryWindow>>) {
         IsDefaultUiCamera,
     ));
     commands.spawn((
+        Lasting,
         Screen,
         ImageNode::default(),
         Node {
@@ -262,6 +267,7 @@ fn setup(mut commands: Commands, window: Query<(), With<PrimaryWindow>>) {
         GlobalZIndex(-1),
     ));
     commands.spawn((
+        Lasting,
         FrameRate,
         Text::default(),
         TextFont::from_font_size(16.0),

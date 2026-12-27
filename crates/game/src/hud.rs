@@ -20,12 +20,14 @@ use crate::{
     Match,
     buildings::{GOLD, IdleButton, Placing},
     camera::Goal,
-    loading::Awaited,
+    loading::{Awaited, MakeWorld},
     look::{
         self, BOLD, FAINT, HEADING, HEALTHY, HURT, LEARNED, Metal, Picture, Skin, TEXT, TITLE,
         WORK, cover, gauge, label, label_in, metal, picture_button, rim,
     },
-    menu,
+    matches::PerMatch,
+    menu::Page,
+    pages,
     selection::{PLAYER, Selection, idle_builders},
     training::{self, Action, building_where, key_mark, selected},
 };
@@ -199,7 +201,7 @@ impl Plugin for HudPlugin {
         app.add_observer(pick_card)
             .add_observer(pick_group)
             .add_observer(pick_hero)
-            .add_systems(Startup, setup)
+            .add_systems(MakeWorld, setup)
             .add_systems(
                 Update,
                 (
@@ -368,8 +370,8 @@ fn setup(
     };
     commands
         .spawn((
-            menu::Action::Toggle,
-            About(Tip::new("Settings", "Key: F10.")),
+            pages::Action::Go(Page::Pause),
+            About(Tip::new("Menu", "Key: F10.")),
             picture_button(burger),
             above,
         ))
@@ -578,7 +580,7 @@ fn show_tip(
     current: Res<Match>,
     tip: Single<&mut Visibility, With<TipBox>>,
     mut parts: Query<(&TipPart, &mut Text, &mut Node)>,
-    mut shown: Local<Option<Tip>>,
+    mut shown: PerMatch<Option<Tip>>,
 ) {
     let mut pointed = buttons.iter().filter(|(hovered, ..)| hovered.get());
     let about = pointed.find(|(.., visible)| visible.get());
@@ -591,6 +593,7 @@ fn show_tip(
     {
         about = about_place(&current.0, ray);
     }
+    let shown = shown.get();
     if *shown == about {
         return;
     }
@@ -774,11 +777,12 @@ fn show_selection(
     name: Single<&Children, With<Name>>,
     middle: Single<Entity, With<Middle>>,
     mut texts: Query<&mut Text>,
-    mut shown: Local<Option<Shown>>,
+    mut shown: PerMatch<Option<Shown>>,
 ) {
     let sim = &current.0;
     let placing = placing.as_ref().and_then(|placing| placing.kind());
     let next = look(sim, &selection, placing);
+    let shown = shown.get();
     if shown.as_ref() == Some(&next) {
         return;
     }
@@ -1116,7 +1120,7 @@ fn show_groups(
     current: Res<Match>,
     selection: Res<Selection>,
     row: Single<Entity, With<GroupRow>>,
-    mut shown: Local<Option<(Vec<(usize, String, bool)>, usize)>>,
+    mut shown: PerMatch<Option<(Vec<(usize, String, bool)>, usize)>>,
 ) {
     let sim = &current.0;
     let groups: Vec<(usize, String, bool)> = selection
@@ -1131,6 +1135,7 @@ fn show_groups(
         })
         .collect();
     let next = (groups, idle_builders(sim).count());
+    let shown = shown.get();
     if shown.as_ref() == Some(&next) {
         return;
     }
@@ -1201,8 +1206,9 @@ fn show_heroes(
     mut commands: Commands,
     current: Res<Match>,
     column: Single<Entity, With<HeroColumn>>,
-    mut shown: Local<Vec<BattalionId>>,
+    mut shown: PerMatch<Vec<BattalionId>>,
 ) {
+    let shown = shown.get();
     let sim = &current.0;
     let own = sim.battalions().iter().filter(|b| b.owner() == PLAYER);
     let heroes: Vec<&Battalion> = own.filter(|b| b.is_hero()).collect();
@@ -1640,6 +1646,7 @@ mod tests {
             .insert_resource(Match(sim))
             .init_resource::<UiScale>()
             .add_plugins(HudPlugin);
+        app.world_mut().run_schedule(MakeWorld);
         app.update();
         let world = app.world_mut();
         let mut cards = world.query::<(Entity, &Card)>();

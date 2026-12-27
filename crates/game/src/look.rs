@@ -46,6 +46,10 @@ fn ending(style: Option<&Style>) -> &'static str {
 pub enum Skin {
     /// The frame of a whole screen.
     Slab,
+    /// The same of a certain side, whoever plays.
+    SlabOf(Faction),
+    /// Only its edge, for around a picture.
+    RimOf(Faction),
     /// Behind what is said about the thing under the pointer.
     Tip,
     Stone,
@@ -57,13 +61,22 @@ pub enum Skin {
 
 impl Skin {
     #[cfg(test)]
-    const ALL: [Self; 5] = [Self::Slab, Self::Tip, Self::Stone, Self::Chosen, Self::Main];
+    const ALL: [Self; 7] = [
+        Self::Slab,
+        Self::SlabOf(Faction::HollowCourt),
+        Self::RimOf(Faction::HollowCourt),
+        Self::Tip,
+        Self::Stone,
+        Self::Chosen,
+        Self::Main,
+    ];
 
     /// The picture's name, how many of its pixels a corner takes, and how large the
     /// corner is shown.
     fn picture(self) -> (&'static str, f32, f32) {
         match self {
-            Self::Slab => ("slab", 88.0, 32.0),
+            Self::Slab | Self::SlabOf(_) => ("slab", 88.0, 32.0),
+            Self::RimOf(_) => ("rim", 88.0, 32.0),
             Self::Tip => ("tip", 60.0, 24.0),
             Self::Stone => ("stone-dark", 32.0, 9.0),
             Self::Chosen => ("stone-teal", 32.0, 9.0),
@@ -72,8 +85,11 @@ impl Skin {
     }
 
     fn path(self, style: Option<&Style>) -> String {
-        let own = matches!(self, Self::Slab | Self::Tip);
-        let side = if own { ending(style) } else { "" };
+        let side = match self {
+            Self::Slab | Self::Tip => ending(style),
+            Self::SlabOf(side) | Self::RimOf(side) => ending(Some(&Style(side))),
+            Self::Stone | Self::Chosen | Self::Main => "",
+        };
         format!("interface/{}{side}.png", self.picture().0)
     }
 }
@@ -102,7 +118,10 @@ impl Plugin for LookPlugin {
         app.init_resource::<Unread>()
             .add_observer(dress)
             .add_observer(hang)
-            .add_systems(Update, (light_buttons, light_pictures, add_sizes));
+            .add_systems(
+                Update,
+                (light_buttons, light_pictures, add_sizes, change_style),
+            );
     }
 }
 
@@ -144,7 +163,9 @@ enum Kind {
     /// Each side has its own.
     Frame,
     Icon,
-    Logo,
+    /// With parts to see through.
+    Sign,
+    Scene,
 }
 
 /// A picture that fills its node.
@@ -157,29 +178,35 @@ pub struct Picture {
 }
 
 impl Picture {
-    pub fn logo() -> Self {
+    fn of(name: &str, kind: Kind) -> Self {
         Self {
-            name: "logo".into(),
-            kind: Kind::Logo,
+            name: name.into(),
+            kind,
             shade: Color::WHITE,
         }
     }
 
+    pub fn logo() -> Self {
+        Self::sign("logo")
+    }
+
+    /// A picture that is the same for both sides.
+    pub fn sign(name: &str) -> Self {
+        Self::of(name, Kind::Sign)
+    }
+
+    /// The same without anything to see through.
+    pub fn scene(name: &str) -> Self {
+        Self::of(name, Kind::Scene)
+    }
+
     pub fn frame(name: &str) -> Self {
-        Self {
-            name: name.into(),
-            kind: Kind::Frame,
-            shade: Color::WHITE,
-        }
+        Self::of(name, Kind::Frame)
     }
 
     /// The small picture of a unit, a building, an order or a power.
     pub fn icon(name: &str) -> Self {
-        Self {
-            name: name.into(),
-            kind: Kind::Icon,
-            shade: Color::WHITE,
-        }
+        Self::of(name, Kind::Icon)
     }
 
     fn path(&self, style: Option<&Style>) -> String {
@@ -187,7 +214,8 @@ impl Picture {
         match self.kind {
             Kind::Frame => format!("interface/{name}{}.png", ending(style)),
             Kind::Icon => format!("interface/icons/{name}.jpg"),
-            Kind::Logo => format!("interface/{name}.png"),
+            Kind::Sign => format!("interface/{name}.png"),
+            Kind::Scene => format!("interface/{name}.jpg"),
         }
     }
 
@@ -221,11 +249,16 @@ pub fn keep_icons<'a>(
     awaited
         .0
         .extend(icons.iter().map(|icon| icon.clone().untyped()));
-    commands.queue({
-        let icons = icons.clone();
-        move |world: &mut World| world.resource_mut::<Unread>().0.extend(icons)
+    commands.queue(|world: &mut World| {
+        // Once for all matches.
+        if !world.contains_resource::<Icons>() {
+            world
+                .resource_mut::<Unread>()
+                .0
+                .extend(icons.iter().cloned());
+            world.insert_resource(Icons(icons));
+        }
     });
-    commands.insert_resource(Icons(icons));
 }
 
 /// Shows the picture on whatever gets one.
@@ -257,6 +290,17 @@ fn hang(
         visual_box: VisualBox::BorderBox,
         ..default()
     });
+}
+
+/// The frames that stay from match to match follow the player's side.
+fn change_style(style: Option<Res<Style>>, skins: Query<(Entity, &Skin)>, mut commands: Commands) {
+    if style.is_some_and(|style| style.is_changed()) {
+        for (part, skin) in &skins {
+            if matches!(skin, Skin::Slab | Skin::Tip) {
+                commands.entity(part).insert(*skin);
+            }
+        }
+    }
 }
 
 /// Pictures are larger than they show, except in the largest windows. Smaller sizes keep
@@ -343,6 +387,15 @@ pub fn gauge(
 
 /// The lit edge that lies over a small picture.
 pub fn rim() -> impl Bundle {
+    lit_rim(1.0)
+}
+
+/// The same for a large picture, on which the light of a small one would be glaring.
+pub fn soft_rim() -> impl Bundle {
+    lit_rim(0.2)
+}
+
+fn lit_rim(strength: f32) -> impl Bundle {
     (
         cover(),
         BorderColor {
@@ -353,7 +406,7 @@ pub fn rim() -> impl Bundle {
             ColorStop::percent(Color::NONE, 68.0),
             ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.55), 100.0),
         ])),
-        Shine,
+        Shine(strength),
         BackgroundColor(Color::NONE),
         Pickable::IGNORE,
     )
@@ -432,7 +485,7 @@ fn light_buttons(
 
 /// The light over a picture on a button.
 #[derive(Component)]
-struct Shine;
+struct Shine(f32);
 
 fn shine(hovered: bool, pressed: bool, disabled: bool) -> Color {
     if disabled {
@@ -448,13 +501,14 @@ fn shine(hovered: bool, pressed: bool, disabled: bool) -> Color {
 
 fn light_pictures(
     buttons: Query<(&Hovered, Has<Pressed>, Has<InteractionDisabled>), With<Button>>,
-    mut rims: Query<(&ChildOf, &mut BackgroundColor), With<Shine>>,
+    mut rims: Query<(&ChildOf, &Shine, &mut BackgroundColor)>,
 ) {
-    for (parent, mut color) in &mut rims {
+    for (parent, strength, mut color) in &mut rims {
         let Ok((hovered, pressed, disabled)) = buttons.get(parent.parent()) else {
             continue;
         };
-        let wanted = shine(hovered.get(), pressed, disabled);
+        let light = shine(hovered.get(), pressed, disabled);
+        let wanted = light.with_alpha(light.alpha() * strength.0);
         if color.0 != wanted {
             color.0 = wanted;
         }

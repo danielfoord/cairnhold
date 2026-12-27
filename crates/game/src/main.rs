@@ -11,6 +11,7 @@ mod fog;
 mod hud;
 mod loading;
 mod look;
+mod matches;
 mod menu;
 mod minimap;
 mod mipmaps;
@@ -19,6 +20,7 @@ mod neutral;
 mod noise;
 mod options;
 mod orders;
+mod pages;
 #[cfg(test)]
 mod play_tests;
 mod powers;
@@ -36,10 +38,9 @@ mod walls;
 use std::time::Duration;
 
 use bevy::{camera::visibility::RenderLayers, prelude::*, window::WindowResizeConstraints};
-use cairnhold_ai::{Ai, Skill};
+use cairnhold_ai::Ai;
 use cairnhold_sim::{
-    Command, Destination, Faction, Fx, GameData, Place, PlayerId, Rally, Sim, TICKS_PER_SECOND,
-    Vec2,
+    Command, Destination, Faction, Fx, GameData, PlayerId, Rally, Sim, TICKS_PER_SECOND, Vec2,
 };
 
 use actors::ActorsPlugin;
@@ -52,10 +53,12 @@ use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
 use look::{LookPlugin, Style};
-use menu::MenuPlugin;
+use matches::{Lasting, MatchesPlugin, Terms};
+use menu::{MenuPlugin, Page};
 use minimap::MinimapPlugin;
 use neutral::NeutralPlugin;
 use options::{Options, View};
+use pages::PagesPlugin;
 use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
@@ -75,24 +78,6 @@ const SUN: Vec3 = Vec3::new(-8.0, 6.5, -3.0);
 /// The running match, advanced at a fixed rate whatever the frame rate.
 #[derive(Resource)]
 struct Match(Sim);
-
-/// What was chosen for the match.
-#[derive(Resource)]
-struct Terms {
-    place: Place,
-    skill: Skill,
-}
-
-impl Terms {
-    fn words(&self) -> String {
-        let place = match self.place {
-            Place::Valley => "The valley",
-            Place::Highland => "The highland",
-        };
-        let skill = format!("{:?}", self.skill).to_lowercase();
-        format!("{place}, {skill} enemy")
-    }
-}
 
 /// The players run by the computer.
 #[derive(Resource)]
@@ -115,6 +100,8 @@ fn main() -> AppExit {
     };
 
     let is_scene = options.is_scene();
+    let title = options.opens_title();
+    let terms = Terms::from(&options);
     let windowless = options.bench || options.screenshot.is_some();
     let mut settings = if windowless {
         // The same picture on every computer.
@@ -163,18 +150,17 @@ fn main() -> AppExit {
             ..default()
         }));
     }
-    let mut opponents = if is_scene {
+    let mut opponents = if is_scene || title {
         Vec::new()
     } else {
         vec![Ai::new(PlayerId(1), options.level.unwrap_or_default())]
     };
-    app.insert_resource(Terms {
-        place: options.place,
-        skill: options.level.unwrap_or_default(),
-    });
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-        .insert_resource(Match(if options.bench {
+        .insert_resource(Match(if title {
+            // Nobody is in it, and nothing shows it.
+            Sim::new(0)
+        } else if options.bench {
             bench::marching_armies()
         } else {
             let mut sim = if options.fight {
@@ -182,11 +168,7 @@ fn main() -> AppExit {
             } else if is_scene {
                 first_match()
             } else {
-                let mut sides = [Faction::Valemark, Faction::HollowCourt];
-                if options.court {
-                    sides.reverse();
-                }
-                Sim::skirmish_in(options.place, 0, sides)
+                terms.sim(0)
             };
             sim = sim.with(options.rules);
             if is_scene {
@@ -222,16 +204,19 @@ fn main() -> AppExit {
             sim
         }))
         .insert_resource(Opponents(opponents))
-        .insert_resource(Style(if options.court && !is_scene {
-            Faction::HollowCourt
-        } else {
+        .insert_resource(Style(if is_scene {
             Faction::Valemark
+        } else {
+            terms.side
         }))
+        .insert_resource(terms)
         .add_plugins((
             (
                 LoadingPlugin {
                     stay: options.loading,
+                    title,
                 },
+                MatchesPlugin,
                 LookPlugin,
             ),
             SettingsPlugin { settings },
@@ -266,10 +251,12 @@ fn main() -> AppExit {
     if !windowless || options.interface {
         app.add_plugins((
             MenuPlugin {
-                open: options.settings,
+                page: if title { Page::Title } else { Page::None },
+                settings: options.settings,
                 // Graphics for one run only aren't kept.
                 save: options.quality.is_none() && !windowless,
             },
+            PagesPlugin,
             HudPlugin,
             EndingPlugin,
             MinimapPlugin,
@@ -419,6 +406,7 @@ fn step_match(mut current: ResMut<Match>, mut opponents: ResMut<Opponents>) {
 fn spawn_light(mut commands: Commands) {
     // The settings say which shadows it casts.
     commands.spawn((
+        Lasting,
         DirectionalLight {
             color: Color::srgb(1.0, 0.86, 0.68),
             illuminance: 12_500.0,

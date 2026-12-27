@@ -1,7 +1,11 @@
 //! Plays with a pointer, in a window that isn't shown: real layout, hovering and clicks.
 
 use bevy::{
-    input::{ButtonState, mouse::MouseButtonInput},
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput, NativeKey},
+        mouse::MouseButtonInput,
+    },
     prelude::*,
     render::{
         RenderPlugin,
@@ -12,7 +16,8 @@ use bevy::{
     window::{CursorMoved, PrimaryWindow, WindowEvent},
     winit::WinitPlugin,
 };
-use cairnhold_sim::{BattalionId, BuildingId, PlayerId, Rally, Sim, Stance};
+use cairnhold_ai::Skill;
+use cairnhold_sim::{BattalionId, BuildingId, Faction, Place, PlayerId, Rally, Sim, Stance};
 
 use crate::{
     Match,
@@ -20,10 +25,12 @@ use crate::{
     camera::{CameraPlugin, Goal},
     ending::{self, EndingPlugin},
     hud::{HudPlugin, Measure, Middle, Name, SMALLEST, Solid, TipBox},
-    loading::{Loading, MakeWorld},
-    look::LookPlugin,
-    menu::{self, MenuPlugin},
+    loading::{self, Loading, MakeWorld},
+    look::{LookPlugin, Picture},
+    matches::{MatchesPlugin, Terms},
+    menu::{self, Menu, MenuPlugin, Page},
     minimap::{MinimapPlugin, Surface},
+    pages::{self, PagesPlugin},
     powers::{Act, Aiming, PowerButton, PowersPlugin, Toggle},
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
@@ -64,7 +71,7 @@ impl Game {
                 SettingsPlugin {
                     settings: Settings::default(),
                 },
-                LookPlugin,
+                (LookPlugin, MatchesPlugin, PagesPlugin),
                 BuildingsPlugin { placing: None },
                 CameraPlugin { start: None },
                 SelectionPlugin {
@@ -73,7 +80,8 @@ impl Game {
                 },
                 TrainingPlugin,
                 MenuPlugin {
-                    open: false,
+                    page: Page::None,
+                    settings: false,
                     save: false,
                 },
                 HudPlugin,
@@ -173,6 +181,59 @@ impl Game {
             .iter()
             .find(|(button, _)| world.get::<Action>(*button) == Some(wanted));
         found.unwrap_or_else(|| panic!("no {wanted:?}")).1.center()
+    }
+
+    /// Clicks the button that does this.
+    fn press<A: Component + PartialEq + std::fmt::Debug>(&mut self, wanted: &A) {
+        let all = self.places::<A>();
+        let world = self.0.world();
+        let is_it = |place: &&(Entity, Rect)| world.get::<A>(place.0) == Some(wanted);
+        let found = all.iter().find(is_it);
+        let at = found
+            .unwrap_or_else(|| panic!("no button for {wanted:?}"))
+            .1;
+        self.click(at.center(), MouseButton::Left);
+    }
+
+    fn hit(&mut self, key: KeyCode) {
+        let (window, _) = self.window();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let input = KeyboardInput {
+                key_code: key,
+                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                state,
+                text: None,
+                repeat: false,
+                window,
+            };
+            self.0.world_mut().write_message(input);
+            self.0.update();
+        }
+        self.wait();
+    }
+
+    fn page(&self) -> Page {
+        self.0.world().resource::<Menu>().page()
+    }
+
+    /// Goes on until the open page shows, once its pictures have been read.
+    fn turn_page(&mut self) {
+        let start = std::time::Instant::now();
+        while self.places::<pages::Action>().is_empty() {
+            let waited = start.elapsed().as_secs();
+            assert!(waited < 60, "{:?} doesn't show", self.page());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.0.update();
+        }
+        self.wait();
+    }
+
+    /// Goes on until the match that was just started can be played.
+    fn load(&mut self) {
+        assert_eq!(*self.0.world().resource::<Loading>(), Loading::Message);
+        self.0.world_mut().run_schedule(MakeWorld);
+        loading::finish(self.0.world_mut());
+        self.wait();
     }
 
     fn select(&mut self, battalions: &[BattalionId], building: Option<BuildingId>) {
@@ -280,9 +341,9 @@ fn check_buttons<A: Component>(game: &mut Game, case: &str) {
 fn the_settings_screen_fits_and_works_with_clicks() {
     for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
         let mut game = Game::new(crate::first_match(), size);
-        let toggles = game.places::<menu::Action>();
-        assert_eq!(toggles.len(), 1, "closed at first");
-        game.click(toggles[0].1.center(), MouseButton::Left);
+        assert!(game.places::<menu::Action>().is_empty(), "closed at first");
+        game.press(&pages::Action::Go(Page::Pause));
+        game.press(&menu::Action::Settings);
         check_buttons::<menu::Action>(&mut game, &format!("{size}"));
         let find = |game: &mut Game, wanted: menu::Action| {
             let all = game.places::<menu::Action>();
@@ -715,7 +776,7 @@ fn a_match_ends_with_a_summary() {
         }
         let window = Rect::from_corners(Vec2::ZERO, SMALLEST);
         let buttons = game.places::<ending::Action>();
-        assert_eq!(buttons.len(), 2);
+        assert_eq!(buttons.len(), 3);
         check_buttons::<ending::Action>(&mut game, word);
         for (_, place) in &buttons {
             assert_eq!(window.union(*place), window, "{place:?} is cut off");
@@ -729,4 +790,131 @@ fn a_match_ends_with_a_summary() {
         assert!(game.places::<ending::Action>().is_empty(), "still open");
         assert!(!words(&mut game).iter().any(|text| text == word));
     }
+}
+
+/// Each thing of the interface: its place and its words, in a fixed order.
+fn everything(game: &mut Game) -> Vec<String> {
+    let texts = game.places::<Text>();
+    let world = game.0.world();
+    let words = |text: Entity| world.get::<Text>(text).unwrap().0.clone();
+    let mut all: Vec<String> = texts
+        .iter()
+        .map(|(text, place)| format!("{:?} {}", place, words(*text)))
+        .collect();
+    let pictures = game.places::<Picture>();
+    let world = game.0.world();
+    all.extend(pictures.iter().map(|(picture, place)| {
+        let picture = world.get::<Picture>(*picture).unwrap();
+        format!("{place:?} {picture:?}")
+    }));
+    all.sort();
+    all
+}
+
+#[test]
+fn a_match_is_chosen_played_and_left() {
+    for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
+        let mut game = Game::new(Sim::new(0), size);
+        crate::matches::leave(game.0.world_mut());
+        game.0.world_mut().resource_mut::<Menu>().go(Page::Title);
+        game.turn_page();
+        check_buttons::<pages::Action>(&mut game, "title");
+        game.press(&pages::Action::Go(Page::NewMatch));
+        game.turn_page();
+        check_buttons::<pages::Action>(&mut game, "new match");
+        for choice in [
+            pages::Action::Side(Faction::HollowCourt),
+            pages::Action::Place(Place::Highland),
+            pages::Action::Skill(Skill::Hard),
+            pages::Action::Morale,
+        ] {
+            game.press(&choice);
+        }
+        game.press(&pages::Action::Begin);
+        game.load();
+        let sim = game.sim();
+        assert_eq!(sim.player(PLAYER).unwrap().faction, Faction::HollowCourt);
+        assert_eq!(sim.map().place(), Place::Highland);
+        assert!(sim.house_rules().morale && !sim.house_rules().floods);
+        assert_eq!(game.0.world().resource::<Terms>().skill, Skill::Hard);
+        assert_eq!(game.page(), Page::None);
+        assert!(!game.0.world().resource::<Time<Virtual>>().is_paused());
+
+        game.press(&pages::Action::Go(Page::Pause));
+        check_buttons::<pages::Action>(&mut game, "pause");
+        assert!(game.0.world().resource::<Time<Virtual>>().is_paused());
+        game.press(&pages::Action::Go(Page::Title));
+        assert_eq!(*game.0.world().resource::<Loading>(), Loading::Title);
+        game.turn_page();
+        assert!(game.places::<Solid>().is_empty(), "parts of the match stay");
+        assert!(!game.places::<pages::Action>().is_empty());
+    }
+}
+
+#[test]
+fn the_next_match_starts_like_the_first() {
+    let begin = |game: &mut Game| {
+        crate::matches::begin(game.0.world_mut(), Terms::default(), 5);
+        game.load();
+    };
+    let mut game = Game::new(Sim::new(0), SMALLEST);
+    begin(&mut game);
+    let first = everything(&mut game);
+    let camera = game.0.world().resource::<Goal>().at();
+    // Leaves something behind of all that a player can do.
+    let sim = game.sim();
+    let own = sim.battalions().iter().find(|b| b.owner() == PLAYER);
+    let own = own.unwrap().id();
+    let hall = own_building(sim, "bridgehold");
+    game.select(&[own], None);
+    game.hit(KeyCode::KeyP);
+    game.select(&[], Some(hall));
+    game.wait();
+    assert_ne!(everything(&mut game), first);
+    let map = game.sim().map().clone();
+    let world = game.0.world_mut();
+    world.resource_mut::<Goal>().look_at(Vec2::ZERO, &map);
+    world
+        .resource_mut::<Match>()
+        .0
+        .order(PLAYER, cairnhold_sim::Command::Surrender);
+    world.resource_mut::<Match>().0.step();
+    game.wait();
+    let again = ending::Action::Again;
+    game.hit(KeyCode::KeyP);
+    game.press(&again);
+    game.load();
+    assert_eq!(everything(&mut game), first);
+    assert_eq!(game.0.world().resource::<Goal>().at(), camera);
+    assert!(game.0.world().resource::<Selection>().is_empty());
+
+    // The same building has to show again, though it was the last thing shown.
+    let hall = own_building(game.sim(), "bridgehold");
+    game.select(&[], Some(hall));
+    game.wait();
+    assert_ne!(everything(&mut game), first);
+}
+
+#[test]
+fn escape_ends_what_is_done_before_it_opens_the_menu() {
+    let mut game = Game::new(crate::first_match(), SMALLEST);
+    let own = game.sim().battalions()[0].id();
+    game.select(&[own], None);
+    game.hit(KeyCode::Escape);
+    assert!(game.0.world().resource::<Selection>().is_empty());
+    assert_eq!(game.page(), Page::None);
+    game.hit(KeyCode::Escape);
+    assert_eq!(game.page(), Page::Pause);
+
+    // F10 opens it at any time, and closing it leaves the selection alone.
+    game.hit(KeyCode::Escape);
+    game.select(&[own], None);
+    game.hit(KeyCode::F10);
+    assert_eq!(game.page(), Page::Pause);
+    game.press(&menu::Action::Settings);
+    game.hit(KeyCode::Escape);
+    assert_eq!(game.page(), Page::Pause, "only the settings close");
+    game.hit(KeyCode::Escape);
+    assert_eq!(game.page(), Page::None);
+    assert!(!game.0.world().resource::<Selection>().is_empty());
 }

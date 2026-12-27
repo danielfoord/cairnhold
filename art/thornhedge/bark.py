@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from kit import TAU, carve, noise, rng, smax, unit
-from shapes import SIDES, around, at, groove, pick, rope
+from kit import carve, noise, rng, smax, unit
+from shapes import around, groove, rope
 
 
 def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07, hollow=0., voxel=.0076):

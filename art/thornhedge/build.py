@@ -31,7 +31,7 @@ import woods  # noqa: E402
 from hedge import berries, prickles, spine, sprays  # noqa: E402
 from kit import Part, noise, rng, say, settle, unit  # noqa: E402
 from looks import LOOKS  # noqa: E402
-from shapes import SIDES, at, begin, pick, skin  # noqa: E402
+from shapes import SIDES, at, begin, skin  # noqa: E402
 from stance import stance  # noqa: E402
 
 out, *wanted = sys.argv[sys.argv.index("--") + 1 :]

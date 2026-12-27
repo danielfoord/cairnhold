@@ -3,7 +3,7 @@ binding runs along the top. Everything is seen from the chest, but for the hips.
 
 import numpy as np
 
-from hedge import Core, briars, bundle, lay, prickles, spine
+from hedge import Core, lay, prickles, spine
 from kit import TAU, carve, egg, noise, rng, rod, settle, smin, unit
 from shapes import SIDES, at, groove, pick
 

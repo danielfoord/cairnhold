@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from hedge import Core, briars, bundle, prickles, spine, thorns
-from kit import TAU, carve, egg, noise, rng, rod, smax, smin, unit
+from hedge import Core, briars, bundle, prickles, spine
+from kit import carve, egg, noise, rod, smax, smin, unit
 from shapes import around, at, groove, pick
 from stance import ANKLE, FORE, GRIP, SHIN, STAKE, THIGH, UPPER
 

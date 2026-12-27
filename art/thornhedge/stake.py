@@ -4,9 +4,8 @@ and the right hand is at the origin."""
 import numpy as np
 
 from hedge import prickles, spine
-from kit import TAU, Part, carve, egg, noise, rng, smax, unit
-from shapes import around, at, ball, groove, pick, rope
-from stance import STAKE
+from kit import TAU, carve, noise, rng, unit
+from shapes import around, at, ball, pick, rope
 
 BUTT, NECK_, TIP = -.72, 2.36, 2.88  # Its end, where the point is tied on, and the end of the point.
 

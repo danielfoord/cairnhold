@@ -7,7 +7,7 @@ Seen from where it turns on the neck, looking along +Y.
 import numpy as np
 
 from hedge import lay, prickles, spine
-from kit import TAU, carve, egg, noise, rng, rod, settle, smax, smin, spline, unit
+from kit import carve, egg, rng, rod, smax, smin, spline, unit
 from shapes import SIDES, at, ball, groove, pick
 
 EYE = at(.064, .176, -.030)

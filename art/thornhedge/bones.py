@@ -3,8 +3,8 @@
 import numpy as np
 
 from hedge import lay
-from kit import TAU, carve, egg, noise, rng, rod, settle, smax, smin, spline, unit
-from shapes import around, at, ball, groove, pick
+from kit import TAU, carve, egg, noise, rod, settle, smax, smin, spline, unit
+from shapes import at, ball, pick
 from trunk import body, ring
 
 

@@ -72,6 +72,7 @@ impl Clip {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     Fordlance,
+    Fordwright,
     #[default]
     Rootstag,
     Rootwright,
@@ -111,7 +112,7 @@ struct Textures {
     normal: Option<usize>,
 }
 
-static MODELS: [Model; 3] = [
+static MODELS: [Model; 4] = [
     Model {
         file: "models/fordlance.glb",
         fast: Clip::Gallop,
@@ -142,6 +143,30 @@ static MODELS: [Model; 3] = [
             Clip::Rear,
         ],
         meshes: [[4, 0], [7, 3], [5, 1], [6, 2]],
+        near: Textures {
+            fire: None,
+            normal: Some(2),
+            color: 3,
+            rough: 4,
+        },
+        far: Textures {
+            fire: None,
+            color: 0,
+            rough: 1,
+            normal: None,
+        },
+        fires: &[0.0],
+        metal: 1.0,
+    },
+    Model {
+        file: "models/fordwright.glb",
+        fast: Clip::Run,
+        stride: 3.4,
+        walk: 1.4,
+        clips: &[Clip::Die, Clip::Idle, Clip::Run, Clip::Walk, Clip::Work],
+        blows: &[],
+        lots: &[],
+        meshes: [[1, 0]; 4],
         near: Textures {
             fire: None,
             normal: Some(2),
@@ -635,7 +660,12 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [Kind; MODELS.len()] = [Kind::Fordlance, Kind::Rootstag, Kind::Rootwright];
+    const KINDS: [Kind; MODELS.len()] = [
+        Kind::Fordlance,
+        Kind::Fordwright,
+        Kind::Rootstag,
+        Kind::Rootwright,
+    ];
 
     /// What the file says is in it.
     fn contents(kind: Kind) -> Value {
@@ -766,13 +796,20 @@ mod tests {
                 assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
             }
         }
-        let (kind, script) = (
-            Kind::Rootwright,
-            include_str!("../../../art/rootwright/rig.py"),
-        );
-        let model = kind.model();
-        let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
-        assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
+        for (kind, script) in [
+            (
+                Kind::Fordwright,
+                include_str!("../../../art/fordwright/rig.py"),
+            ),
+            (
+                Kind::Rootwright,
+                include_str!("../../../art/rootwright/rig.py"),
+            ),
+        ] {
+            let model = kind.model();
+            let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
+            assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
+        }
     }
 
     #[test]
@@ -859,17 +896,19 @@ mod tests {
     }
     #[test]
     fn a_builder_hammers_while_at_work_and_only_there() {
-        let model = Kind::Rootwright.model();
-        let choose = |clip, speed, drawn: &Drawn| choose(model, Some(clip), 5.0, 0, drawn, speed);
-        // At any time between two blows, and as one lands.
-        for (struck, wait) in [(0.0, 1.0), (0.5, 0.5), (0.95, 0.05)] {
-            let busy = drawn(struck, Some(wait));
-            assert_eq!(choose(Clip::Idle, 0.0, &busy), Some((Clip::Work, 0.0)));
-            assert_eq!(choose(Clip::Work, 0.0, &busy), None);
+        let calm = drawn(0.5, None);
+        for kind in [Kind::Fordwright, Kind::Rootwright] {
+            let choose =
+                |clip, speed, drawn: &Drawn| choose(kind.model(), Some(clip), 5.0, 0, drawn, speed);
+            // At any time between two blows, and as one lands.
+            for (struck, wait) in [(0.0, 1.0), (0.5, 0.5), (0.95, 0.05)] {
+                let busy = drawn(struck, Some(wait));
+                assert_eq!(choose(Clip::Idle, 0.0, &busy), Some((Clip::Work, 0.0)));
+                assert_eq!(choose(Clip::Work, 0.0, &busy), None);
+            }
+            assert_eq!(choose(Clip::Work, 0.0, &calm), Some((Clip::Idle, 0.0)));
+            assert_eq!(choose(Clip::Work, 6.0, &calm), Some((Clip::Run, 0.0)));
         }
-        let done = drawn(0.5, None);
-        assert_eq!(choose(Clip::Work, 0.0, &done), Some((Clip::Idle, 0.0)));
-        assert_eq!(choose(Clip::Work, 6.0, &done), Some((Clip::Run, 0.0)));
     }
 
     #[test]

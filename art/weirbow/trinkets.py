@@ -85,9 +85,9 @@ def coil(line, corks, steel, leather):
 
 def duck(wood, dark, bill_, line, leather):
     """A duck of painted wood, that swims among the reeds and calls others down."""
-    p, n, t = loop(leather, 30, .022, .036)
+    p, n, t = loop(leather, 156, .022, .036)
     c = p + n * .064 - UP * .098
-    ahead, up = unit(t * -.86 + UP * .42 + n * .10), None
+    ahead = unit(t * -.86 + UP * .42 + n * .10)
     up = unit(UP * .9 + n * .35 - ahead * ((UP * .9 + n * .35) @ ahead))
     m = np.stack([np.cross(ahead, up), ahead, up], 1)
     place = lambda q: (q - c) @ m
@@ -102,7 +102,12 @@ def duck(wood, dark, bill_, line, leather):
         d = d + .0016 * np.exp(-((r[..., 2] - .004 - .16 * r[..., 1]) / .0014) ** 2) * (r[..., 1] < .042) * (r[..., 1] > -.075)
         return d + (noise(q * 1., 70) - .5) * .0016
 
-    tone = lambda q: np.clip(ramp(place(q)[..., 2] - .10 * place(q)[..., 1], .000, .004) * (place(q)[..., 1] < .046) + (place(q)[..., 1] > .046) * (place(q)[..., 2] > .040), 0, 1)
+    def tone(q):
+        """Pale below, slate on the wings, and a dark head with a white ring round the neck."""
+        x, y, z = np.moveaxis(place(q), -1, 0)
+        back = .78 - .62 * ramp(z - .16 * y, .002, .007)
+        return np.where((y > .046) & (z > .036), np.where(z < .046, 1., .0), back)
+
     carve(c - .125, c + .125, .0022, body, wood, k=tone, flow=place)
     beak = lambda q: smin(egg(place(q), (0, .107, .060), (.0105, .0190, .0042)), egg(place(q), (0, .096, .064), (.0085, .0110, .0075)), .006)
     carve(c - .125, c + .125, .0018, beak, bill_)
@@ -117,8 +122,8 @@ def duck(wood, dark, bill_, line, leather):
 
 def net(rope, corks, leather):
     """A net rolled round itself, tied to the belt behind the right hip, with its floats."""
-    angles = np.linspace(38, -58, 60)
-    line = np.array([hang(a, .046 + .016 * np.sin((a + 10) / 48 * np.pi / 2) ** 2, OFF + .036)[0] for a in angles])
+    angles = np.linspace(76, -8, 60)
+    line = np.array([hang(a, .046 + .016 * np.sin((a - 34) / 42 * np.pi / 2) ** 2, OFF + .036)[0] for a in angles])
     way = unit(np.gradient(line, axis=0))
     side = unit(np.cross(way, UP))
     top = np.cross(side, way)
@@ -150,7 +155,7 @@ def tongue(part, base, high, wide, lean=(0, 0, 0), seed=0.):
     """One tongue of flame, that goes up from a point."""
     t = np.linspace(0, 1, 22)
     sway = np.stack([noise(np.stack([t * 2.2 + seed + i * 5, 0 * t, 0 * t], -1), 1.) - .5 for i in (0, 1)], -1)
-    c = np.asarray(base) + UP * (high * t)[:, None] + np.asarray(lean, float) * (high * t ** 1.6)[:, None] + np.c_[sway * (high * .55 * t)[:, None], 0 * t]
+    c = np.asarray(base) + UP * (high * t)[:, None] + np.asarray(lean, float) * (high * t ** 1.6)[:, None] + np.c_[sway * (high * .75 * t)[:, None], 0 * t]
     r = wide * np.sin(np.pi * np.clip(t * .93 + .06, 0, 1) ** .62) ** .9 * (1 - .35 * t) + .0004
     th = np.linspace(0, TAU, 14, False)
     v = c[:, None] + np.stack([np.cos(th)[None] * r[:, None], np.sin(th)[None] * r[:, None], 0 * r[:, None] * th[None]], -1)
@@ -162,13 +167,13 @@ def tongue(part, base, high, wide, lean=(0, 0, 0), seed=0.):
 def blaze(part, base, size, count=6, seed=0, lean=(0, 0, 0)):
     """A small fire."""
     own = np.random.default_rng(seed + 40)
-    tongue(part, base, size, size * .26, lean, seed)
+    tongue(part, base, size, size * .165, lean, seed)
     for i in range(count):
-        a, r = i * TAU / count + own.uniform(0, 1), size * own.uniform(.10, .22)
-        tongue(part, np.asarray(base) + at(np.cos(a) * r, np.sin(a) * r, -size * .05), size * own.uniform(.40, .78), size * own.uniform(.10, .17), lean, seed + i * 3.1)
+        a, r = i * TAU / count + own.uniform(0, 1), size * own.uniform(.10, .20)
+        tongue(part, np.asarray(base) + at(np.cos(a) * r, np.sin(a) * r, -size * .05), size * own.uniform(.42, .85), size * own.uniform(.065, .115), lean, seed + i * 3.1)
 
 
-POT = dict(turn=-30, low=.150, off=.074, r=.0680)
+POT = dict(turn=-30, low=.150, off=.054, r=.0680)
 
 
 def pot(gold, iron, coals, leather):

@@ -130,8 +130,8 @@ def horn(name, dark, light, rough=.26):
     return s.m
 
 
-def corky():
-    s = Shader("CorkSole")
+def corky(name="CorkSole"):
+    s = Shader(name)
     pos = s.geometry("Position")
     grain, holes, lumps = s.noise(pos, 130, 6, rough=.7), s.noise(pos, 210, 3), s.noise(pos, 30, 7, rough=.7)
     c = s.mix(grain, (.200, .125, .066), (.420, .290, .165))
@@ -163,10 +163,10 @@ def coals(name="Coals", much=1.):
     crack = s.node("TexVoronoi", {"Vector": pos, "Scale": 120.}, feature="DISTANCE_TO_EDGE").outputs["Distance"]
     lumps = s.noise(pos, 60, 5, rough=.7)
     heat = s.math("ADD", s.math("SUBTRACT", s.math("MULTIPLY", k, 1.05), s.math("MULTIPLY", crack, 1.5)), s.math("MULTIPLY", s.math("SUBTRACT", lumps, .5), .9))
-    glow = s.ramp(heat, (.06, (.0, .0, .0)), (.24, (.60, .030, .001)), (.55, (1., .13, .006)), (.95, (1., .34, .035)))
+    glow = s.ramp(heat, (.06, (.0, .0, .0)), (.24, (.60, .040, .001)), (.55, (1., .22, .008)), (.95, (1., .50, .060)))
     s.set(Base_Color=(.016, .012, .010, 1), Roughness=.9)
     s.put(s.p.inputs["Emission Color"], glow)
-    s.put(s.p.inputs["Emission Strength"], s.math("MULTIPLY", s.ramp(heat, (.05, 0.), (.8, 1.)), 6.5 * much))
+    s.put(s.p.inputs["Emission Strength"], s.math("MULTIPLY", s.ramp(heat, (.05, 0.), (.8, 1.)), 3.6 * much))
     s.bump(s.math("SUBTRACT", lumps, crack), .0020)
     return s.m
 
@@ -178,8 +178,8 @@ def flame():
     look = s.node("LayerWeight", {"Blend": .32}).outputs["Facing"]
     streak = s.noise(pos, 42, 4, (1, 1, .35))
     thick = s.math("MULTIPLY", s.ramp(look, (.10, 1.), (.85, 0.)), s.ramp(s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", streak, .5), .7)), (.10, 1.), (.95, 0.)))
-    color = s.ramp(s.math("ADD", k, s.math("MULTIPLY", look, .55)), (.0, (1., .42, .060)), (.45, (1., .17, .010)), (1., (.75, .035, .001)))
-    fire, clear, both = s.node("Emission", {"Color": color, "Strength": 4.2}), s.node("BsdfTransparent"), s.node("MixShader")
+    color = s.ramp(s.math("ADD", k, s.math("MULTIPLY", look, .55)), (.0, (1., .66, .14)), (.40, (1., .40, .022)), (1., (.95, .13, .002)))
+    fire, clear, both = s.node("Emission", {"Color": color, "Strength": 1.9}), s.node("BsdfTransparent"), s.node("MixShader")
     s.t.links.new(s.math("MULTIPLY", thick, .85), both.inputs[0])
     s.t.links.new(clear.outputs[0], both.inputs[1])
     s.t.links.new(fire.outputs[0], both.inputs[2])
@@ -201,8 +201,10 @@ MAKE = {
     "SkirtTeal": lambda: netted("SkirtTeal", TEAL, (.050, .170, .155), IVORY, (.0070, .095, .095), seed=3., aged=.25),
     "SleeveIvory": lambda: woven("SleeveIvory", ((.390, .340, .240), (.580, .520, .395)), (.680, .630, .520), None, seed=2., aged=.4),
     "SleeveTeal": lambda: woven("SleeveTeal", TEAL, (.050, .170, .155), None, seed=5.),
-    "Trouser": lambda: woven("Trouser", ((.060, .050, .040), (.120, .102, .080)), (.200, .175, .140), .52, seed=6.),
-    "Hide": lambda: leather("Hide", *HIDE, .235, (.42, .68)),
+    **{"Trouser" + k: (lambda k=k, c=c: woven("Trouser" + k, c, tuple(v * 1.7 for v in c[1]), .52, seed=6.)) for k, c in dict(
+        A=((.060, .050, .040), (.120, .102, .080)), B=((.120, .072, .030), (.210, .134, .062)), C=((.036, .046, .052), (.078, .094, .102)), D=((.082, .058, .038), (.150, .112, .076))).items()},
+    **{"Hide" + k: (lambda k=k, c=c: leather("Hide" + k, *c, .235, (.42, .68))) for k, c in dict(
+        A=HIDE, B=((.135, .068, .034), (.270, .150, .080)), C=((.070, .044, .028), (.160, .108, .068)), D=((.120, .080, .046), (.260, .185, .112))).items()},
     "Welt": lambda: leather("Welt", (.040, .024, .014), (.095, .058, .032), .12, (.6, .8)),
     "CorkSole": corky,
     "Fleece": fleece,
@@ -232,7 +234,7 @@ MAKE = {
     "Flame": flame,
     "Soot": lambda: steel("Soot", (.115, .105, .095), (.45, .65), .5),
     "Plate": lambda: steel("Plate", (.720, .705, .670), (.23, .40), .16),
-    "CorkFloat": lambda: flat("CorkFloat", (.170, .098, .048), (.350, .220, .118), .85),
+    "CorkFloat": lambda: corky("CorkFloat"),
     "Duck": lambda: horn("Duck", (.060, .072, .075), (.620, .560, .440), .5),
     "Net": lambda: flat("Net", (.150, .115, .066), (.350, .280, .175), .85, 60),
     "SkinA": lambda: skin("SkinA", (.290, .160, .098), (.430, .262, .172), (.420, .130, .085), .45, .40),

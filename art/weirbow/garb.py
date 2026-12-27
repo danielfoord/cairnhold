@@ -108,7 +108,7 @@ def skirts(ivory, teal, legs, seed=4):
     columns, rows = 200, 58
     turn = np.pi / 2 - .20 + (np.arange(columns) + .5) / columns * TAU  # Starts at the front, and goes round by their left.
     back = .5 - .5 * np.sin(turn)
-    long = .430 + .165 * ramp(back, .25, 1.)
+    long = .418 + .172 * ramp(back, .25, 1.)
     top = S.put(S.waist(turn, .0085, -.004))
     lowest = S.put(S.waist(turn, .0085, .30))
     girth = np.linalg.norm(np.roll(top, -1, 0) - top, axis=1).sum()
@@ -133,7 +133,11 @@ def skirts(ivory, teal, legs, seed=4):
         t = np.linspace(0, 1, len(q))[:, None]
         q = rumple(q, False, .30, .060, .0050, np.clip(t * 5, 0, 1), lean=.2, seed=seed)
         q = rumple(q, False, .09, .034, .0018, np.clip(t * 3, 0, 1), lean=.6, seed=seed + 10)
-        q = even(outside(smooth(q, False, 1), drum, .004), 14, 60)
+        q = even(outside(smooth(q, False, 1), drum, .007), 14, 60)
+        # Where the halves meet, the teal one lies over the other.
+        side = np.minimum(np.arange(q.shape[1]), np.arange(q.shape[1])[::-1])
+        out = outward(q, False, at(*axis[:2], .8))
+        q = q + out * (.0045 * np.clip(1 - side / 26, 0, 1) * (1 if part is teal else -1))[None, :, None]
         x, y = lengths(q)
         slit = np.minimum(x, x[:, -1:] - x) + np.maximum(.070 - y, 0) * 3
         edge = np.minimum(y[-1:] - y, slit * 1.7)
@@ -164,7 +168,12 @@ def sleeves(long, short, roll, solid):
     p = soft_folds(p, .0080 if not straight else .0045, crease ** 1.3 * np.exp(-((t - .62) / .17) ** 2), pitch=.036, bow=(1.0, -.7), wander=.7, seed=4)
     p = soft_folds(p, .0062, ramp(t, .45, .9), pitch=.044, bow=(1.7, 1.0), wander=1.2, seed=11)
     p = rumple(p, True, .11, .040, .0042, .4 + .6 * t, lean=-3., seed=1)
-    sheet(long, smooth(p, True, 1), outward(p, True, p.mean(1, keepdims=True)), .0026, True, back=False)
+    p = S.off_string(smooth(p, True, 1), gap=.010)
+    along = (p - elbow) @ S.FORE[s] / S.LOWER  # It goes flat into the bracer.
+    arm = lambda q: S.forearm(q, s)
+    for _ in range(3):
+        p = p - slope(arm, p) * (np.maximum(arm(p) - .0050, 0) * ramp(along, .24, .33))[..., None]
+    sheet(long, p, outward(p, True, p.mean(1, keepdims=True)), .0026, True, back=False)
     s = 1
     shoulder, elbow = S.SHOULDER[s], S.ELBOW[s]
     inner = unit(S.put(S.SHOULDER_REST[s] * [.3, 1, 1]) - shoulder)
@@ -296,7 +305,7 @@ def posed(first):
 
 # --- Straps over it all ---------------------------------------------------------------------
 
-def over(line, clouds, gap, reach=.022, rounds=50):
+def over(line, clouds, gap, reach=.022, rounds=12):
     """Lays a line on top of whatever it crosses. `clouds` are points of that."""
     solid = lambda p: np.minimum(S.trunk(p), 9.)
     n = slope(solid, line)
@@ -320,9 +329,15 @@ def over(line, clouds, gap, reach=.022, rounds=50):
 def strap(leather, brass, thread, path, clouds, wide=.036, clasp=.44, k=1.):
     """A strap along points of the upright trunk."""
     line = settle(S.trunk, S.put(spline(np.array(path), 150)), .004, 6)
+    first = line
     line, n = over(line, clouds, .0040)
-    for _ in range(8):
+    low = ((line - first) * n).sum(1)
+    for i in range(500):  # It is pulled tight over what sticks out.
+        line[1:-1] = line[1:-1] * .2 + (line[:-2] + line[2:]) * .4
+        line[1:-1] += (n * np.maximum(low - ((line - first) * n).sum(1), 0)[:, None])[1:-1]
+    for _ in range(6):
         line[1:-1] = line[1:-1] * .5 + (line[:-2] + line[2:]) * .25
+    n = unit(smooth(n[None], False, 6)[0])
     ribbon(leather, line, n, wide, .0042, 0.)
     side = np.cross(unit(np.gradient(line, axis=0)), n)
     for e in (-1, 1):

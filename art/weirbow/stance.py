@@ -9,7 +9,7 @@ Reedguard's are, but one trunk is made upright, in a space of its own, and bent 
 
 import numpy as np
 
-from kit import egg, rod, smin, unit
+from kit import egg, rod, slope, smin, unit
 from shapes import around, ramp, table
 
 SIDES = {1: "Right", -1: "Left"}
@@ -56,19 +56,19 @@ POSES = {
         pelvis=(-.034, -.012, -.006, 8, -4.5), chest=(-.006, -.022, -.004, 4, 4.0), head=((-.010, .016, 1.676), (-2, 3, 12)),
         feet={1: ((.128, .108, .090), 27, 22), -1: ((-.118, -.062, .090), -26, -20)},
         bow=((-.385, .215, .985), (-.32, .95, .02), (-.10, -.05, 1.), 0.),
-        left=dict(hold="bow", pole=(-.70, -.70, -.10)), right=dict(hold="arrow", quiver=.190, reach=.030, pole=(.55, .50, .75)), lift={1: (-.012, -.014, .030)}),
+        left=dict(hold="bow", pole=(-.70, -.70, -.10)), right=dict(hold="arrow", quiver=.235, reach=.030, pole=(.95, .28, .50)), lift={1: (-.012, -.014, .030)}),
     # The bow stands beside them like a staff, and an arrow hangs in their right hand.
     "stand": dict(
         pelvis=(-.036, -.014, -.006, 9, -4.5), chest=(-.010, -.016, -.006, 14, 3.5), head=((-.014, .014, 1.677), (-1, -3, -14)),
         feet={1: ((.150, .090, .090), 34, 28), -1: ((-.120, -.046, .090), -18, -14)},
-        bow=((-.352, .240, .872), (-.42, .90, .0), (-.02, .03, 1.), 0.),
-        left=dict(hold="bow", up=.150, pole=(-.85, -.50, .0)), right=dict(hold="arrow", arrow=(.312, .085, .908), way=(.30, .62, -.72), reach=.34, pole=(.55, -.80, 0))),
+        bow=((-.352, .240, .920), (-.42, .90, .0), (-.02, .03, 1.), 0.),
+        left=dict(hold="bow", up=.102, pole=(-.85, -.50, .0)), right=dict(hold="arrow", arrow=(.318, .100, .915), way=(.20, .97, -.02), reach=.36, pole=(.55, -.80, 0))),
     # Leaning on the bow, with an arrow upright in the right hand.
     "lean": dict(
         pelvis=(.036, -.026, -.010, -6, 5.0), chest=(-.010, -.004, -.012, 4, -4.0), head=((-.020, .046, 1.666), (4, 3, 8)),
         feet={1: ((.118, -.052, .090), 24, 20), -1: ((-.150, .112, .090), -24, -19)},
-        bow=((-.330, .372, .905), (-.30, .95, .10), (.075, -.085, 1.), 0.),
-        left=dict(hold="bow", up=.375, pole=(-.70, -.30, -.90)), right=dict(hold="arrow", arrow=(.345, .235, 1.175), way=(.20, .16, .96), reach=.44, pole=(.40, -.50, -1.))),
+        bow=((-.330, .372, .932), (-.30, .95, .10), (.075, -.085, 1.), 0.),
+        left=dict(hold="bow", up=.348, pole=(-.70, -.30, -.90)), right=dict(hold="arrow", arrow=(.345, .235, 1.175), way=(.20, .16, .96), reach=.44, pole=(.40, -.50, -1.))),
     # Full draw. The left side is towards the target, which is ahead.
     "drawn": dict(
         pelvis=(.000, -.005, -.034, -62, 0.), chest=(-.004, -.030, -.034, -78, 1.5), head=((.004, .016, 1.644), (2, 3, -13)),
@@ -228,7 +228,7 @@ def take(name, look="A"):
     g["SHOULDER"] = {s: put(SHOULDER_REST[s]) + at(*lift.get(s, (0, 0, 0))) for s in SIDES}
     grip, aim, up, draw = p["bow"]
     if grip is None:  # At full draw, the string comes to the corner of the mouth.
-        nock = HEAD + HEAD_FRAME @ at(.0420, .0760, -.0690)
+        nock = HEAD + HEAD_FRAME @ at(.0440, .0760, -.0830)
         trial = Bow((0, 0, 0), aim, up, draw)
         grip = nock - trial.world(trial.nock)
     g["BOW"] = Bow(grip, aim, up, draw)
@@ -350,6 +350,25 @@ def body(p):
         d = smin(d, leg(p, side), .02)
         d = smin(d, upper_arm(p, side), .025)
     return d
+
+
+def off_string(p, shape=body, gap=.0125, wide=.060):
+    """Presses cloth in where the string of the bow would touch it. `shape` is what is under the cloth."""
+    q = np.asarray(p, float).reshape(-1, 3).copy()
+    ends = [BOW.world(at(0, BOW.tip[0], e * BOW.tip[1])) for e in (1, -1)]
+    nock = BOW.world(BOW.nock) if BOW.draw > BRACE + .002 else (ends[0] + ends[1]) / 2
+    for end in ends:
+        way = end - nock
+        t = np.clip((q - nock) @ way / (way @ way), 0, 1)
+        v = q - nock - t[:, None] * way
+        near = np.linalg.norm(v, axis=1) < .085
+        if near.any():
+            n = slope(shape, q[near])
+            up = (v[near] * n).sum(1)
+            aside = np.linalg.norm(v[near] - up[:, None] * n, axis=1)
+            over = np.maximum(up + gap - (aside / wide) ** 2 * .050, 0) * (1 - ramp(aside, wide * .75, wide))
+            q[near] -= n * over[:, None]
+    return q.reshape(np.shape(p))
 
 
 BELT = 1.052  # The height of the belt on the upright trunk.

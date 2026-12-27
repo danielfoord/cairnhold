@@ -32,7 +32,7 @@ def sweep(part, c, x, y, across, up, k=0., grain=None):
 
 def section(s):
     """Half the width of the limb, and how thick willow and horn are."""
-    w = np.interp(s, [0, .09, .16, .30, .55, .80, .90], [.0195, .0200, .0232, .0225, .0190, .0135, .0100])
+    w = np.interp(s, [0, .09, .16, .30, .55, .80, .90], [.0195, .0200, .0240, .0238, .0212, .0160, .0118])
     willow = np.interp(s, [0, .09, .30, .55, .80, .90], [.0185, .0180, .0165, .0145, .0110, .0085])
     horn = np.interp(s, [0, .09, .30, .55, .80, .90], [.0170, .0165, .0145, .0125, .0095, .0080])
     return w, willow, horn

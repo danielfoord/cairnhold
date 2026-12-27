@@ -37,7 +37,7 @@ def troop(x, y, plate=False, pitch=False, drawn=False):
     return [soldier(x + (i - 2) * 2, y - j * 2, 0, "Z" if drawn else "ABCD"[(i * 3 + j * 2 + i * j) % 4], plate, pitch, 1 + .02 * ((i * 5 + j * 3) % 4 - 1.5)) for j in range(3) for i in range(5)]
 
 
-TROOP = troop(-6.2, 0) + troop(6.2, 0, True, True) + troop(0, -7.5, drawn=True)
+TROOP = troop(-11.4, 0) + troop(0, 0, pitch=True) + troop(11.4, 0, True, True) + troop(0, -9.5, drawn=True)
 BESIDE = [soldier(-.8, 0, 0, "A"), soldier(.7, 0, 0, "B", True, True), soldier(2.2, 0, 0, "D"), soldier(-2.4, 0, 0, "Z")]
 
 for path in filter(None, os.environ.get("BESIDE", "").split(":")):
@@ -51,18 +51,18 @@ for path in filter(None, os.environ.get("BESIDE", "").split(":")):
     also = [["Common", "Look " + n] + (["Sword"] if other == "bridgeward" else ["Plain Head", "Cape"]) for n in "ABCD"]
     at = -4.0 if other == "bridgeward" else 3.8
     BESIDE += [(at, 0, 0, 1., [f"{other} {n}" for n in also[0]])]
-    TROOP += [((i - 2) * 1.6 + (-6.2 if other == "bridgeward" else 6.2), -8 - j * 1.8, 0, 1., [f"{other} {n}" for n in also[(i + j) % 4]]) for j in range(2) for i in range(5)]
+    TROOP += [((i - 2) * 1.8 + (-11.4 if other == "bridgeward" else 11.4), -9.5 - j * 1.8, 0, 1., [f"{other} {n}" for n in also[(i + j) % 4]]) for j in range(3) for i in range(5)]
 
 # Where the camera is, what it looks at, focal length, width to height, and who is there.
 VIEWS = {
-    "hero": ((4.3, 7.4, 1.50), (-.02, .10, 1.03), 98, .66, ONE),
-    "front": ((0, 8.6, 1.35), (-.02, .05, 1.03), 98, .66, ONE),
-    "back": ((1.9, -8.2, 1.9), (.0, 0, 1.03), 98, .66, ONE),
-    "side": ((8.5, .5, 1.45), (0, .15, 1.03), 98, .66, ONE),
-    "left": ((-8.5, .5, 1.45), (0, .15, 1.03), 98, .66, ONE),
-    "drawn": ((7.3, 4.6, 1.45), (.0, .20, 1.20), 86, .78, DRAWN),
-    "drawn_front": ((1.6, 8.4, 1.5), (.0, .20, 1.20), 86, .70, DRAWN),
-    "drawn_back": ((-5.6, -6.4, 1.9), (.0, .20, 1.20), 86, .78, DRAWN),
+    "hero": ((4.3, 7.4, 1.50), (-.02, .10, 1.03), 134, .62, ONE),
+    "front": ((0, 8.6, 1.35), (-.02, .05, 1.03), 134, .62, ONE),
+    "back": ((1.9, -8.2, 1.9), (.0, 0, 1.03), 134, .62, ONE),
+    "side": ((8.5, .5, 1.45), (0, .15, 1.03), 134, .62, ONE),
+    "left": ((-8.5, .5, 1.45), (0, .15, 1.03), 134, .62, ONE),
+    "drawn": ((7.3, 4.6, 1.45), (.0, .20, 1.17), 116, .78, DRAWN),
+    "drawn_front": ((1.6, 8.4, 1.5), (.0, .20, 1.17), 116, .70, DRAWN),
+    "drawn_back": ((-5.6, -6.4, 1.9), (.0, .20, 1.17), 116, .78, DRAWN),
     "body": ((2.4, 5.2, 1.45), (-.02, .10, 1.16), 85, .80, ONE),
     "body_front": ((0, 5.6, 1.3), (-.02, .05, 1.16), 85, .80, ONE),
     "body_back": ((1.5, -5.3, 1.75), (.0, 0, 1.16), 85, .80, ONE),
@@ -78,6 +78,8 @@ VIEWS = {
     "feet": ((1.0, 2.15, .66), (.0, .04, .24), 74, 1.35, ONE),
     "feet_back": ((-1.1, -1.95, .66), (.0, .04, .24), 74, 1.35, ONE),
     "toe": ((.35, 1.35, .55), (-.10, .17, .06), 120, 1.3, ONE),
+    "fire": ((.75, 2.35, 1.35), (-.43, .94, 1.07), 100, 1.1, ONE),
+    "pot": ((1.6, .15, 1.15), (.20, -.10, .95), 80, 1.1, ONE),
     "shell": ((-1.9, 2.0, 1.75), (-.17, .06, 1.42), 95, 1.1, ONE),
     "shell_side": ((-2.7, -.6, 1.75), (-.17, .06, 1.42), 95, 1.1, ONE),
     "bow_top": ((.55, 1.75, 2.0), (-.15, .47, 1.88), 110, 1., ONE),
@@ -86,7 +88,7 @@ VIEWS = {
     "upgraded": ((.6, 9.4, 1.65), (.0, .10, 1.03), 72, 1.38, UPGRADES),
     "variants": ((.5, 10.2, 1.6), (.0, .05, 1.03), 72, 1.62, ROW),
     "faces": ((.5, 7.4, 1.60), (0, .05, 1.63), 85, 2.7, [(*soldier((i - 1.5) * .72, 0, 0, c)[:3], SIZE[c], soldier(look=c)[4]) for i, c in enumerate("DCBA")]),
-    "game": ((0.0, 20.5, 17.4), (0, -3.6, .3), 42, 1.6, TROOP),
+    "game": ((0.0, 22.5, 20.4), (0, -5.6, .3), 32, 1.78, TROOP),
     "game_one": ((.0, 15.6, 13.0), (-.1, 0, 1.05), 62, 1.9, BESIDE),
 }
 

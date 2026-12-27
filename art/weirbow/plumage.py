@@ -90,8 +90,12 @@ def cape(feathers, base, rim, cord, solid, hood):
             soft = soft * .5 + (np.roll(soft, 1, 0) + np.roll(soft, -1, 0)) * .25
         p[i] += (soft - p[i]) * (1 - i / 14)
     out = outward(smooth(p, True, 4), True, S.put(at(0, -.02, 1.36)))
+    p = S.off_string(p, gap=.018)
     sheet(base, p[::2, ::2], out[::2, ::2], .0020, True, k=0., back=False)
+    first = len(feathers.v)
     cover(feathers, p, out)
+    for i in range(first, len(feathers.v)):
+        feathers.v[i] = S.off_string(feathers.v[i])
     top = p[1] + out[1] * .008
     rim.tube(np.vstack([top, top[:1]]), [.0082, .0082], sides=12, step=.005, ridge=.12)
     cord.tube(np.vstack([top, top[:1]]) + at(0, 0, -.0065) + np.vstack([out[1], out[1][:1]]) * .0062, [.0030, .0030], sides=8, step=.004, ridge=.25)

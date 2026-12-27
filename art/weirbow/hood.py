@@ -95,6 +95,10 @@ def cloth(part, rim, cord, thread):
     p = settled(p, t)
     if S.HOLDS[1] == "string" and S.BOW.draw > .5:  # The hand at the jaw presses it in.
         p = beside_hand(p)
+        under = lambda q: np.minimum(S.trunk(q), head(local(q)))
+        half = len(p) * 5 // 9  # On the chest the feathers go between them.
+        p[2:half] = S.off_string(p[2:half], under, .009)
+        p[half:] = S.off_string(p[half:], under, .030)
     out = outward(smooth(p, True, 2), True, S.HEAD + S.HEAD_FRAME @ at(0, -.02, -.04))
     x, y = lengths(p)
     middle = p.shape[1] / 4  # The column over the crown.

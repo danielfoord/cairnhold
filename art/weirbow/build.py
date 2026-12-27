@@ -36,8 +36,8 @@ WHO = {"A": ("A", "ready"), "B": ("B", "stand"), "C": ("C", "reach"), "D": ("D",
 made = []  # Parts, and where they go: collection, material, name and matrix of each object.
 section = who = None
 # These come with more faces than their shapes need. What share of them is left?
-THIN = {"Hand": .50, "Head": .62, "Boot": .45, "Sole": .45, "Welt": .45, "Cuirass": .40, "Shell": .45, "Lames": .4, "Cap": .45, "Shin": .40, "Pot": .5, "Bracer": .5, "Hood": .55, "Skirt": .45,
-        "Coat": .40, "Trouser": .30, "Sleeve": .60, "Creel": .75, "Duck": .5, "BowUpperSilk": .5, "BowLowerSilk": .5, "Cuff": .7}
+THIN = {"Hand": .44, "Head": .40, "Boot": .30, "Sole": .30, "Welt": .30, "Cuirass": .30, "Shell": .30, "Lames": .4, "Cap": .30, "Shin": .30, "Pot": .4, "Bracer": .3, "Hood": .34, "Skirt": .30,
+        "Coat": .24, "Trouser": .22, "Sleeve": .45, "Creel": .60, "Duck": .5, "BowUpperSilk": .4, "BowLowerSilk": .4, "Cuff": .6, "Gear": .5}
 SMOOTH = {"Point", "Plate", "Gold", "Soot", "Horn", "PaleHorn"}
 _solid = {}
 
@@ -88,9 +88,10 @@ def solid():
 
 def make_boots():
     import marshboots
-    marshboots.feet(pair("Boot", "Hide"), pair("Welt", "Welt"), pair("Sole", "CorkSole"), pair("BootCord", "Tarred"))
+    look = WHO[who][0]
+    marshboots.feet(pair("Boot", "Hide" + look), pair("Welt", "Welt"), pair("Sole", "CorkSole"), pair("BootCord", "Tarred"))
     marshboots.cuffs(pair("Cuff", "Fleece"), pair("CuffStrap", "Strap"))
-    marshboots.trousers(pair("Trouser", "Trouser"), solid())
+    marshboots.trousers(pair("Trouser", "Trouser" + look), solid())
 
 
 def make_coat():
@@ -321,12 +322,12 @@ def thin(ob, name):
         return
     m = ob.modifiers.new("Thin", "DECIMATE")
     m.ratio = share[0]
-    old = ob.data
+    old, called = ob.data, ob.data.name
     new = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     ob.modifiers.clear()
     ob.data = new
-    new.name = old.name
     bpy.data.meshes.remove(old)
+    new.name = called
 
 
 def main():
@@ -402,6 +403,8 @@ def main():
     bpy.ops.outliner.orphans_purge(do_recursive=True)
     for c in sorted(scene.collection.children, key=lambda c: c.name):
         say(f"{c.name}: {sum(len(o.data.polygons) for o in c.objects):,} faces")
+    for m in sorted(bpy.data.meshes, key=lambda m: -len(m.polygons))[:30]:
+        say(f"  {m.name}: {len(m.polygons):,}")
     say(f"{sum(len(m.polygons) for m in bpy.data.meshes):,} faces in all")
     first = "Look A" if "Look A" in bpy.data.collections else scene.collection.children[0].name
     for layer in bpy.context.view_layer.layer_collection.children:  # The file opens on one plain soldier.

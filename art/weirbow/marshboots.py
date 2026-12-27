@@ -18,8 +18,8 @@ LAST = [(-.0790, .000, .012, .012, .052), (-.0700, .000, .0255, .0255, .080), (-
         (.0370, .0018, .0318, .0385, .113), (.0730, .0008, .0392, .0452, .0925), (.1080, -.0028, .0470, .0482, .0740), (.1390, -.0062, .0476, .0455, .0645),
         (.1660, -.0085, .0442, .0412, .0588), (.1850, -.0100, .0374, .0340, .0540), (.1970, -.0108, .0275, .0245, .0475), (.2045, -.0112, .0165, .0145, .0405), (.2080, -.0114, .0050, .0040, .0350)]
 # The leg: height, then how far it is to the front, the back and the side.
-LEG = [(.080, .0440, .0530, .0392), (.130, .0418, .0445, .0378), (.180, .0440, .0480, .0405), (.240, .0470, .0605, .0485), (.300, .0500, .0710, .0560),
-       (.350, .0522, .0715, .0588), (.400, .0545, .0655, .0590), (.450, .0565, .0620, .0590), (.500, .0590, .0620, .0600)]
+LEG = [(.080, .0440, .0530, .0392), (.130, .0418, .0445, .0378), (.180, .0430, .0470, .0395), (.240, .0452, .0580, .0465), (.300, .0480, .0675, .0535),
+       (.350, .0502, .0680, .0560), (.400, .0530, .0630, .0570), (.450, .0565, .0620, .0590), (.500, .0590, .0620, .0600)]
 SOLE, TOP = .0175, .405
 
 
@@ -187,7 +187,7 @@ def cuffs(fleece, cord):
         n = 120
         turn = np.arange(n) / n * TAU
         rows = []
-        for z, off in ((TOP - .018, .0030), (TOP + .004, .0036), (TOP + .016, .0070), (TOP + .019, .0125), (TOP + .012, .0185), (TOP - .006, .0215), (TOP - .028, .0225), (TOP - .048, .0215), (TOP - .062, .0185)):
+        for z, off in ((TOP - .018, .0030), (TOP + .004, .0036), (TOP + .014, .0062), (TOP + .017, .0100), (TOP + .011, .0140), (TOP - .004, .0160), (TOP - .022, .0165), (TOP - .038, .0158), (TOP - .050, .0135)):
             z = z + .014 * np.cos(turn) * (z > TOP - .03) + .008 * np.sin(turn * 3 + s) * (z < TOP - .02)
             c = foot.middle(z)
             way = np.stack([np.sin(turn), np.cos(turn), 0 * turn], -1)
@@ -199,10 +199,10 @@ def cuffs(fleece, cord):
         p = p + unit(outward(p, True, p.mean(1, keepdims=True))) * ((noise(p, 55) - .5) * .006 + (noise(p, 24) - .5) * .008)[..., None]
         p = foot.world(p)
         sheet(fleece[s], p, outward(p, True, p.mean(1, keepdims=True)), .0045, True)
-        ring = foot.middle(np.full(n, TOP - .078)) + np.stack([np.sin(turn) * .07, np.cos(turn) * .07, 0 * turn], -1)
+        ring = foot.middle(np.full(n, TOP - .066)) + np.stack([np.sin(turn) * .07, np.cos(turn) * .07, 0 * turn], -1)
         for _ in range(8):
             ring = settle(lambda q: upper(q, foot), ring, .0018, 2)
-            ring[:, 2] += (TOP - .078 - ring[:, 2]) * .9
+            ring[:, 2] += (TOP - .066 - ring[:, 2]) * .9
         ribbon(cord[s], foot.world(ring), unit(np.stack([np.sin(turn), np.cos(turn), 0 * turn], -1)) @ foot.frame, .0125, .0030, 1., closed=True)
     say("cuffs")
 
@@ -229,6 +229,8 @@ def trousers(parts, solid):
         p = soft_folds(p, .0080, ramp(t, .1, .4) * (1 - ramp(t, .9, 1)), count=5, lean=2.2 * s, wander=.8, seed=8 + s)
         p = rumple(p, True, .12, .050, .0040, .6, lean=2. * s, seed=s)
         p = outside(smooth(p, True, 1), solid, .0045, 1)
+        # Drawn in below the skirt, so that it doesn't come through.
+        p = p - outward(p, True, p.mean(1, keepdims=True)) * (.0075 * ramp(p[..., 2], .62, .74) + .0080 * ramp(p[..., 2], .72, .80))[..., None]
         sheet(part, p, outward(p, True, p.mean(1, keepdims=True)), .0030, True, back=False)
         clouds.append(p.reshape(-1, 3))
         assert lengths(p)[1].max() < 1.5

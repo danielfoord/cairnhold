@@ -71,6 +71,8 @@ disk. Later builds take seconds.
 
 ## Controls
 
+The keys are those at first. Settings, Controls changes them.
+
 - Pan: WASD, arrow keys, or the pointer at the window's edge
 - Small map: click or drag to move the view, right click to send the selection
 - Zoom: scroll

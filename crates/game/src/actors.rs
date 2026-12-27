@@ -1,4 +1,4 @@
-//! Riders and builders: models with skeletons. For each, a `derive.py` in `art` makes the
+//! Riders, builders and heroes: models with skeletons. For each, a `derive.py` in `art` makes the
 //! file from the high-detail model, and a `rig.py` has its animations.
 
 use std::time::Duration;
@@ -10,6 +10,7 @@ use bevy::{
     tasks::ComputeTaskPool,
     world_serialization::WorldInstanceReady,
 };
+use cairnhold_sim::Effect;
 
 use crate::{
     loading::{Awaited, MakeWorld, world_made},
@@ -32,22 +33,32 @@ const COOLING: f32 = 0.6;
 /// The shorter side of a texture's smallest size, in pixels. In smaller ones, the parts of a
 /// model would run into each other.
 const SMALLEST: u32 = 128;
+/// Seconds after a hero used an ability in which it can still begin to show.
+const NEWS: f32 = 0.3;
 /// Seconds after a blow that they stay ready for another.
 const WARY: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
+    /// Raising the dead.
+    Call,
     Die,
     Gallop,
     GoreLeft,
     GoreRight,
+    /// Taking hold of enemies with roots.
+    Grasp,
     Idle,
     Paw,
+    /// Raising a building from the ground.
+    Raise,
     /// Standing with an enemy in reach.
     Ready,
     Rear,
     Run,
     Stab,
+    Strike,
+    Sweep,
     Thrust,
     Tumble,
     Walk,
@@ -60,7 +71,15 @@ impl Clip {
     fn blend(self) -> f32 {
         match self {
             Clip::Die | Clip::Tumble => 0.10,
-            Clip::GoreLeft | Clip::GoreRight | Clip::Rear | Clip::Stab | Clip::Thrust => 0.14,
+            Clip::GoreLeft
+            | Clip::GoreRight
+            | Clip::Rear
+            | Clip::Stab
+            | Clip::Strike
+            | Clip::Sweep
+            | Clip::Thrust => 0.14,
+            // What they do has already happened.
+            Clip::Call | Clip::Grasp | Clip::Raise => 0.18,
             Clip::Gallop | Clip::Run | Clip::Walk => 0.22,
             Clip::Ready | Clip::Work => 0.30,
             Clip::Idle | Clip::Paw => 0.35,
@@ -79,6 +98,7 @@ impl Clip {
 pub enum Kind {
     Fordlance,
     Fordwright,
+    Regent,
     #[default]
     Rootstag,
     Rootwright,
@@ -98,6 +118,8 @@ struct Model {
     blows: &'static [(Clip, f32, f32)],
     /// One of these is drawn by lot for each blow.
     lots: &'static [Clip],
+    /// What a hero does when they use an ability, and the seconds that it takes.
+    casts: &'static [(Clip, f32)],
     /// Where the meshes are, close by and far away: plain, with better weapons, with
     /// better armour, and with both.
     meshes: [[usize; 2]; 4],
@@ -105,8 +127,7 @@ struct Model {
     far: Textures,
     /// How bright the parts that glow can be.
     fires: &'static [f32],
-    /// How much of the metal in the texture to use. There is nothing for metal to
-    /// reflect yet, so all of it would be black.
+    /// How much of the metal in the texture to use.
     metal: f32,
 }
 
@@ -126,7 +147,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 4] = [
+static MODELS: [Model; 5] = [
     Model {
         file: "models/fordlance.glb",
         fast: Clip::Gallop,
@@ -156,6 +177,7 @@ static MODELS: [Model; 4] = [
             Clip::Stab,
             Clip::Rear,
         ],
+        casts: &[],
         meshes: [[4, 0], [7, 3], [5, 1], [6, 2]],
         near: Textures {
             fire: None,
@@ -180,6 +202,7 @@ static MODELS: [Model; 4] = [
         clips: &[Clip::Die, Clip::Idle, Clip::Run, Clip::Walk, Clip::Work],
         blows: &[],
         lots: &[],
+        casts: &[],
         meshes: [[1, 0]; 4],
         near: Textures {
             fire: None,
@@ -194,6 +217,42 @@ static MODELS: [Model; 4] = [
             normal: None,
         },
         fires: &[0.0],
+        metal: 1.0,
+    },
+    Model {
+        file: "models/regent.glb",
+        fast: Clip::Run,
+        stride: 4.0,
+        walk: 1.6,
+        clips: &[
+            Clip::Call,
+            Clip::Die,
+            Clip::Grasp,
+            Clip::Idle,
+            Clip::Raise,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Strike,
+            Clip::Sweep,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Strike, 1.1, 0.5), (Clip::Sweep, 1.1, 0.5)],
+        lots: &[Clip::Strike, Clip::Sweep],
+        casts: &[(Clip::Call, 2.2), (Clip::Grasp, 1.8), (Clip::Raise, 2.2)],
+        meshes: [[1, 0]; 4],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 5,
+            rough: 6,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 1,
+            rough: 2,
+            normal: None,
+        },
+        fires: &FIRES,
         metal: 1.0,
     },
     Model {
@@ -224,6 +283,7 @@ static MODELS: [Model; 4] = [
             Clip::GoreRight,
             Clip::Rear,
         ],
+        casts: &[],
         // Better antlers only burn brighter.
         meshes: [[1, 0]; 4],
         near: Textures {
@@ -249,6 +309,7 @@ static MODELS: [Model; 4] = [
         clips: &[Clip::Die, Clip::Idle, Clip::Run, Clip::Walk, Clip::Work],
         blows: &[],
         lots: &[],
+        casts: &[],
         meshes: [[1, 0]; 4],
         near: Textures {
             fire: Some(3),
@@ -290,9 +351,25 @@ impl Model {
         self.clips.contains(&clip)
     }
 
+    /// How long it takes to show the use of an ability.
+    fn cast(&self, clip: Clip) -> Option<f32> {
+        let cast = self.casts.iter().find(|cast| cast.0 == clip)?;
+        Some(cast.1)
+    }
+
     /// Where a clip is in the file.
     fn place(&self, clip: Clip) -> Option<usize> {
         self.clips.iter().position(|&known| known == clip)
+    }
+}
+
+/// How a hero uses an ability.
+fn gesture(effect: Effect) -> Option<Clip> {
+    match effect {
+        Effect::Call { .. } => Some(Clip::Call),
+        Effect::Grasp { .. } => Some(Clip::Grasp),
+        Effect::Raise { .. } => Some(Clip::Raise),
+        _ => None,
     }
 }
 
@@ -536,6 +613,18 @@ fn choose(
     drawn: &Drawn,
     speed: f32,
 ) -> Option<(Clip, f32)> {
+    let used = drawn.used.filter(|&(_, ago)| ago < NEWS);
+    let used = used.and_then(|(effect, ago)| Some((gesture(effect)?, ago)));
+    if let Some((cast, ago)) = used.filter(|&(cast, _)| model.has(cast) && clip != Some(cast)) {
+        return Some((cast, ago));
+    }
+    if let Some(length) = clip.and_then(|clip| model.cast(clip)) {
+        // Someone on their way leaves the end out.
+        let share = if speed > STANDING { 0.5 } else { 1.0 };
+        if since < length * share {
+            return None;
+        }
+    }
     let blow = clip.and_then(|clip| model.blow(clip));
     // They stay ready for a while after a blow, so as not to put up their arms between two.
     let fighting = drawn.next_blow.is_some()
@@ -710,7 +799,7 @@ fn show(
 mod tests {
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-    use cairnhold_sim::BattalionId;
+    use cairnhold_sim::{BattalionId, Fx};
     use serde_json::Value;
 
     use super::*;
@@ -718,6 +807,7 @@ mod tests {
     const KINDS: [Kind; MODELS.len()] = [
         Kind::Fordlance,
         Kind::Fordwright,
+        Kind::Regent,
         Kind::Rootstag,
         Kind::Rootwright,
     ];
@@ -847,6 +937,12 @@ mod tests {
                     );
                     assert!(lands < length);
                 }
+                if let Some(expected) = model.cast(clip) {
+                    assert!(
+                        (length - expected).abs() < 0.01,
+                        "{kind:?} {clip:?}: {length}"
+                    );
+                }
             }
             for &clip in model.lots {
                 assert!(model.place(clip).is_some() && model.blow(clip).is_some());
@@ -886,6 +982,7 @@ mod tests {
                 Kind::Fordwright,
                 include_str!("../../../art/fordwright/rig.py"),
             ),
+            (Kind::Regent, include_str!("../../../art/regent/rig.py")),
             (
                 Kind::Rootwright,
                 include_str!("../../../art/rootwright/rig.py"),
@@ -894,6 +991,12 @@ mod tests {
             let model = kind.model();
             let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
             assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
+        }
+        let script = include_str!("../../../art/regent/rig.py");
+        for &(clip, length, lands) in Kind::Regent.model().blows {
+            let name = format!("{clip:?}").to_uppercase();
+            let line = format!("{name}, {name}_HIT = {length:?}, {lands:?}");
+            assert!(script.contains(&line), "the Regent's rig.py lacks: {line}");
         }
     }
 
@@ -907,13 +1010,13 @@ mod tests {
                     file["accessors"][indices]["count"].as_u64().unwrap() / 3
                 });
                 assert!(far * 2 < near, "{kind:?}: {far} of {near}");
-                // There are only ever a few builders.
-                let most = if kind.model().has(Clip::Work) {
-                    12_000
-                } else {
-                    10_000
+                // There are only ever a few builders, and one of each hero.
+                let most = match kind {
+                    Kind::Regent => 16_000,
+                    Kind::Fordwright | Kind::Rootwright => 12_000,
+                    Kind::Fordlance | Kind::Rootstag => 10_000,
                 };
-                assert!(near < most, "{kind:?}: {near}");
+                assert!(near <= most, "{kind:?}: {near}");
             }
         }
     }
@@ -979,6 +1082,7 @@ mod tests {
             assert_eq!(choose(Clip::Walk, 0.0), Some((Clip::Idle, 0.0)));
         }
     }
+
     #[test]
     fn a_builder_hammers_while_at_work_and_only_there() {
         let calm = drawn(0.5, None);
@@ -994,6 +1098,58 @@ mod tests {
             assert_eq!(choose(Clip::Work, 0.0, &calm), Some((Clip::Idle, 0.0)));
             assert_eq!(choose(Clip::Work, 6.0, &calm), Some((Clip::Run, 0.0)));
         }
+    }
+
+    #[test]
+    fn a_hero_shows_the_ability_they_used() {
+        let (range, damage, seconds) = (Fx::ZERO, Fx::ZERO, Fx::ZERO);
+        let grasp = Effect::Grasp {
+            range,
+            damage,
+            seconds,
+        };
+        let used = |ago| {
+            let mut drawn = drawn(9.0, None);
+            drawn.used = Some((grasp, ago));
+            drawn
+        };
+        let choose = |clip, since, speed, drawn: &Drawn| {
+            choose(Kind::Regent.model(), Some(clip), since, 0, drawn, speed)
+        };
+        // Whatever they are doing, and as far into it as it is late.
+        for clip in [Clip::Idle, Clip::Run, Clip::Strike, Clip::Call] {
+            assert_eq!(
+                choose(clip, 0.1, 0.0, &used(0.05)),
+                Some((Clip::Grasp, 0.05))
+            );
+        }
+        // To the end, but only half of it on the way somewhere.
+        assert_eq!(choose(Clip::Grasp, 0.1, 0.0, &used(0.1)), None);
+        assert_eq!(choose(Clip::Grasp, 1.7, 0.0, &used(1.7)), None);
+        assert_eq!(
+            choose(Clip::Grasp, 1.9, 0.0, &used(1.9)),
+            Some((Clip::Idle, 0.0))
+        );
+        assert_eq!(choose(Clip::Grasp, 0.8, 5.5, &used(0.8)), None);
+        assert_eq!(
+            choose(Clip::Grasp, 1.0, 5.5, &used(1.0)),
+            Some((Clip::Run, 0.0))
+        );
+        // Those who come into sight later don't do it again.
+        assert_eq!(
+            choose(Clip::Walk, 1.0, 0.0, &used(2.0)),
+            Some((Clip::Idle, 0.0))
+        );
+        // Nobody else has a way to show it.
+        let rider = super::choose(
+            Kind::Rootstag.model(),
+            Some(Clip::Walk),
+            1.0,
+            0,
+            &used(0.0),
+            0.0,
+        );
+        assert_eq!(rider, Some((Clip::Idle, 0.0)));
     }
 
     #[test]

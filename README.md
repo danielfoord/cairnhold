@@ -116,17 +116,17 @@ disk. Later builds take seconds.
 
 ## Models
 
-The Fordlance and the Rootstag come from high-detail Blender models of two to three
-million triangles, also used for promotional pictures. Those files are the source of
-truth. They aren't here, because they are over GitHub's size limit: ask the repository
-owner for them. `build.py` in `art/fordlance` and `art/rootstag` made their first
-versions, with no outside assets, and `render.py` takes their pictures. What the
-scripts share is in `art` itself.
+The Fordlance, the Rootstag and the Rootwright come from high-detail Blender models of
+two to three million triangles, also used for promotional pictures. Those files are the
+source of truth. They aren't here, because they are over GitHub's size limit: ask the
+repository owner for them. `build.py` in each one's folder in `art` made its first
+version, with no outside assets, and `render.py` takes its pictures. What the scripts
+share is in `art` itself.
 
 Each `rig.py` has a skeleton and its animations, for any level of detail. The game plays
-walks and gallops by the metres covered, and starts a blow early enough to land when
-the simulation strikes. Those numbers are in `crates/game/src/riders.rs` too, and a test
-compares them.
+walks, runs and gallops by the metres covered, and starts a blow early enough to land
+when the simulation strikes. Those numbers are in `crates/game/src/actors.rs` too, and a
+test compares them.
 
 After changing a model or an animation, make the game's version again with Blender 5.3
 on a Mac, here for the Fordlance:

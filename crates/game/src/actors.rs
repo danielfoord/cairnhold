@@ -100,6 +100,7 @@ impl Clip {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
+    Bridgeward,
     Fordlance,
     Fordwright,
     Mossbound,
@@ -165,7 +166,42 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 6] = [
+static MODELS: [Model; 7] = [
+    Model {
+        file: "models/bridgeward.glb",
+        fast: Clip::Run,
+        stride: 3.6,
+        walk: 1.4,
+        clips: &[
+            Clip::Die,
+            Clip::Down,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Stab,
+            Clip::Strike,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Stab, 1.1, 0.45), (Clip::Strike, 1.1, 0.45)],
+        lots: &[Clip::Stab, Clip::Strike],
+        casts: &[],
+        looks: &[geared(8), geared(0), geared(16), geared(24)],
+        near: Textures {
+            fire: None,
+            normal: Some(2),
+            color: 3,
+            rough: 4,
+        },
+        far: Textures {
+            fire: None,
+            color: 0,
+            rough: 1,
+            normal: None,
+        },
+        fires: &[0.0],
+        metal: 1.0,
+    },
     Model {
         file: "models/fordlance.glb",
         fast: Clip::Gallop,
@@ -889,6 +925,7 @@ mod tests {
     use super::*;
 
     const KINDS: [Kind; MODELS.len()] = [
+        Kind::Bridgeward,
         Kind::Fordlance,
         Kind::Fordwright,
         Kind::Mossbound,
@@ -1023,6 +1060,7 @@ mod tests {
                 (true, true, "Both"),
             ] {
                 let (gear, looks): (_, &[_]) = match kind {
+                    Kind::Bridgeward => (gear, &["Key", "Horn", "Rope", "Scarf"]),
                     Kind::Fordlance => (gear, &[""]),
                     Kind::Mossbound => (gear, &["Bound", "Blind", "Crowned", "Veiled"]),
                     _ => ("", &[""]),
@@ -1119,6 +1157,10 @@ mod tests {
         }
         for (kind, script) in [
             (
+                Kind::Bridgeward,
+                include_str!("../../../art/bridgeward/rig.py"),
+            ),
+            (
                 Kind::Fordwright,
                 include_str!("../../../art/fordwright/rig.py"),
             ),
@@ -1137,6 +1179,10 @@ mod tests {
             assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
         }
         for (kind, script) in [
+            (
+                Kind::Bridgeward,
+                include_str!("../../../art/bridgeward/rig.py"),
+            ),
             (
                 Kind::Mossbound,
                 include_str!("../../../art/mossbound/rig.py"),
@@ -1163,7 +1209,7 @@ mod tests {
                 assert!(far * 2 < near, "{kind:?}: {far} of {near}");
                 // There are only ever a few builders, and one of each hero, but hundreds on foot.
                 let most = match kind {
-                    Kind::Mossbound => 4_000,
+                    Kind::Bridgeward | Kind::Mossbound => 4_000,
                     Kind::Regent => 16_000,
                     Kind::Fordwright | Kind::Rootwright => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,

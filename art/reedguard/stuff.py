@@ -21,11 +21,11 @@ def shifted(s, pos, seed):
     return s.node("VectorMath", {0: pos, 1: (seed * 3.7, seed * 1.9, seed)}, operation="ADD").outputs[0]
 
 
-def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False, much=1.4, deep=.75, seed=0., silt=0.):
+def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False, much=1.4, deep=.75, seed=0., silt=0., aged=0.):
     """Linen or wool. `flow` has metres across, down, and to the nearest edge. `hem` is what
     colours its border has, between gold cords, and `line` those of the reeds on it. `wax` keeps
     the water out: it shines a little, and turns pale where it has been folded. `silt` is how far
-    up from its edge the river has left its mud."""
+    up from its edge the river has left its mud, and `aged` how brown it has become in places."""
     s = Shader(name)
     x, y, edge = split(s, "flow")
     pos = s.geometry("Position")
@@ -36,6 +36,8 @@ def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False,
     c = s.mix(worn, *tones)
     c = s.mix(s.ramp(s.noise(at, 3.1, 4), (.40, 0.), (.70, .45)), c, tuple(t * 1.4 + .010 for t in tones[1]))
     c = s.mix(s.ramp(s.noise(at, 5.5, 7, rough=.68), (.50, 0.), (.66, .42)), c, tuple(a * .55 + b * .20 for a, b in zip(tones[0], SILT)))  # Old stains.
+    if aged:
+        c = s.mix(s.math("MULTIPLY", s.ramp(s.noise(at, 5, 7, (1, 1, .55), .66), (.42, 0.), (.62, 1.)), aged), c, (.66, .54, .38), "MULTIPLY")
     slub = s.noise(pos, 90, 3, (.12, 1, 1))
     c = s.mix(s.ramp(slub, (.55, 0.), (.75, .20)), c, thread)
     gold = 0.
@@ -189,9 +191,9 @@ def skin(name, dark, light, blood, spots=.35, tan=.3):
     up = s.node("SeparateXYZ", {0: s.geometry("Normal")}).outputs[2]
     broad, patches, fine = s.noise(pos, 15, 5), s.noise(pos, 62, 6, rough=.72), s.noise(pos, 420, 5, rough=.7)
     pores = s.node("TexVoronoi", {"Vector": pos, "Scale": 900.}).outputs["Distance"]
-    mesh = s.node("TexVoronoi", {"Vector": s.node("Mapping", {"Vector": pos, "Scale": (1., 1., 1.7)}).outputs[0], "Scale": 620.}, feature="DISTANCE_TO_EDGE").outputs["Distance"]
+    mesh = s.node("TexVoronoi", {"Vector": s.node("Mapping", {"Vector": pos, "Scale": (1., 1., 1.7)}).outputs[0], "Scale": 1150.}, feature="DISTANCE_TO_EDGE").outputs["Distance"]
     pit = s.math("MULTIPLY", s.ramp(pores, (.05, 1.), (.36, 0.)), s.ramp(patches, (.35, .25), (.65, 1.)))
-    line = s.ramp(mesh, (.0, 1.), (.09, 0.))  # The fine net of lines that all skin has.
+    line = s.math("MULTIPLY", s.ramp(mesh, (.0, 1.), (.12, 0.)), s.ramp(patches, (.40, .1), (.68, 1.)))  # The fine net of lines that all skin has.
     shade = lambda much: tuple(x * much for x in dark)
     c = s.mix(s.ramp(broad, (.30, 0.), (.70, 1.)), dark, light)
     c = s.mix(s.math("MULTIPLY", s.math("MAXIMUM", up, 0.), tan), c, shade(.80))  # The sun has been on it.
@@ -205,13 +207,13 @@ def skin(name, dark, light, blood, spots=.35, tan=.3):
     c = s.mix(s.math("MULTIPLY", hair, .60), c, tuple(x * .34 + a for x, a in zip(dark, (.010, .012, .014))))
     c = s.mix(s.math("MULTIPLY", s.math("MAXIMUM", k, 0.), .62), c, shade(.38))
     c = s.mix(s.math("MULTIPLY", s.math("MAXIMUM", s.math("MULTIPLY", k, -1.), 0.), .75), c, tuple(min(a * .75 + b * .55, 1.) for a, b in zip(light, blood)))
-    c = s.mix(s.math("MULTIPLY", s.math("MAXIMUM", pit, s.math("MULTIPLY", line, .6)), .13), c, shade(.40))
+    c = s.mix(s.math("MULTIPLY", s.math("MAXIMUM", pit, s.math("MULTIPLY", line, .3)), .13), c, shade(.40))
     c = s.mix(s.math("MULTIPLY", s.ramp(s.cavity(.006), (.2, .85), (.9, 0.)), .75), c, shade(.26))
     c = s.mix(s.math("MULTIPLY", nail, .85), c, tuple(x * .70 + .06 for x in light))
     r = s.ramp(s.math("ADD", s.math("MULTIPLY", fine, .6), s.math("MULTIPLY", broad, .4)), (.34, .40), (.66, .72))
     s.set(Base_Color=c, Roughness=s.mix(nail, r, (.40,) * 3), Specular_IOR_Level=.36, Subsurface_Weight=.07, Subsurface_Radius=(1., .30, .15), Subsurface_Scale=.0030)
     h = s.math("ADD", s.math("MULTIPLY", fine, .55), s.math("MULTIPLY", patches, .75))
-    s.bump(s.math("SUBTRACT", h, s.math("ADD", s.math("MULTIPLY", pit, .55), s.math("MULTIPLY", line, .40))), .0012)
+    s.bump(s.math("SUBTRACT", h, s.math("ADD", s.math("MULTIPLY", pit, .40), s.math("MULTIPLY", line, .10))), .0010)
     return s.m
 
 
@@ -263,8 +265,8 @@ LINEN = ((.330, .285, .200), (.520, .465, .350))
 HIDE = ((.036, .021, .012), (.092, .052, .028))
 MAKE = {
     **matter.MAKE,
-    "Skirt": lambda: woven("Skirt", IVORY, (.700, .655, .550), .760, TEAL, (.560, .500, .375), wide=.062, much=2.4, seed=1., silt=.120),
-    "Sleeve": lambda: woven("Sleeve", LINEN, (.640, .590, .480), None, seed=2.),
+    "Skirt": lambda: woven("Skirt", IVORY, (.700, .655, .550), .760, TEAL, (.560, .500, .375), wide=.062, much=2.4, seed=1., silt=.150, aged=.85),
+    "Sleeve": lambda: woven("Sleeve", LINEN, (.640, .590, .480), None, seed=2., aged=.55),
     "OldLinen": lambda: woven("OldLinen", ((.180, .140, .085), (.300, .245, .160)), (.480, .420, .310), None, seed=8.),
     "Collar": lambda: woven("Collar", TEAL, (.050, .170, .155), None, seed=3.),
     "Cape": lambda: woven("Cape", ((.0030, .040, .043), (.0070, .080, .082)), (.060, .200, .190), 1.02, IVORY, None, wide=.026, wax=True, much=.8, seed=4., silt=.050),

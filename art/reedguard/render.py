@@ -58,7 +58,7 @@ for ob in {o for name in ("Common", LOOKS[0], "Cape") if name in bpy.data.collec
 HAND, GRIP = (.43, .27, 1.36), (-.18, .33, 1.16)
 # Where the camera is, what it looks at, focal length, width to height, and who is there.
 VIEWS = {
-    "hero": ((-.75, 8.6, 1.35), (.02, .10, 1.80), 78, .60, ONE),
+    "hero": ((-4.1, 7.55, 1.50), (.02, .10, 1.80), 78, .60, ONE),
     "front": ((0, 8.6, 1.35), (.02, .05, 1.80), 78, .60, ONE),
     "back": ((1.9, -8.2, 1.9), (.0, 0, 1.80), 78, .60, ONE),
     "side": ((8.5, .5, 1.45), (0, .15, 1.80), 78, .60, ONE),
@@ -78,6 +78,7 @@ VIEWS = {
     "hand_left": ((-.02, 1.75, 1.30), GRIP, 90, 1.2, ONE),
     "head_pike": ((-.4, 4.0, 2.9), (.43, .22, 3.27), 85, .62, ONE),
     "shield": ((0, 5.2, 1.35), (-.02, 0, 1.02), 80, 1.35, SHIELDS),
+    "shield_back": ((-.62, 2.3, 1.45), (-.50, 0, 1.24), 80, 1.2, SHIELDS),
     "feet": ((.55, 2.15, .66), (.03, .04, .22), 80, 1.35, ONE),
     "feet_back": ((-1.1, -1.85, .66), (.03, .04, .22), 80, 1.35, ONE),
     "belt": ((.55, 1.95, 1.20), (.06, .05, .98), 80, 1.1, ONE),

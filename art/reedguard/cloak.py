@@ -107,6 +107,17 @@ def bracers(leathers, laces, brass):
 LONG, BAND, SPLIT = .440, .058, -.42
 
 
+def even(p, wide, times):
+    """Takes the kinks out of the two side edges of a piece of cloth."""
+    i = np.arange(p.shape[1])
+    near = np.clip(1 - np.minimum(i, i[::-1]) / wide, 0, 1)[None, :, None] * .5
+    for _ in range(times):
+        q = p.copy()
+        q[1:-1] = (p[:-2] + p[2:]) / 2
+        p = p * (1 - near) + q * near
+    return p
+
+
 def mend(patch, thread, p, out, top, low, left, right, off):
     """A piece of other cloth sewn over a hole."""
     q, n = p[top:low, left:right], out[top:low, left:right]
@@ -144,7 +155,7 @@ def skirts(part, legs, patch, thread):
         t = np.linspace(0, 1, len(q))[:, None]
         q = rumple(q, False, .30, .060, .0050, np.clip(t * 5, 0, 1), lean=.2, seed=4)
         q = rumple(q, False, .09, .034, .0016, np.clip(t * 3, 0, 1), lean=.6, seed=14)
-        q = outside(smooth(q, False, 1), drum, .004)
+        q = even(outside(smooth(q, False, 1), drum, .004), 14, 60)
         x, y = lengths(q)
         slit = np.minimum(x, x[:, -1:] - x) + np.maximum(.105 - y, 0) * 3
         edge = np.minimum(y[-1:] - y, slit * 2.6)
@@ -292,7 +303,7 @@ def cape(part, cowl, brass, cord, patch, thread, solid):
     p = p + outward(smooth(p, False, 10), False, at(0, -.02, 1.30)) * deep[..., None]
     p = rumple(p, False, .50, .044, .0026, ramp(t, .15, .6), lean=.1, seed=6)
     p = rumple(p, False, .14, .024, .0007, .6, lean=.8, seed=16)  # Wax makes it crease.
-    p = leafshield.keep_behind(outside(smooth(p, False, 1), solid, .041), .012)
+    p = even(leafshield.keep_behind(outside(smooth(p, False, 1), solid, .041), .012), 12, 60)
     x, y = lengths(p)
     edge = np.minimum(np.minimum(x, x[:, -1:] - x), y[-1:] - y)
     flow = np.stack([x.mean(0)[None].repeat(len(p), 0), y, edge], -1)
@@ -306,7 +317,10 @@ def cape(part, cowl, brass, cord, patch, thread, solid):
     rows = []
     for z, r in ((1.528, .092), (1.548, .0895), (1.566, .0905), (1.577, .0945), (1.580, .1000), (1.574, .1060), (1.560, .1105), (1.543, .1140), (1.531, .1165), (1.526, .1150)):
         rows.append(at(-.007, -.016, z) + way * [r * .97, r, 0] - at(0, 0, 1) * (.058 * front)[:, None])
-    q = finer(np.array(rows), False, 1)
+    rows = np.array(rows)
+    thin = .30 + .70 * ramp(np.abs(turn), np.radians(124), np.radians(104))  # Its ends are sewn shut.
+    rows = rows.mean(0) + (rows - rows.mean(0)) * thin[None, :, None]
+    q = finer(rows, False, 1)
     q = q + outward(q, False, at(-.007, -.016, 1.54)) * ((noise(q * [1, 1, 2.], 26) - .5) * .010)[..., None]
     x, y = lengths(q)
     edge = np.minimum(np.minimum(x, x[:, -1:] - x), y[-1:] - y)

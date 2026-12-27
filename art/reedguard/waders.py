@@ -198,9 +198,9 @@ def legs(parts, garter, brass, solid):
         sheet(part, p, out, .0030, True, back=False)
         # A garter over the knee, which hangs from the belt under the skirt.
         i = int(np.argmin(np.abs(p[..., 2].mean(1) - (knee[2] + .078))))
-        ring = p[i] + out[i] * .0030
+        ring = p[i] + out[i] * .0022
         ribbon(garter[s], ring, out[i], .0230, .0040, 1., closed=True)
-        j = int(np.argmax(out[i] @ (front + at(s * .9, 0, 0))))
+        j = int(np.argmax(out[i] @ (front * .5 - at(s * .9, 0, 0))))  # Inside, where the skirt doesn't touch it.
         buckle(brass[s], ring[j] + out[i, j] * .0032, out[i, j], ring[(j + 1) % len(ring)] - ring[j - 1], .0310, .0220, .0021)
         clouds.append(p.reshape(-1, 3))
     say("waders")

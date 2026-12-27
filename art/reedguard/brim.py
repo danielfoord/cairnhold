@@ -93,7 +93,7 @@ def build(steel, enamel, under, brass, cap, leather):
     up = outward(p, True, np.array([0, -.01, -.6]))
     top = p + up * (.0026 * veins(a[None], u[:, None]) + (noise(p, 21) - .5) * .0046 - .0050 * np.clip(noise(p + 7, 15) - .62, 0, 1) * 4)[..., None]
     sheet(enamel, top + up * .0006, up, .0012, True, back=False)
-    sheet(under, top - up * .0010, -up, .0012, True, back=False)
+    sheet(under, (top - up * .0010)[::3, ::2], -up[::3, ::2], .0012, True, back=False)
     edge = top[-1] - up[-1] * .0002
     brass.tube(np.vstack([edge, edge[:1]]), [.0031, .0031], sides=12, step=.0022, ridge=.03)
     # Wire round each petal.
@@ -128,7 +128,7 @@ def build(steel, enamel, under, brass, cap, leather):
 
 
 def round_skull(z, off, n=300, wave=0.):
-    a = np.linspace(0, TAU, n, False)
+    a = np.linspace(0, TAU, n, False) + np.pi  # It starts behind, where a seam may be.
     q = MIDDLE + np.stack([np.sin(a) * .10, np.cos(a) * .10, z + wave * np.sin(a * 2 + 1)], -1)
     for _ in range(14):
         q = q - unit((q - MIDDLE) * [1, 1, 0]) * (bowl(q, plain=True) - off)[:, None] * [1, 1, 0]
@@ -166,7 +166,7 @@ def wound(cloth):
         a, q = round_skull(FOOT + z, off, 260, wave)
         n = unit((q - MIDDLE) * [1, 1, 0])
         up = np.array([0, 0, 1.])
-        th = np.linspace(0, TAU, 30, False)
+        th = np.linspace(0, TAU, 30, False) + np.pi
         near = np.stack(np.broadcast_arrays(np.cos(a)[:, None] * 2, np.sin(a)[:, None] * 2, th[None] * .3 + i), -1)
         fold = 1 + .22 * np.sin(th * 4 + a[:, None] * 2 + i) * (.4 + noise(near, 1.))
         v = q[:, None] + (n[:, None] * np.cos(th)[None, :, None] * .55 + up * np.sin(th)[None, :, None] * 1.1) * (.0085 * fold)[..., None]

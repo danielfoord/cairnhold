@@ -176,7 +176,7 @@ class Veteran(faces.Face):
 
     def grow_full(self, hair):
         """A thick beard, a hand long at the chin, in curling locks."""
-        n = 21_000
+        n = 27_000
         root = self.scatter(n, (-.080, -.01, -.150), (.080, .12, -.02), lambda p: self.beard(p) * .85)
         out = slope(self.skin, root)
         n, c = len(root), 7
@@ -195,7 +195,7 @@ class Veteran(faces.Face):
         lift = np.maximum((.0014 + .006 * rng.random((n, 1))) * np.minimum(u[..., 0] * 3, 1) - d, 0)
         p = p + slope(self.skin, p.reshape(-1, 3)).reshape(n, c, 3) * lift[..., None]
         tone = np.clip(.50 + rng.normal(size=n) * .18 + clump[:, 0] * .9, 0, 1)
-        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .4, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0008, .0013, .0011, .0003])[None], tone)
+        locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .4, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0006, .0010, .0009, .0002])[None], tone)
 
     def grow_moustache(self, hair, n, droop=.35):
         x = np.sign(rng.uniform(-1, 1, n)) * rng.beta(1.0, 1.35, n) * .027
@@ -276,6 +276,14 @@ class Veteran(faces.Face):
         for _ in range(30):
             p[..., 1] -= np.clip(self.skin(p) - .0022, -.004, .01) * .7
         p[..., 1] = np.maximum(p[..., 1], .0800 + .006 * (1 - r) ** .5 - ((np.abs(x) - .0318) / .0205) ** 2 * .0075)
+        y = p[..., 1].copy()  # It is stiff: what is below it doesn't show, except at its rim.
+        flat = y.copy()
+        for _ in range(60):
+            flat = (flat + np.roll(flat, 1, 1) + np.roll(flat, -1, 1)) / 3
+            flat[1:-1] = flat[1:-1] * .5 + (flat[:-2] + flat[2:]) * .25
+            flat[0] = flat[1].mean()
+        high = max((y - flat)[r[:, 0] < .85].max(), 0) + .0012
+        p[..., 1] = y * r ** 6 + (flat + high * (1 - r ** 4)) * (1 - r ** 6)
         out = np.broadcast_to(unit(np.array([s * .35, 1, 0])), p.shape)
         sheet(leather, p, out, .0022, True)
         edge = p[-1] + out[-1] * .0010

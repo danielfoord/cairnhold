@@ -100,7 +100,7 @@ def face(part):
     part.tube(np.vstack([q, q[:1]]), [.0042, .0042], sides=10, step=.004, ridge=.03, k=2.)
     # The rib, and the veins.
     y = np.linspace(-H * .985, H * .985, 220)
-    q = np.stack([0 * y, y, dish(0, y) + dents(0 * y, y) + .0010], -1)
+    q = np.stack([0 * y, y, dish(0, y) + dents(0 * y, y) + .0042], -1)
     part.tube(q, np.interp(np.linspace(0, 1, 9), [0, .12, .5, .8, 1], [.0045, .0095, .0125, .0100, .0045]), sides=16, step=.005, ridge=.03, k=2., wide=((1, 0, 0), 1.15))
     for y0, rise in VEINS:
         for s in (-1, 1):
@@ -181,20 +181,19 @@ def build(back, brass, iron, leather, pad, cord):
 
     middle = c + way * .040
     carve((middle[0] - .14, middle[1] - .10, -.085), (middle[0] + .14, middle[1] + .10, .0), .0028, cushion, pad)
-    for x, y in RINGS:  # Where the shoulder strap is fastened.
+    for x, y in RINGS:  # Where the rings of the shoulder strap are fastened.
         z = behind(x, y) - .004
         lathe(iron, (x, y, z + .002), (0, 0, -1), [(-.002, .0170), (.001, .0175), (.004, .0150), (.0045, .0005)], 22)
-        t = np.linspace(0, TAU, 50)
-        brass.tube(np.stack([x + np.cos(t) * .0230, y - .004 + np.sin(t) * .0200, z - .010 - .006 * np.cos(t * 2)], -1), [.0032, .0032], sides=10, step=.003, ridge=0)
     in_place([back, brass, iron, leather, pad, cord])
 
 
 RINGS = [(.112, .325), (-.096, .325)]  # In front, and behind.
 
 
-def ring_at(i):
+def ring_at(i, off=.042):
+    """Where a strap goes through the ring, or how far `off` the back of the shield."""
     x, y = RINGS[i]
-    return S.SHIELD + FRAME @ np.array([x, y + .012, dish(x, y) - THICK - .020])
+    return S.SHIELD + FRAME @ np.array([x, y, dish(x, y) - THICK - off])
 
 
 def strap(leather, brass, clouds, more=.0040):
@@ -227,14 +226,36 @@ def strap(leather, brass, clouds, more=.0040):
         line = keep_behind(line, .024)
         line[1:-1] = line[1:-1] * .5 + (line[:-2] + line[2:]) * .25
     n = unit(np.stack([S.trunk(line + e) - S.trunk(line - e) for e in np.eye(3) * .003], -1))
-    n[:34] = n[:34] * np.linspace(0, 1, 34)[:, None] + at(0, 1, .2) * np.linspace(1, 0, 34)[:, None]
-    n[-44:] = n[-44:] * np.linspace(1, 0, 44)[:, None] + at(-.3, -1, .1) * np.linspace(0, 1, 44)[:, None]
-    n = unit(n)
-    ribbon(leather, line, n, .0400, .0042, 0.)
     way = unit(np.gradient(line, axis=0))
+    for i in [*range(33, -1, -1), *range(216, 260)]:  # Off the body it doesn't twist.
+        last = n[i + 1 if i < 100 else i - 1]
+        n[i] = unit(last - way[i] * (way[i] @ last))
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    ends = []
+    for e, d, along in ((0, -way[0], far), (-1, way[-1], far[-1] - far)):
+        # Each end goes through a ring, back along itself, and is held by a stud.
+        ring, m = line[e].copy(), n[e]
+        line = line + m * (.0060 * np.clip(1 - along / .060, 0, 1) ** 2)[:, None]
+        t = np.linspace(0, np.pi, 12)[1:]
+        bend = ring + (m * np.cos(t)[:, None] + d * np.sin(t)[:, None]) * .0060
+        out = m * np.cos(t)[:, None] + d * np.sin(t)[:, None]
+        i = np.arange(260)[(along > .004) & (along < .052)]
+        i = i[np.argsort(along[i])]
+        back = line[i] - n[i] * (.0050 + .0070 * np.clip(1 - along[i] / .030, 0, 1))[:, None]
+        ends.append((np.concatenate([bend, back]), np.concatenate([out, -n[i]])))
+        i = i[-4]
+        dome(brass, line[i] + n[i] * .0024, n[i], .0062)
+        side = np.cross(d, m)
+        side = unit(side - S.SHIELD_OUT * (side @ S.SHIELD_OUT))
+        t = np.linspace(0, TAU, 60)
+        middle = (ring + ring_at(e, .002)) / 2
+        reach = (ring - ring_at(e, .002)) / 2
+        brass.tube(middle + side * np.cos(t)[:, None] * .0265 + reach * np.sin(t)[:, None], [.0032, .0032], sides=10, step=.003, ridge=0)
+    (first, first_out), (last, last_out) = ends
+    ribbon(leather, np.concatenate([first[::-1], line, last]), np.concatenate([first_out[::-1], n, last_out]), .0400, .0042, 0.)
     side = np.cross(way, n)
     for e in (-1, 1):
-        sew(leather, line[6:-6] + side[6:-6] * e * .0160 + n[6:-6] * .0022, n[6:-6], .0085, .0009, 2.)
+        sew(leather, line[4:-4] + side[4:-4] * e * .0160 + n[4:-4] * .0022, n[4:-4], .0085, .0009, 2.)
     i = 78
     buckle(brass, line[i] + n[i] * .0034, n[i], way[i], .0500, .0330, .0030)
     tail = line[i + 3:i + 30] + n[i + 3:i + 30] * .0044

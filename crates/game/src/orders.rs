@@ -9,6 +9,7 @@ use cairnhold_sim::{
 
 use crate::{
     hud::about_building,
+    keys::Deed,
     selection::{PLAYER, Selection},
     training::{Action, selected},
 };
@@ -25,7 +26,7 @@ pub struct Order {
     pub name: String,
     pub about: String,
     pub price: Price,
-    pub key: Option<char>,
+    pub key: Option<Deed>,
     pub state: State,
 }
 
@@ -249,19 +250,19 @@ fn of_building(sim: &Sim, building: &Building) -> Vec<Order> {
     orders
 }
 
-const STANCES: [(char, Stance, &str); 3] = [
+const STANCES: [(Deed, Stance, &str); 3] = [
     (
-        'Z',
+        Deed::Hold,
         Stance::Hold,
         "They stay, and fight what comes to them.",
     ),
     (
-        'X',
+        Deed::Defend,
         Stance::Defend,
         "They meet enemies nearby, then go back.",
     ),
     (
-        'C',
+        Deed::Pursue,
         Stance::Pursue,
         "They go after enemies and don't give up.",
     ),
@@ -321,7 +322,7 @@ fn of_battalions(sim: &Sim, selection: &Selection) -> Vec<Order> {
             .into(),
             about: "Bows reach far, but blades do much more.".into(),
             price: Price::Free,
-            key: Some('V'),
+            key: Some(Deed::SwapWeapons),
             state: State::Ready,
         });
     }

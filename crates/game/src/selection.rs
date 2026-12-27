@@ -14,6 +14,7 @@ use crate::{
     builder::Builder,
     buildings::placing,
     hud::Interface,
+    keys::{Deed, Wanted},
     loading::{MakeWorld, loaded},
     matches::SetUp,
     menu::{Menu, closed},
@@ -236,12 +237,8 @@ pub fn idle_builders(sim: &Sim) -> impl Iterator<Item = &Battalion> {
     own.filter(|b| b.is_idle_builder())
 }
 
-fn find_idle(
-    keys: Res<ButtonInput<KeyCode>>,
-    current: Res<Match>,
-    mut selection: ResMut<Selection>,
-) {
-    if keys.just_pressed(KeyCode::KeyB) {
+fn find_idle(wanted: Wanted, current: Res<Match>, mut selection: ResMut<Selection>) {
+    if wanted.just(Deed::IdleBuilder) {
         selection.next_idle(&current.0);
     }
 }
@@ -310,12 +307,8 @@ pub fn ground_under(map: &Map, ray: Ray3d) -> Option<Vec2> {
     Some(Vec2::new(p.x, -p.z))
 }
 
-fn clear(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut presses: ResMut<Presses>,
-    mut selection: ResMut<Selection>,
-) {
-    if keys.just_pressed(KeyCode::Escape) {
+fn clear(wanted: Wanted, mut presses: ResMut<Presses>, mut selection: ResMut<Selection>) {
+    if wanted.just(Deed::Clear) {
         selection.chosen.clear();
         selection.building = None;
         presses.select = None;
@@ -404,7 +397,7 @@ fn order(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     buttons: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    wanted: Wanted,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     look: Res<MarkLook>,
@@ -504,7 +497,7 @@ fn order(
         at: point(at.x, at.y),
         facing: facing.map(|facing| point(facing.x, facing.y)),
     };
-    let fighting = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    let fighting = wanted.is(Deed::AttackMove);
     if let Some(command) = selection.go(to, fighting) {
         current.0.order(PLAYER, command);
     }
@@ -525,26 +518,22 @@ fn order(
     ));
 }
 
-const STANCES: [(KeyCode, Stance); 3] = [
-    (KeyCode::KeyZ, Stance::Hold),
-    (KeyCode::KeyX, Stance::Defend),
-    (KeyCode::KeyC, Stance::Pursue),
+const STANCES: [(Deed, Stance); 3] = [
+    (Deed::Hold, Stance::Hold),
+    (Deed::Defend, Stance::Defend),
+    (Deed::Pursue, Stance::Pursue),
 ];
 
-fn set_stance(
-    keys: Res<ButtonInput<KeyCode>>,
-    selection: Res<Selection>,
-    mut current: ResMut<Match>,
-) {
-    for (key, stance) in STANCES {
-        if keys.just_pressed(key) && !selection.chosen.is_empty() {
+fn set_stance(wanted: Wanted, selection: Res<Selection>, mut current: ResMut<Match>) {
+    for (deed, stance) in STANCES {
+        if wanted.just(deed) && !selection.chosen.is_empty() {
             let battalions = selection.chosen.iter().copied().collect();
             current
                 .0
                 .order(PLAYER, Command::SetStance { battalions, stance });
         }
     }
-    if keys.just_pressed(KeyCode::KeyV) {
+    if wanted.just(Deed::SwapWeapons) {
         let battalions = selection.battalions().iter().copied().collect();
         current.0.order(PLAYER, Command::SwapWeapons { battalions });
     }

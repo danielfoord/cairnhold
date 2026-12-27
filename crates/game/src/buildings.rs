@@ -13,6 +13,7 @@ use crate::{
     Match,
     builder::Builder,
     hud::Interface,
+    keys::{Deed, Wanted},
     loading::{MakeWorld, loaded, world_made},
     look::label,
     matches::SetUp,
@@ -362,6 +363,7 @@ fn place(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    wanted: Wanted,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     menu: Res<Menu>,
@@ -387,7 +389,7 @@ fn place(
         placing.0 = None;
     }
     let Some(plan) = &mut placing.0 else { return };
-    if keys.just_pressed(KeyCode::KeyR) {
+    if wanted.just(Deed::TurnBuilding) {
         plan.turns = (plan.turns + 1) % 4;
     }
     if interface.is_under_pointer() {
@@ -434,8 +436,8 @@ fn place(
                 .0
                 .order(PLAYER, Command::BuildWall { kind, from, to });
             plan.from = None;
-            // With Shift, the next one starts anywhere.
-            if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+            // If there is to be another, it starts anywhere.
+            if !wanted.is(Deed::PlaceAnother) {
                 placing.0 = None;
             }
         } else if !buttons.pressed(MouseButton::Left) {
@@ -479,8 +481,8 @@ fn place(
             site,
         };
         current.0.order(PLAYER, order);
-        // With Shift, more of the same.
-        if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+        // If there are to be more, they are of the same kind.
+        if !wanted.is(Deed::PlaceAnother) {
             placing.0 = None;
         }
     }

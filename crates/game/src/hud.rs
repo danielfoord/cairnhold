@@ -20,6 +20,7 @@ use crate::{
     Match,
     buildings::{GOLD, IdleButton, Placing},
     camera::Goal,
+    keys::{Deed, Keys},
     loading::{Awaited, MakeWorld},
     look::{
         self, BOLD, FAINT, HEADING, HEALTHY, HURT, LEARNED, Metal, Picture, Skin, TEXT, TITLE,
@@ -30,6 +31,7 @@ use crate::{
     pages,
     replay::watching,
     selection::{PLAYER, Selection, idle_builders},
+    settings::Settings,
     training::{self, Action, building_where, key_mark, selected},
 };
 
@@ -73,6 +75,8 @@ pub struct Tip {
     pub text: String,
     /// Why it can't be used, or how it is now.
     pub why: String,
+    /// What it does, if there is a key for that too.
+    pub key: Option<Deed>,
 }
 
 impl Tip {
@@ -373,7 +377,10 @@ fn setup(
     commands
         .spawn((
             pages::Action::Go(Page::Pause),
-            About(Tip::new("Menu", "Key: F10.")),
+            About(Tip {
+                key: Some(Deed::Menu),
+                ..Tip::new("Menu", "")
+            }),
             picture_button(burger),
             above,
         ))
@@ -580,6 +587,7 @@ fn show_tip(
     window: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     current: Res<Match>,
+    settings: Option<Res<Settings>>,
     tip: Single<&mut Visibility, With<TipBox>>,
     mut parts: Query<(&TipPart, &mut Text, &mut Node)>,
     mut shown: PerMatch<Option<Tip>>,
@@ -606,20 +614,34 @@ fn show_tip(
     if let Some(about) = &about {
         for (part, mut text, mut node) in &mut parts {
             let words = match part {
-                TipPart::Name => &about.name,
-                TipPart::Price => &about.price,
-                TipPart::Text => &about.text,
-                TipPart::Why => &about.why,
+                TipPart::Name => about.name.clone(),
+                TipPart::Price => about.price.clone(),
+                TipPart::Text => with_key(about, &keys_of(settings.as_deref())),
+                TipPart::Why => about.why.clone(),
             };
             node.display = if words.is_empty() {
                 Display::None
             } else {
                 Display::Flex
             };
-            write(&mut text, words.clone());
+            write(&mut text, words);
         }
     }
     *shown = about;
+}
+
+/// The keys the player chose, or those there are at first.
+pub fn keys_of(settings: Option<&Settings>) -> Keys {
+    settings.map_or_else(Keys::default, |settings| settings.keys.clone())
+}
+
+/// What a tip says, and the key.
+fn with_key(about: &Tip, keys: &Keys) -> String {
+    let Some(deed) = about.key else {
+        return about.text.clone();
+    };
+    let key = format!("Key: {}.", keys.name(deed));
+    format!("{} {key}", about.text).trim_start().into()
 }
 
 /// What an outpost or a lair along a line of sight is for.
@@ -775,6 +797,7 @@ fn show_selection(
     current: Res<Match>,
     selection: Res<Selection>,
     placing: Option<Res<Placing>>,
+    settings: Option<Res<Settings>>,
     portrait: Single<Entity, With<Portrait>>,
     name: Single<&Children, With<Name>>,
     middle: Single<Entity, With<Middle>>,
@@ -785,9 +808,13 @@ fn show_selection(
     let placing = placing.as_ref().and_then(|placing| placing.kind());
     let next = look(sim, &selection, placing);
     let shown = shown.get();
-    if shown.as_ref() == Some(&next) {
+    let has_new_keys = settings
+        .as_ref()
+        .is_some_and(|settings| settings.is_changed());
+    if shown.as_ref() == Some(&next) && !has_new_keys {
         return;
     }
+    let keys = keys_of(settings.as_deref());
     if let Some(Ok(mut text)) = name.first().map(|&line| texts.get_mut(line)) {
         write(&mut text, next.name.clone());
     }
@@ -819,27 +846,39 @@ fn show_selection(
     let mut middle = commands.entity(*middle);
     middle
         .despawn_children()
-        .with_children(|panel| fill_middle(panel, sim, &next.middle));
+        .with_children(|panel| fill_middle(panel, sim, &next.middle, &keys));
     *shown = Some(next);
 }
 
-fn fill_middle(panel: &mut ChildSpawnerCommands, sim: &Sim, content: &Content) {
+fn fill_middle(panel: &mut ChildSpawnerCommands, sim: &Sim, content: &Content, keys: &Keys) {
     match content {
         Content::Nothing => {
-            for line in [
-                "Click a battalion or a building to select it. Drag a box for several.",
-                "W A S D or the window's edges move the view, Q and E turn it, and the wheel zooms.",
-            ] {
-                panel.spawn(label(line, 14.0, FAINT));
-            }
+            let first = "Click a battalion or a building to select it. Drag a box for several.";
+            panel.spawn(label(first, 14.0, FAINT));
+            let [away, left, back, right, turn, other] = [
+                Deed::MoveAway,
+                Deed::MoveLeft,
+                Deed::MoveBack,
+                Deed::MoveRight,
+                Deed::TurnLeft,
+                Deed::TurnRight,
+            ]
+            .map(|deed| keys.name(deed));
+            let view = format!(
+                "{away} {left} {back} {right} or the window's edges move the view, \
+                 {turn} and {other} turn it, and the wheel zooms."
+            );
+            panel.spawn(label(&view, 14.0, FAINT));
         }
         Content::Placing(name) => {
             let first = format!("Placing: {name}");
             panel.spawn(label_in(BOLD, &first, 16.0, TEXT));
             let how = "Click where it should stand, and they go there and build it.";
             panel.spawn(label(how, 14.0, TEXT));
-            let keys = "R turns it, Shift places another, Esc cancels.";
-            panel.spawn(label(keys, 14.0, FAINT));
+            let [turn, another] =
+                [Deed::TurnBuilding, Deed::PlaceAnother].map(|deed| keys.name(deed));
+            let how = format!("{turn} turns it, {another} places another, Escape cancels.");
+            panel.spawn(label(&how, 14.0, FAINT));
         }
         Content::Alone(id) => {
             let Some(battalion) = sim.battalion(*id) else {
@@ -1121,8 +1160,9 @@ fn show_groups(
     mut commands: Commands,
     current: Res<Match>,
     selection: Res<Selection>,
+    settings: Option<Res<Settings>>,
     row: Single<Entity, With<GroupRow>>,
-    mut shown: PerMatch<Option<(Vec<(usize, String, bool)>, usize)>>,
+    mut shown: PerMatch<Option<(Vec<(usize, String, bool)>, usize, Option<&'static str>)>>,
 ) {
     let sim = &current.0;
     let groups: Vec<(usize, String, bool)> = selection
@@ -1136,12 +1176,13 @@ fn show_groups(
             Some((number, kind.to_string(), *group == *selection.battalions()))
         })
         .collect();
-    let next = (groups, idle_builders(sim).count());
+    let key = keys_of(settings.as_deref()).short(Deed::IdleBuilder);
+    let next = (groups, idle_builders(sim).count(), key);
     let shown = shown.get();
     if shown.as_ref() == Some(&next) {
         return;
     }
-    let (groups, idle) = &next;
+    let (groups, idle, key) = &next;
     let count = groups.len() + usize::from(*idle > 0);
     let gaps = GROUPS.1 * count.saturating_sub(1) as f32;
     let width = ((GROUPS.0 - gaps) / count.max(1) as f32).min(40.0);
@@ -1151,7 +1192,7 @@ fn show_groups(
         overflow: Overflow::clip(),
         ..default()
     };
-    let picture = |button: &mut ChildSpawnerCommands, kind: &str, key: &str| {
+    let picture = |button: &mut ChildSpawnerCommands, kind: &str, key: Option<&str>| {
         let square = Node {
             width: px(40),
             height: px(40),
@@ -1162,7 +1203,9 @@ fn show_groups(
             .spawn(cover())
             .with_child((square, Picture::icon(kind)));
         button.spawn(rim());
-        button.spawn(key_mark(key));
+        if let Some(key) = key {
+            button.spawn(key_mark(key));
+        }
     };
     commands
         .entity(*row)
@@ -1176,19 +1219,22 @@ fn show_groups(
                 if *chosen {
                     button.insert(Outline::new(px(2), Val::ZERO, GOLD));
                 }
-                button.with_children(|button| picture(button, kind, &number.to_string()));
+                button.with_children(|button| picture(button, kind, Some(&number.to_string())));
             }
             if *idle > 0 {
                 let kind = idle_builders(sim)
                     .next()
                     .map_or("", |b| kind_of(sim.data(), b));
-                let about = Tip::new(
-                    &format!("{idle} with nothing to do"),
-                    "Selects the next builder, who can then build. Key: B.",
-                );
+                let about = Tip {
+                    key: Some(Deed::IdleBuilder),
+                    ..Tip::new(
+                        &format!("{idle} with nothing to do"),
+                        "Selects the next builder, who can then build.",
+                    )
+                };
                 row.spawn((IdleButton, About(about), picture_button(node())))
                     .with_children(|button| {
-                        picture(button, kind, "B");
+                        picture(button, kind, *key);
                         let corner = Node {
                             position_type: PositionType::Absolute,
                             right: px(3),

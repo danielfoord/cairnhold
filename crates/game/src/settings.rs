@@ -1,4 +1,4 @@
-//! Graphics settings: what they are, where they are kept, and what they change.
+//! The settings: what they are, where they are kept, and what those for graphics change.
 
 use std::{
     path::{Path, PathBuf},
@@ -21,6 +21,7 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    keys::Keys,
     loading::world_made,
     matches::Lasting,
     sky::{self, Sky},
@@ -65,6 +66,7 @@ pub struct Settings {
     /// Frames per second, or 0 for no limit.
     pub frame_limit: u32,
     pub show_frame_rate: bool,
+    pub keys: Keys,
 }
 
 impl Preset {
@@ -123,6 +125,7 @@ impl Default for Settings {
             vertical_sync: true,
             frame_limit: 0,
             show_frame_rate: false,
+            keys: Keys::default(),
         }
     }
 }

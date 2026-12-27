@@ -16,7 +16,7 @@ LOOKS = {
     # A fowler in his forties, long-faced, with a short beard going grey.
     "A": dict(jaw=-.0010, cheek=.0030, hollow=.0022, brow=.0020, age=.80, chin=.0022, seed=71, beard="short", moustache=.014, rouge=.50,
               nose=dict(bridge=.0030, tip=.0012, long=.0030, wide=.98, hump=.0022, bent=-.0008), lips=(.80, .95, .0258),
-              eyes=dict(open=.0036, low=.0040, tilt=.0002), brows=(1.10, 480), frown=.45, squint=.55, mouth=.0004, uneven=.95, hair=.050, scars=[]),
+              eyes=dict(open=.0036, low=.0040, tilt=.0002), brows=(1.10, 480), frown=.45, squint=.55, mouth=.0004, uneven=.95, hair=.036, scars=[]),
     # A woman of about twenty-five.
     "B": dict(jaw=-.0040, cheek=.0026, hollow=-.0030, brow=-.0036, age=.02, chin=-.0050, seed=83, beard=None, neck=.84, slim=.055, rouge=1.,
               nose=dict(bridge=-.0026, tip=-.0004, long=-.0040, wide=.92, hump=-.0010, bent=0.), lips=(1.95, 1.90, .0238),
@@ -70,6 +70,12 @@ class Fowler(heads.Veteran):
             d = self.skin(p.reshape(-1, 3)).reshape(n, c)
             lift = np.maximum((.0016 + .0065 * rng.random((n, 1))) * np.minimum(u[..., 0] * 3 + .1, 1) - d, 0)
             p = p + slope(self.skin, p.reshape(-1, 3)).reshape(n, c, 3) * lift[..., None]
+        for _ in range(4):  # The hood presses it down.
+            q = p.reshape(-1, 3)
+            edge = np.interp(q[:, 2], [-.084, -.010, .056, .076, .100], [.029, .036, .066, .086, .096]) - .10 * np.maximum(.06 - np.abs(q[:, 0]), 0)
+            room = .0032 + .030 * ramp(q[:, 1] - edge, .000, .030)
+            over = np.maximum(self.skin(q) - room, 0)
+            p = (q - slope(self.skin, q) * over[:, None]).reshape(p.shape)
         tone = np.clip(.45 + rng.normal(size=n) * .16 + (.5 - noise(root, 50)) * .5, 0, 1)
         locks(hair, p, out[:, None] + rng.normal(size=(n, 1, 3)) * .35, np.interp(u[0, :, 0], [0, .3, .8, 1], [.0007, .0012, .0010, .0002])[None], tone)
 

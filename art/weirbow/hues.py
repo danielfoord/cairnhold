@@ -50,9 +50,9 @@ def netted(name, tones, thread, hem, line, wide=.050, seed=0., silt=.12, aged=.6
     return s.m
 
 
-def striped(name, rim=False):
+def striped(name, rim=False, brow=0.):
     """Waxed teal cloth with an ivory stripe between gold cords, where `k` is above 0. With a `rim`, `flow`
-    ends with how far it is to the edge, which is gold."""
+    ends with how far it is to the edge, which is gold. A `brow` is a dark band beside the stripe, that wide."""
     s = Shader(name)
     x, y, edge = split(s, "flow")
     pos, k = s.geometry("Position"), s.attr("k")
@@ -66,6 +66,8 @@ def striped(name, rim=False):
     ivory = s.mix(worn, (.470, .410, .295), (.660, .595, .460))
     ivory = s.mix(s.ramp(s.noise(pos, 14, 7, rough=.68), (.50, 0.), (.70, .45)), ivory, (.300, .245, .155))
     c = s.mix(s.math("GREATER_THAN", k, 0.), c, ivory)
+    if brow:
+        c = s.mix(between(s, k, -brow, 0.), c, s.mix(worn, (.0085, .0115, .0150), (.022, .030, .037)))
     gold = between(s, k, -.0012, .0026)
     if rim:
         gold = s.math("MAXIMUM", gold, s.math("LESS_THAN", edge, .0045))
@@ -161,10 +163,10 @@ def coals(name="Coals", much=1.):
     crack = s.node("TexVoronoi", {"Vector": pos, "Scale": 120.}, feature="DISTANCE_TO_EDGE").outputs["Distance"]
     lumps = s.noise(pos, 60, 5, rough=.7)
     heat = s.math("ADD", s.math("SUBTRACT", s.math("MULTIPLY", k, 1.05), s.math("MULTIPLY", crack, 1.5)), s.math("MULTIPLY", s.math("SUBTRACT", lumps, .5), .9))
-    glow = s.ramp(heat, (.06, (.0, .0, .0)), (.24, (.55, .035, .002)), (.50, (1., .19, .012)), (.85, (1., .52, .10)))
+    glow = s.ramp(heat, (.06, (.0, .0, .0)), (.24, (.60, .030, .001)), (.55, (1., .13, .006)), (.95, (1., .34, .035)))
     s.set(Base_Color=(.016, .012, .010, 1), Roughness=.9)
     s.put(s.p.inputs["Emission Color"], glow)
-    s.put(s.p.inputs["Emission Strength"], s.math("MULTIPLY", s.ramp(heat, (.05, 0.), (.7, 1.)), 16. * much))
+    s.put(s.p.inputs["Emission Strength"], s.math("MULTIPLY", s.ramp(heat, (.05, 0.), (.8, 1.)), 6.5 * much))
     s.bump(s.math("SUBTRACT", lumps, crack), .0020)
     return s.m
 
@@ -176,8 +178,8 @@ def flame():
     look = s.node("LayerWeight", {"Blend": .32}).outputs["Facing"]
     streak = s.noise(pos, 42, 4, (1, 1, .35))
     thick = s.math("MULTIPLY", s.ramp(look, (.10, 1.), (.85, 0.)), s.ramp(s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", streak, .5), .7)), (.10, 1.), (.95, 0.)))
-    color = s.ramp(s.math("ADD", k, s.math("MULTIPLY", look, .55)), (.0, (1., .62, .20)), (.45, (1., .27, .03)), (1., (.80, .06, .004)))
-    fire, clear, both = s.node("Emission", {"Color": color, "Strength": 9.}), s.node("BsdfTransparent"), s.node("MixShader")
+    color = s.ramp(s.math("ADD", k, s.math("MULTIPLY", look, .55)), (.0, (1., .42, .060)), (.45, (1., .17, .010)), (1., (.75, .035, .001)))
+    fire, clear, both = s.node("Emission", {"Color": color, "Strength": 4.2}), s.node("BsdfTransparent"), s.node("MixShader")
     s.t.links.new(s.math("MULTIPLY", thick, .85), both.inputs[0])
     s.t.links.new(clear.outputs[0], both.inputs[1])
     s.t.links.new(fire.outputs[0], both.inputs[2])
@@ -187,7 +189,7 @@ def flame():
 
 HIDE = ((.105, .060, .030), (.230, .142, .075))
 MAKE = {
-    "Hood": lambda: striped("Hood"),
+    "Hood": lambda: striped("Hood", brow=.0190),
     "HoodRim": lambda: woven("HoodRim", DEEP, (.060, .200, .190), None, wax=True, seed=4.),
     "Bill": lambda: striped("Bill", rim=True),
     "BillUnder": lambda: flat("BillUnder", (.230, .180, .110), (.400, .335, .225), .75, 30),
@@ -230,7 +232,8 @@ MAKE = {
     "Flame": flame,
     "Soot": lambda: steel("Soot", (.115, .105, .095), (.45, .65), .5),
     "Plate": lambda: steel("Plate", (.720, .705, .670), (.23, .40), .16),
-    "CorkFloat": lambda: flat("CorkFloat", (.260, .165, .086), (.480, .335, .195), .85),
+    "CorkFloat": lambda: flat("CorkFloat", (.170, .098, .048), (.350, .220, .118), .85),
+    "Duck": lambda: horn("Duck", (.060, .072, .075), (.620, .560, .440), .5),
     "Net": lambda: flat("Net", (.150, .115, .066), (.350, .280, .175), .85, 60),
     "SkinA": lambda: skin("SkinA", (.290, .160, .098), (.430, .262, .172), (.420, .130, .085), .45, .40),
     "SkinB": lambda: skin("SkinB", (.400, .245, .175), (.550, .372, .280), (.520, .175, .130), .60, .25),

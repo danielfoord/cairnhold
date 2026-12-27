@@ -51,6 +51,24 @@ POSES = {
         feet={1: ((.112, -.088, .090), 40, 34), -1: ((-.120, .140, .090), -9, -4)},
         bow=((-.285, .440, 1.080), (-.26, .92, -.20), (.17, 0., 1.), .225),
         left=dict(hold="bow", pole=(-.75, -.45, -.30)), right=dict(hold="string", pole=(1., .0, -.15))),
+    # Their right hand takes an arrow from the quiver; the bow hangs at their left.
+    "reach": dict(
+        pelvis=(-.034, -.012, -.006, 8, -4.5), chest=(-.006, -.022, -.004, 4, 4.0), head=((-.010, .016, 1.676), (-2, 3, 12)),
+        feet={1: ((.128, .108, .090), 27, 22), -1: ((-.118, -.062, .090), -26, -20)},
+        bow=((-.385, .215, .985), (-.32, .95, .02), (-.10, -.05, 1.), 0.),
+        left=dict(hold="bow", pole=(-.70, -.70, -.10)), right=dict(hold="arrow", quiver=.190, reach=.030, pole=(.55, .50, .75)), lift={1: (-.012, -.014, .030)}),
+    # The bow stands beside them like a staff, and an arrow hangs in their right hand.
+    "stand": dict(
+        pelvis=(-.036, -.014, -.006, 9, -4.5), chest=(-.010, -.016, -.006, 14, 3.5), head=((-.014, .014, 1.677), (-1, -3, -14)),
+        feet={1: ((.150, .090, .090), 34, 28), -1: ((-.120, -.046, .090), -18, -14)},
+        bow=((-.352, .240, .872), (-.42, .90, .0), (-.02, .03, 1.), 0.),
+        left=dict(hold="bow", up=.150, pole=(-.85, -.50, .0)), right=dict(hold="arrow", arrow=(.312, .085, .908), way=(.30, .62, -.72), reach=.34, pole=(.55, -.80, 0))),
+    # Leaning on the bow, with an arrow upright in the right hand.
+    "lean": dict(
+        pelvis=(.036, -.026, -.010, -6, 5.0), chest=(-.010, -.004, -.012, 4, -4.0), head=((-.020, .046, 1.666), (4, 3, 8)),
+        feet={1: ((.118, -.052, .090), 24, 20), -1: ((-.150, .112, .090), -24, -19)},
+        bow=((-.330, .372, .905), (-.30, .95, .10), (.075, -.085, 1.), 0.),
+        left=dict(hold="bow", up=.375, pole=(-.70, -.30, -.90)), right=dict(hold="arrow", arrow=(.345, .235, 1.175), way=(.20, .16, .96), reach=.44, pole=(.40, -.50, -1.))),
     # Full draw. The left side is towards the target, which is ahead.
     "drawn": dict(
         pelvis=(.000, -.005, -.034, -62, 0.), chest=(-.004, -.030, -.034, -78, 1.5), head=((.004, .016, 1.644), (2, 3, -13)),
@@ -96,7 +114,7 @@ STRING = 2 * _tip(BRACED)[1]  # The length of the string never changes.
 
 def bent(draw):
     """How much the limbs are bent when the string is drawn that far from the grip."""
-    if draw <= BRACE:
+    if draw < .24:  # So all who don't draw have the same bow.
         return BRACED
 
     def slack(m):
@@ -143,7 +161,8 @@ class Hand:
         return (p - self.wrist) @ self.frame.T
 
 
-HELD = np.array([.0800, -.0225 - (GRIP_R - .015), .004])  # Where the middle of the bow's grip is in the hand.
+# Where the middle of what it holds is in the hand.
+HELD = {"bow": np.array([.0800, -.0225 - (GRIP_R - .015), .004]), "arrow": np.array([.0850, -.0165, .004]), "string": HOOK}
 
 # --- The pose ------------------------------------------------------------------------
 
@@ -171,6 +190,16 @@ def undo(p):
         x, y = (dx * np.cos(a) + dy * np.sin(a)) / np.cos(r), dy * np.cos(a) - dx * np.sin(a)
         z = p[..., 2] - _lerp(z, 2) - x * np.sin(r)
     return np.stack([x, y, z], -1)
+
+
+def _arrow(how):
+    """The nock of an arrow in the hand, and which way it points."""
+    if "quiver" in how:  # Half out of it.
+        import creel
+        turn, shift = creel.matrix()
+        return turn @ (creel.HIGH + creel.AXIS * how["quiver"] + creel.SIDE * .030) + shift, -unit(turn @ creel.AXIS)
+    a = unit(at(*how["way"]))
+    return at(*how["arrow"]) - a * how["reach"], a
 
 
 def frame_at(q):
@@ -210,14 +239,20 @@ def take(name, look="A"):
             wrist, u, a = at(*how["wrist"]), unit(at(*how["u"])), unit(at(*how["a"]))
             hand = Hand(s, wrist, u, a)
         else:
-            held, a, spot = {"bow": (BOW.grip, BOW.frame[2], HELD), "string": (BOW.world(BOW.nock), BOW.frame[2], HOOK),
-                             "arrow": (at(*how.get("arrow", (0, 0, 0))), unit(at(*how.get("way", (0, 0, 1)))), HELD)}[how["hold"]]
+            spot, a = HELD[how["hold"]], BOW.frame[2]
+            if how["hold"] == "arrow":
+                nock, a = _arrow(how)
+                held = nock + a * how["reach"]
+                g["ARROW"] = nock, a
+            else:
+                up = how.get("up", 0.)
+                held = BOW.world(BOW.nock) if how["hold"] == "string" else BOW.world(at(0, np.interp(up, _s, limb(BOW.much)[0]), up))
             u = BOW.frame[1]
             for _ in range(12):
                 hand = Hand(s, held, u, a)
                 wrist = held - spot @ hand.frame
                 elbow = bend(SHOULDER[s], wrist, UPPER, LOWER, at(*how["pole"]))
-                u = unit(unit(wrist - elbow) + how.get("along", .35) * BOW.frame[1])
+                u = unit(unit(wrist - elbow) + (how["hold"] != "arrow") * .35 * BOW.frame[1])
             hand = Hand(s, wrist, u, a)
         g["HANDS"][s], g["WRIST"][s] = hand, wrist
         g["ELBOW"][s] = bend(SHOULDER[s], wrist, UPPER, LOWER, at(*how["pole"]))

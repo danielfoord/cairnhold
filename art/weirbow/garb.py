@@ -68,7 +68,7 @@ def bodice(ivory, teal, cord, horn, rope):
             rows.append(around(S.torso, MIDDLE, np.full(turn.shape[1], level), turn[i], loose + off[i] + pleat))
         return smooth(np.array(rows), False, 2)
 
-    t = np.linspace(0, 1, 150)[None]
+    t = np.linspace(0, 1, 100)[None]
     halves = []
     for part, low, high, off in ((ivory, np.full(len(z), -np.pi / 2 - .02), edge + .16, 0.), (teal, edge, np.full(len(z), 1.5 * np.pi + .02), .0042)):
         turn = low[:, None] * (1 - t) + high[:, None] * t
@@ -82,7 +82,7 @@ def bodice(ivory, teal, cord, horn, rope):
         e = x if off else np.full(x.shape, .5)
         halves.append((p, out, e))
         world = S.put(p)
-        sheet(part, world, outward(world, False, S.put(at(0, -.014, 1.25))), .0034, False, np.stack([x, y, e], -1))
+        sheet(part, world, outward(world, False, S.put(at(0, -.014, 1.25))), .0034, False, np.stack([x, y, e], -1), back=False)
     p, out, _ = halves[1]
     line, n = p[:, 0], out[:, 2]
     rim = S.put(line + n * .0012)
@@ -105,7 +105,7 @@ def bodice(ivory, teal, cord, horn, rope):
 
 def skirts(ivory, teal, legs, seed=4):
     """Open in front and behind, to the knee in front and to the calf behind."""
-    columns, rows = 236, 66
+    columns, rows = 200, 58
     turn = np.pi / 2 - .20 + (np.arange(columns) + .5) / columns * TAU  # Starts at the front, and goes round by their left.
     back = .5 - .5 * np.sin(turn)
     long = .430 + .165 * ramp(back, .25, 1.)
@@ -219,7 +219,7 @@ def bracer(leather, plate, lace, brass):
         return plain(p) + (noise(p, 34) - .5) * .0026 + rim
 
     middle = a + way * S.LOWER * .60
-    carve(middle - .15, middle + .15, .0019, lambda p: smax(np.abs(shell(p)) - .0018, edge(p), .0014), leather)
+    carve(middle - .15, middle + .15, .0024, lambda p: smax(np.abs(shell(p)) - .0018, edge(p), .0014), leather)
 
     def panel(p):
         t, turn = place(p)

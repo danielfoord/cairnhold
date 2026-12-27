@@ -32,9 +32,12 @@ import hues  # noqa: E402
 import stance as S  # noqa: E402
 from kit import Part, say  # noqa: E402
 
-WHO = {"A": ("A", "ready"), "Drawn": ("A", "drawn")}  # Look and pose.
+WHO = {"A": ("A", "ready"), "B": ("B", "stand"), "C": ("C", "reach"), "D": ("D", "lean"), "Drawn": ("A", "drawn")}  # Look and pose.
 made = []  # Parts, and where they go: collection, material, name and matrix of each object.
 section = who = None
+# These come with more faces than their shapes need. What share of them is left?
+THIN = {"Hand": .50, "Head": .62, "Boot": .45, "Sole": .45, "Welt": .45, "Cuirass": .40, "Shell": .45, "Lames": .4, "Cap": .45, "Shin": .40, "Pot": .5, "Bracer": .5, "Hood": .55, "Skirt": .45,
+        "Coat": .40, "Trouser": .30, "Sleeve": .60, "Creel": .75, "Duck": .5, "BowUpperSilk": .5, "BowLowerSilk": .5, "Cuff": .7}
 SMOOTH = {"Point", "Plate", "Gold", "Soot", "Horn", "PaleHorn"}
 _solid = {}
 
@@ -58,14 +61,19 @@ def cloud(*names):
     """The points of parts of the same soldier, made now or in the older file."""
     found = []
     for name in names:
-        new = [np.vstack(p.v) for p, places, _ in made if places[0][2] == f"{who} {name}" and p.v]
+        new = [np.vstack(p.v) for p, places, _ in made if places[0][2] == f"{who} {name}" and places[0][3] is None and p.v]
+        shared = [(np.vstack(p.v), m) for p, places, _ in made for _, _, called, m in places if called == f"{who} {name}" and m is not None and p.v]
         ob = bpy.data.objects.get(f"{who} {name}")
-        if new:
+        if shared:
+            v, m = shared[0]
+            found.append(v @ m[:3, :3].T + m[:3, 3])
+        elif new:
             found += new
         elif ob:
             v = np.empty(len(ob.data.vertices) * 3, np.float32)
             ob.data.vertices.foreach_get("co", v)
-            found.append(v.reshape(-1, 3).astype(float))
+            m = np.array(ob.matrix_world)
+            found.append(v.reshape(-1, 3).astype(float) @ m[:3, :3].T + m[:3, 3])
     return np.concatenate(found)
 
 
@@ -138,12 +146,80 @@ def make_bow():
     place_arrow(arrow)
 
 
-def place_arrow(parts):
+def along(way):
+    """A matrix that turns +y along it."""
+    x = np.cross(way, S.at(.1, .2, 1.))
+    x /= np.linalg.norm(x)
+    return np.stack([x, way, np.cross(x, way)], 1)
+
+
+def arrow_frame():
     import bow
+    return bow.arrow_frame() if S.HOLDS[1] == "string" else (S.ARROW[0], along(S.ARROW[1]))
+
+
+def place_arrow(parts):
     from shapes import move
-    at, turn = bow.arrow_frame() if S.HOLDS[1] == "string" else S.ARROW
+    at, turn = arrow_frame()
     for p in parts:
         move(p, turn, at)
+
+
+def make_gear():
+    """Something small of their own."""
+    import garb
+    import trinkets
+    look = WHO[who][0]
+    corks, dyed, line, steel, leather, wood, gold = [part("Gear" + m, m) for m in ("CorkFloat", "Silk", "Net", "Point", "Strap", "Plug", "Gold")]
+    if look == "A":
+        trinkets.floats(corks, dyed, line, leather)
+        trinkets.knife(steel, wood, leather, gold)
+    if look == "B":
+        trinkets.duck(part("Duck", "Duck"), part("DuckEyes", "Horn"), part("DuckBill", "PaleHorn"), line, leather)
+        trinkets.knife(steel, wood, leather, gold)
+    if look == "C":
+        trinkets.net(line, corks, leather)
+    if look == "D":
+        trinkets.coil(line, corks, steel, leather)
+        trinkets.knife(steel, wood, leather, gold)
+    garb.posed({p: 0 for p in (*(m[0] for m in made if m[2] == f"{who}.gear"),)})
+
+
+FLAME = .800  # How far from the nock the fire of a burning arrow is.
+
+
+def make_fire():
+    """A burning arrow in the hand, and what flames there are. They go up, however someone stands."""
+    import bow
+    import creel
+    import trinkets
+    from shapes import move
+    k = "Pitch Arrows"
+    wood, silk, feathers, coals, iron = [part("Burning" + n, m, k) for n, m in (("Shaft", "Shaft"), ("Silk", "Silk"), ("Feathers", "Feather"), ("Head", "Coals"), ("Point", "Soot"))]
+    at, turn = arrow_frame()
+    if "quiver" in S.POSES[S.POSE]["right"]:  # It comes out of the quiver head first.
+        way = -S.ARROW[1]
+        at, turn = at + S.ARROW[1] * S.POSES[S.POSE]["right"]["reach"] - way * .50, along(way)
+    bow.shaft(wood, silk, long=FLAME)
+    bow.feathering(feathers, k=(-2., .02, .02), first=np.pi / 2)
+    creel.firehead(coals, iron, FLAME + .010, 2.)
+    for p in (wood, silk, feathers, coals, iron):
+        move(p, turn, at)
+    fire = part("Flames", "Flame", k)
+    trinkets.blaze(fire, at + turn @ S.at(0, FLAME - .030, 0), .165, 6, 1, (-.10, -.25, 0))
+    f, shift = creel.matrix()
+    for i, c, way, x, own in creel.bunch(13, .070, 9):
+        if i in (1, 6, 9):
+            trinkets.blaze(fire, f @ (c + way * .150) + shift, .085, 3, 5 + i, (.0, -.25, 0))
+    m = SPACES[who]["hips"]
+    trinkets.blaze(fire, m[:3, :3] @ trinkets.fire_at() + m[:3, 3], .120, 6, 3, (.10, -.15, 0))
+
+
+def make_straps():
+    """The strap of the quiver again, over the breastplate."""
+    import garb
+    garb.strap(part("PlateStrap", "Strap", "Ford Plate"), part("PlateStrapGold", "Gold", "Ford Plate"), part("PlateStrapThread", "Thread", "Ford Plate"), STRAP,
+               [cloud("Cuirass", "CuirassStraps", "CoatIvory", "CoatTeal", "Belt", "Hood")])
 
 
 # --- What is made once ----------------------------------------------------------------
@@ -184,6 +260,24 @@ def once_bills():
     hood.crest(shared("Plumes", "Feather", spots), shared("PlumeKnob", "Gold", spots))
 
 
+def once_plate():
+    import riverplate
+    k = "Ford Plate"
+    every = lambda space: {w: SPACES[w][space] for w in WHO}
+    riverplate.body(shared("Cuirass", "Plate", every("fit"), k), shared("CuirassGold", "Gold", every("fit"), k), shared("CuirassStraps", "Strap", every("fit"), k))
+    riverplate.shoulder(shared("Shell", "Plate", every("shoulder"), k), shared("ShellGold", "Gold", every("shoulder"), k))
+    riverplate.lames(shared("Lames", "Plate", every("arm"), k), shared("LamesGold", "Gold", every("arm"), k), shared("LamesStrap", "Strap", every("arm"), k))
+    both = lambda n, m: {s: shared(n + S.SIDES[s], m, every("shin" + S.SIDES[s]), k) for s in S.SIDES}
+    riverplate.shins(both("Shin", "Plate"), both("ShinGold", "Gold"), both("ShinStraps", "Strap"))
+    riverplate.cap(shared("Cap", "Plate", every("head"), k), shared("CapGold", "Gold", every("head"), k))
+
+
+def once_pot():
+    import trinkets
+    spots = {w: SPACES[w]["hips"] for w in WHO}
+    trinkets.pot(*(shared(n, m, spots, "Pitch Arrows") for n, m in (("Pot", "Gold"), ("PotChains", "Soot"), ("PotCoals", "Coals"), ("PotLoop", "Strap"))))
+
+
 def once_quiver():
     import creel
     spots = {w: SPACES[w]["chest"] for w in WHO}
@@ -199,12 +293,18 @@ ONCE = {name[5:]: f for name, f in list(globals().items()) if name.startswith("o
 
 def spaces():
     import creel
+    import riverplate
     joints = {}
     for w, (look, pose) in WHO.items():
         S.take(pose, look)
         c = np.array([0, 0, S.BELT])
         f = S.frame_at(c)
-        SPACES[w] = dict(head=matrix(S.HEAD_FRAME, S.HEAD), chest=matrix(*creel.matrix()), hips=matrix(f, S.put(c) - f @ c))
+        chest = matrix(*creel.matrix())
+        SPACES[w] = dict(head=matrix(S.HEAD_FRAME, S.HEAD), chest=chest, hips=matrix(f, S.put(c) - f @ c), **{k: matrix(*m) for k, m in riverplate.spaces().items()})
+        g = S.BUILDS["A"][0]  # The plate is made for A, and is wider for the others.
+        wide = np.diag([S.GIRTH / g, (.35 + .65 * S.GIRTH) / (.35 + .65 * g), 1.])
+        c = S.at(0, -.014, 0)
+        SPACES[w]["fit"] = chest @ matrix(wide, c - wide @ c)
         b = S.BOW
         joints[w] = dict(hips=S.put([0, -.018, .96]), chest=S.put([0, -.02, 1.27]), neck=S.put([0, -.028, 1.50]), head=S.HEAD, bow=b.grip, bow_frame=b.frame, draw=b.draw,
                          tips=[b.world([0, b.tip[0], e * b.tip[1]]) for e in (1, -1)], nock=b.world(b.nock),
@@ -212,6 +312,21 @@ def spaces():
     plain = lambda v: v.tolist() if hasattr(v, "tolist") else [plain(x) for x in v] if isinstance(v, list) else v
     bpy.context.scene["joints"] = json.dumps({w: {k: plain(v) for k, v in j.items()} for w, j in joints.items()})
     bpy.context.scene["spaces"] = json.dumps({w: {k: v.tolist() for k, v in m.items()} for w, m in SPACES.items()})
+
+
+def thin(ob, name):
+    """Takes out the faces that don't change its shape."""
+    share = [v for k, v in THIN.items() if name.startswith(k)]
+    if not share or len(ob.data.polygons) < 4000:
+        return
+    m = ob.modifiers.new("Thin", "DECIMATE")
+    m.ratio = share[0]
+    old = ob.data
+    new = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    ob.modifiers.clear()
+    ob.data = new
+    new.name = old.name
+    bpy.data.meshes.remove(old)
 
 
 def main():
@@ -235,15 +350,16 @@ def main():
     for m in list(bpy.data.materials):
         m.name = "old " + m.name
     spaces()
+    S.take("ready", "A")
+    for section in [s for s in ONCE if wanted("all", s)]:
+        ONCE[section]()
+        say("made " + section)
     for w, (look, pose) in WHO.items():
         who = w
         for section in [s for s in SECTIONS if wanted(w, s)]:
             S.take(pose, look)
             SECTIONS[section]()
             say(f"made {w}.{section}")
-    for section in [s for s in ONCE if wanted("all", s)]:
-        ONCE[section]()
-        say("made " + section)
     scene, materials = bpy.context.scene, {}
 
     def material(name):
@@ -263,6 +379,7 @@ def main():
         for where, name, called, place in places:  # One mesh for all who have it.
             if mesh is None:
                 ob = p.build(material(name))
+                thin(ob, called.split()[-1])
                 mesh = ob.data
                 scene.collection.objects.unlink(ob)
                 if name in SMOOTH:

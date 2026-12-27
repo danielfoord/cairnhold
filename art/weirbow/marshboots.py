@@ -54,11 +54,33 @@ def shaft(q, foot):
     return np.maximum(d, LEG[0][0] - q[..., 2])
 
 
+SEAM = ([.02, .06, .10, .146], [.0200, .0222, .0270, .0280])  # Half the width of the piece over the toes and the instep.
+CAP = .036  # How far it goes on in front of that, in a round.
+
+
+def _sway(y):
+    return -.0025 - .035 * np.clip(y - .06, 0, .10)
+
+
 def seam(q):
     """How far a point is outside the piece over the toes and the instep."""
-    y = np.clip(q[..., 1], .02, .20)
-    wide = np.interp(y, [.02, .06, .10, .135, .160, .176, .184], [.022, .0235, .0275, .0285, .0245, .0150, .002])
-    return np.hypot(np.maximum(np.abs(q[..., 0] + .0025 + .035 * np.clip(y - .06, 0, 1)) - wide, 0), np.maximum(q[..., 1] - .180, 0)) - np.maximum(wide - np.abs(q[..., 0] + .0025 + .035 * np.clip(y - .06, 0, 1)), 0) * (q[..., 1] < .180)
+    y = q[..., 1]
+    w = np.interp(y, *SEAM)
+    return np.hypot(q[..., 0] - _sway(y), np.maximum(y - SEAM[0][-1], 0) * w / CAP) - w
+
+
+def seam_line(n):
+    """The line itself, from above: along the outside, round the toes and back."""
+    last = SEAM[0][-1]
+    y = np.linspace(.064, last, 30)
+    a = np.linspace(0, np.pi, 50)
+    one = np.c_[np.interp(y, *SEAM), y]
+    front = np.c_[np.cos(a) * SEAM[1][-1], last + np.sin(a) * CAP]
+    p = np.vstack([one, front[1:-1], (one * [-1, 1])[::-1]])
+    p[:, 0] += _sway(p[:, 1])
+    far = np.r_[0, np.linalg.norm(np.diff(p, axis=0), axis=1).cumsum()]
+    t = np.linspace(0, far[-1], n)
+    return np.stack([np.interp(t, far, p[:, 0]), np.interp(t, far, p[:, 1]), 0 * t], -1)
 
 
 def upper(q, foot, creased=True):
@@ -83,7 +105,7 @@ def upper(q, foot, creased=True):
     d = d + .0013 * gather * np.exp(-((z - .150) / .030) ** 2)
     turn = np.arctan2(z - .045, y + .055)  # Across the front of the ankle.
     near = np.exp(-(((y - .038) / .034) ** 2 + ((z - .112) / .028) ** 2))
-    d = d + .0032 * near * np.sin(turn * 21 + n * 9 + x * 24)
+    d = d + .0021 * near * np.sin(turn * 21 + n * 9 + x * 24)
     near = np.exp(-((y - .104 - .20 * x) / .020) ** 2) * ramp(z, .032, .058)  # Where the toes bend.
     d = d + .0021 * near * np.sin((y - .20 * x) * 540 + n * 8)
     # The gathers: the sides are pleated into the seam round the toes.
@@ -91,7 +113,7 @@ def upper(q, foot, creased=True):
     front = ramp(y, .050, .085) * ramp(z, .034, .044)
     fan = np.arctan2(x + .006, y - .118) * 34 + (y < .118) * 0
     fan = np.where(y < .118, np.sign(x + .006) * (np.pi / 2 * 34) + (.118 - y) * 620 * np.sign(x + .006), fan)
-    d = d + front * (.0022 * np.sin(fan) * np.exp(-(np.maximum(e, 0) / .013) ** 2) * (e > 0) * ramp(e, 0, .003) - .0022 * np.exp(-((e - .0008) / .0016) ** 2))
+    d = d + front * (.0022 * np.sin(fan) * np.exp(-(np.maximum(e, 0) / .015) ** 2) * (e > 0) * ramp(e, 0, .003) - .0022 * np.exp(-((e - .0008) / .0016) ** 2))
     d = d + (noise(q, 95) - .5) * .0010
     back = np.exp(-(np.abs(x) / .0016)) * ramp(-y, .035, .045) * .0014  # The seam at the heel.
     return d - back
@@ -106,7 +128,7 @@ def outline(q):
     return np.hypot(np.maximum(side, 0), q[..., 1] - s) + np.minimum(side, 0) - .0046
 
 
-def feet(hide, sole, cork, cord, voxel=.0020):
+def feet(hide, sole, cork, cord, voxel=.0025):
     for s, foot in S.FEET.items():
         up = foot.world(foot.middle(np.array([.13, TOP])))
         ends = np.vstack([foot.world([(x, y, z) for x in (-.076, .076) for y in (-.10, .222) for z in (-.004, .14)]), up + [[.092, .092, 0]], up - [[.092, .092, 0]]])
@@ -133,11 +155,11 @@ def feet(hide, sole, cork, cord, voxel=.0020):
         carve(low, [high[0], high[1], .06], voxel, lambda p: under(p, True), sole[s])
         carve(low, [high[0], high[1], .06], voxel, lambda p: under(p, False), cork[s])
         surface = lambda q: upper(q, foot)
-        t = np.linspace(-1, 1, 120)  # Stitches along the seam round the toes.
-        path = np.stack([np.interp(np.abs(t), [0, .12, .28, .45, .75, 1], [0, .012, .0215, .0268, .0262, .0225]) * np.sign(t) - .0025 - .035 * np.clip(np.interp(np.abs(t), [0, .12, .28, .45, .75, 1], [.184, .180, .166, .142, .098, .062]) - .06, 0, 1),
-                         np.interp(np.abs(t), [0, .12, .28, .45, .75, 1], [.1815, .1770, .1640, .1420, .0980, .0620]), 0 * t + .12], -1)
-        path = settle(surface, spline(path[::6], 120), .0004, 12)
-        sew(cord[s], foot.world(path), slope(surface, path) @ foot.frame, .0082, .0011, 2.)
+        path = seam_line(120)  # Stitches along the seam round the toes, straight below where it is seen.
+        path[:, 2] = .13
+        for _ in range(60):
+            path[:, 2] -= np.maximum(surface(path), -.002) * .7
+        sew(cord[s], foot.world(path), slope(surface, path) @ foot.frame, .0078, .0010, 2.)
         # The cord at the ankle, twice round, with a knot on the outside.
         turn = np.linspace(0, TAU, 110)
         plain = lambda q: upper(q, foot)

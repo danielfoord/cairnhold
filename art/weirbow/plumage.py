@@ -84,8 +84,13 @@ def cape(feathers, base, rim, cord, solid, hood):
     # It lies on the hood.
     out = outward(smooth(p, True, 4), True, S.put(at(0, -.02, 1.36)))
     p = clear(p, out, hood, .010)
+    for i in range(14):  # The collar lies even round the neck.
+        soft = p[i]
+        for _ in range(60):
+            soft = soft * .5 + (np.roll(soft, 1, 0) + np.roll(soft, -1, 0)) * .25
+        p[i] += (soft - p[i]) * (1 - i / 14)
     out = outward(smooth(p, True, 4), True, S.put(at(0, -.02, 1.36)))
-    sheet(base, p, out, .0020, True, k=0.)
+    sheet(base, p[::2, ::2], out[::2, ::2], .0020, True, k=0., back=False)
     cover(feathers, p, out)
     top = p[1] + out[1] * .008
     rim.tube(np.vstack([top, top[:1]]), [.0082, .0082], sides=12, step=.005, ridge=.12)

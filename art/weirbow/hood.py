@@ -12,7 +12,7 @@ import faces
 import plumage
 import stance as S
 from cloth import Solid, drape, finer, outside, rumple, smooth, soft_folds
-from kit import TAU, egg, noise, say, smin, spline, unit
+from kit import TAU, egg, noise, say, slope, smin, spline, unit
 from shapes import lengths, outward, quads, ramp, sheet
 from stance import at
 
@@ -36,6 +36,7 @@ def local(p):
 def head(h):
     """A plain head inside it, with room at the back for the shape of the hood."""
     d = smin(faces.skull(h), egg(h, (0, .034, -.058), (.0530, .0590, .0640)), .02)
+    d = smin(d, egg(np.stack([np.abs(h[..., 0]), h[..., 1], h[..., 2]], -1), (.0800, -.016, -.006), (.0125, .0240, .0340)), .012)  # The ears.
     return smin(d, egg(h, (0, -.050, .052), (.056, .086, .058)), .03)
 
 
@@ -68,7 +69,7 @@ def stations(n):
 
 
 def cloth(part, rim, cord, thread):
-    columns, rows = 168, 62
+    columns, rows = 144, 54
     turn, m = stations(columns)
     world = np.concatenate([place(m[:, :4]), S.put(m[:, 4:])], 1)
     p = np.stack([spline(path, rows) for path in world], 1)
@@ -91,6 +92,7 @@ def cloth(part, rim, cord, thread):
     p = rumple(p, True, .13, .045, .0036, ramp(t, .10, .5), lean=2., seed=6)
     p = rumple(p, True, .05, .022, .0009, 1., lean=1., seed=16)
     p = outside(smooth(p, True, 1), solid, .0080, 1)
+    p = settled(p, t)
     if S.HOLDS[1] == "string" and S.BOW.draw > .5:  # The hand at the jaw presses it in.
         p = beside_hand(p)
     out = outward(smooth(p, True, 2), True, S.HEAD + S.HEAD_FRAME @ at(0, -.02, -.04))
@@ -99,7 +101,7 @@ def cloth(part, rim, cord, thread):
     girth = np.linalg.norm(np.roll(p, -1, 1) - p, axis=2)
     across = np.concatenate([np.zeros((len(p), 1)), girth.cumsum(1)[:, :-1]], 1)
     across = across - np.array([np.interp(middle, np.arange(p.shape[1]), row) for row in across])[:, None]
-    half = np.interp(y, [0, .06, .16, .30, .40], [.0255, .0225, .0180, .0085, -.004])
+    half = np.interp(y, [0, .06, .16, .23, .30, .40], [.0300, .0300, .0240, .0150, .0060, -.012])
     flow = np.stack([across, y, np.minimum(y, y[-1:] - y)], -1)
     sheet(part, p, out, .0042, True, flow, half - np.abs(across))
     # The edge round the face is turned over a cord, and sewn.
@@ -110,6 +112,16 @@ def cloth(part, rim, cord, thread):
     hem = p[-1] + out[-1] * .0006
     cord.tube(np.vstack([hem, hem[:1]]), [.0026, .0026], sides=8, step=.005, ridge=.2)
     say("hood")
+    return p
+
+
+def settled(p, t):
+    """Lays the hem on the shoulders where a lifted arm has pushed it up."""
+    body = lambda q: S.trunk(q)
+    for _ in range(6):
+        far = body(p) - .026
+        p = p - slope(body, p) * (np.maximum(far, 0) * ramp(t, .86, 1.) * .5)[..., None]
+        p[1:] = p[1:] * .6 + smooth(p, True, 1)[1:] * .4
     return p
 
 
@@ -127,36 +139,42 @@ def beside_hand(p):
 
 
 def bill(top, under, rim, seam):
-    """The peak, in the head's space: a stiff ridge that comes to a point far in front of the eyes."""
-    n, m = 70, 61
+    """The peak, in the head's space: two stiff sides that meet in a ridge, as on a heron's bill, and run
+    out to a point far in front of the eyes. It keeps the rain off, and the sun."""
+    n, m = 84, 61
     v, u = np.linspace(0, 1, n)[:, None], np.linspace(-1, 1, m)[None]
-    half = np.interp(v, [0, .12, .30, .50, .72, .90, 1], [.0790, .0700, .0545, .0390, .0220, .0095, .0012])
-    half = spline(np.c_[v[:, 0], half[:, 0], 0 * v[:, 0]], n)[:, 1:2]
-    ridge = np.interp(v, np.linspace(0, 1, 9), spline([(0, .0850, 0), (.25, .0850, 0), (.55, .0760, 0), (.80, .0610, 0), (1, .0420, 0)], 9)[:, 1])
-    drop = np.interp(v, [0, .3, .7, 1], [.0520, .0300, .0110, .0010])
-    root = .0960 - .0480 * np.abs(u) ** 2.2  # The line where it leaves the hood.
-    y = root * (1 - v) + (.2680 - .010 * np.abs(u) ** 2) * v
+    line = lambda *p: np.interp(v[:, 0], np.linspace(0, 1, 200), spline(np.array(p, float), 200)[:, 1])[:, None]
+    half = line((0, .0740, 0), (.12, .0610, 0), (.28, .0455, 0), (.50, .0300, 0), (.75, .0160, 0), (.92, .0068, 0), (1, .0012, 0))
+    ridge = line((0, .0960, 0), (.20, .0930, 0), (.50, .0800, 0), (.80, .0590, 0), (1, .0390, 0))
+    drop = line((0, .0560, 0), (.20, .0440, 0), (.50, .0265, 0), (.80, .0120, 0), (1, .0012, 0))
+    side = np.abs(u)
+    root = .0940 - .0560 * side ** 2.0  # The line where it leaves the hood.
+    y = root * (1 - v) + .2920 * v
     x = u * half
-    z = ridge - drop * np.abs(u) ** 1.35 + .0035 * np.exp(-np.abs(x) / .006) * ramp(v, 0, .1)
+    gable = np.sqrt(side ** 2 + .010) - .10  # Straight sides, with a round ridge.
+    z = ridge - drop * (gable / (np.sqrt(1.010) - .10)) ** 1.08
     p = np.stack(np.broadcast_arrays(x, y, z), -1)
-    p = p + (noise(p, 30)[..., None] - .5) * at(0, 0, .0030)
+    p = p + (noise(p, 30)[..., None] - .5) * at(0, 0, .0022)
     out = outward(p, False, at(0, .12, 0))
     a, b = lengths(p)
-    edge = np.minimum(half * (1 - np.abs(u)), .268 - y)
+    edge = np.minimum(half * (1 - side) * 1.2, .292 - y)
     flow = np.stack([x + 0 * y, y + 0 * x, edge + 0 * x], -1)
-    stripe = np.interp(v, [0, .5, 1], [.0250, .0125, .0020]) - np.abs(x)
-    thick = .0022
-    top.add((p + out * thick).reshape(-1, 3), quads(n, m)[:, ::-1] if np.cross(p[1, 1] - p[0, 0], p[0, 1] - p[0, 0]) @ out[0, 0] > 0 else quads(n, m), flow.reshape(-1, 3), stripe.reshape(-1))
-    under.add((p - out * thick).reshape(-1, 3), quads(n, m), np.stack([a, b, 0 * a], -1).reshape(-1, 3), 0.)
+    stripe = np.interp(v, [0, .5, 1], [.0300, .0135, .0010]) - np.abs(x)
+    thick = .0020
+    f = quads(n, m)
+    q = p.reshape(-1, 3)[f[0]]
+    f = f if np.cross(q[1] - q[0], q[2] - q[0]) @ out[0, 0] > 0 else f[:, ::-1]
+    top.add((p + out * thick).reshape(-1, 3), f, flow.reshape(-1, 3), stripe.reshape(-1))
+    under.add((p - out * thick).reshape(-1, 3), f[:, ::-1], np.stack([a, b, 0 * a], -1).reshape(-1, 3), 0.)
     line = np.concatenate([p[:, 0], p[::-1, -1]])
-    rim.tube(line, [.0030, .0036, .0040, .0036, .0030], sides=10, step=.004, ridge=.03)
+    rim.tube(line, [.0026, .0030, .0036, .0030, .0026], sides=10, step=.004, ridge=.03)
     from shapes import sew
     for e in (4, -5):
-        sew(seam, p[4:-14, e] + out[4:-14, e] * (thick + .0002), out[4:-14, e], .0090, .0009, 2.)
+        sew(seam, p[6:-22, e] + out[6:-22, e] * (thick + .0002), out[6:-22, e], .0090, .0009, 2.)
     return p
 
 
-def crest(part, knob, looks=((0., .34, .0165, 1.), (-.040, .29, .0145, .05), (.036, .25, .0135, .05))):
+def crest(part, knob, looks=((-.012, .37, .0210, 1.), (.030, .33, .0195, .95), (-.050, .27, .0190, .02))):
     """Plumes from the back of the crown. Each: how far to the side it goes, how long and wide it is, and how dark."""
     root = at(0, -.118, .096)
     for i, (side, long, wide, dark) in enumerate(looks):

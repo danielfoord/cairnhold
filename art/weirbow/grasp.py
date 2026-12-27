@@ -44,7 +44,7 @@ def curled(knuckle, bones, angles, lean=0.):
 def grown(hold, r):
     """The joints of the four fingers and the thumb."""
     if hold in ("bow", "arrow"):
-        c, fingers = S.HELD, []
+        c, fingers = S.HELD[hold], []
         for i, (k, bones, thick) in enumerate(FINGERS):
             line = wrap((k[0] - c[0], k[1] - c[1]), bones, r + thick * .86)
             fingers.append(np.c_[line + c[:2], k[2] + np.linspace(0, .010, 4) - .0012 * i])
@@ -151,8 +151,8 @@ class Grasp:
                 vein = one if vein is None else np.minimum(vein, one)
             d = smin(d, vein, .0050)
         if self.hold in ("bow", "arrow"):
-            r = S.GRIP_R if self.hold == "bow" else .0058
-            d = smax(d, -(np.hypot(q[..., 0] - S.HELD[0], q[..., 1] - S.HELD[1]) - r - .0002), .0012)
+            r, c = S.GRIP_R if self.hold == "bow" else .0058, S.HELD[self.hold]
+            d = smax(d, -(np.hypot(q[..., 0] - c[0], q[..., 1] - c[1]) - r - .0002), .0012)
         return d
 
     def nails(self, q):
@@ -191,7 +191,7 @@ def arm(p, side):
     return d + .0010 * np.exp(-(((p - crook) @ unit(way + inner)) / .0012) ** 2) * np.exp(-(np.linalg.norm(p - crook, axis=-1) / .03) ** 2)
 
 
-def build(parts, tab, cords, bare=1, fine=.0013):
+def build(parts, tab, cords, bare=1, fine=.0015):
     """`bare` is the side whose arm shows from above the elbow."""
     for s, part in parts.items():
         grasp, hand = Grasp(s, S.HOLDS[s]), S.HANDS[s]

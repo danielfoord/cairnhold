@@ -14,7 +14,8 @@ use crate::{
     builder::Builder,
     hud::{About, GAP, Interface, RIGHT, about_building, panel, tip_line},
     loading::{MakeWorld, loaded},
-    menu::{FAINT, Menu, TEXT, button_in, button_look, label},
+    look::{FAINT, TEXT, button_in, button_look, label},
+    menu::Menu,
     models,
     powers::Aiming,
     selection::{PLAYER, Selection, ground_under, idle_builders},
@@ -379,7 +380,6 @@ fn add_list(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>
     commands.spawn((
         Reason,
         label("", 15.0, WARNING),
-        TextShadow::default(),
         Node {
             position_type: PositionType::Absolute,
             ..default()

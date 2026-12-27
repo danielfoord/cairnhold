@@ -69,9 +69,10 @@ impl Plugin for ScreenshotPlugin {
 
 fn aim_camera(mut commands: Commands, cameras: Query<Entity, With<Camera3d>>, target: Res<Target>) {
     for camera in &cameras {
-        commands
-            .entity(camera)
-            .insert(RenderTarget::Image(target.image.clone().into()));
+        commands.entity(camera).insert((
+            RenderTarget::Image(target.image.clone().into()),
+            IsDefaultUiCamera,
+        ));
     }
 }
 

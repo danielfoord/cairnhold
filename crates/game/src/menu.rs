@@ -1,19 +1,11 @@
 //! The settings screen. Changes show at once and are saved when it closes.
 
-use bevy::{
-    picking::hover::Hovered,
-    prelude::*,
-    ui_widgets::{Activate, Button},
+use bevy::{prelude::*, ui_widgets::Activate};
+
+use crate::{
+    look::{FAINT, HEADING, Skin, TEXT, TITLE, button_look, button_of, label, label_in},
+    settings::{Level, Preset, Settings},
 };
-
-use crate::settings::{Level, Preset, Settings};
-
-pub const PANEL: Color = Color::srgba(0.035, 0.050, 0.050, 0.94);
-pub const EDGE: Color = Color::srgb(0.36, 0.30, 0.18);
-const BUTTON: Color = Color::srgb(0.090, 0.125, 0.120);
-const HOVERED: Color = Color::srgb(0.160, 0.260, 0.240);
-pub const TEXT: Color = Color::srgb(0.86, 0.82, 0.70);
-pub const FAINT: Color = Color::srgb(0.58, 0.57, 0.50);
 
 pub struct MenuPlugin {
     /// Start with the screen open.
@@ -70,7 +62,7 @@ impl Plugin for MenuPlugin {
         })
         .add_observer(act)
         .add_systems(Startup, setup)
-        .add_systems(Update, (show, write_values, light_buttons))
+        .add_systems(Update, (show, write_values))
         // After the match has had its keys, so that the Escape that closes the
         // screen doesn't also clear the selection.
         .add_systems(
@@ -242,48 +234,6 @@ fn write_values(settings: Res<Settings>, mut values: Query<(&Item, &mut Text)>) 
     }
 }
 
-fn light_buttons(
-    mut buttons: Query<(&Hovered, &mut BackgroundColor), (With<Button>, Changed<Hovered>)>,
-) {
-    for (hovered, mut color) in &mut buttons {
-        color.0 = if hovered.get() { HOVERED } else { BUTTON };
-    }
-}
-
-pub fn label(text: &str, size: f32, color: Color) -> impl Bundle {
-    (
-        Text::new(text),
-        TextFont::from_font_size(size),
-        TextColor(color),
-    )
-}
-
-/// A button without what is on it.
-pub fn button_look(width: Val, across: JustifyContent) -> impl Bundle {
-    button_in(Node {
-        width,
-        height: px(28),
-        padding: UiRect::horizontal(px(10)),
-        align_items: AlignItems::Center,
-        justify_content: across,
-        ..default()
-    })
-}
-
-/// A button of any shape.
-pub fn button_in(node: Node) -> impl Bundle {
-    (
-        Button,
-        Hovered::default(),
-        Node {
-            border: UiRect::all(px(1)),
-            ..node
-        },
-        BackgroundColor(BUTTON),
-        BorderColor::all(EDGE),
-    )
-}
-
 fn button(text: &str, action: Action, width: Val) -> impl Bundle {
     (
         action,
@@ -320,15 +270,13 @@ fn setup(mut commands: Commands, settings: Res<Settings>) {
     );
     let panel = (
         Node {
-            width: px(500),
+            width: px(540),
             flex_direction: FlexDirection::Column,
-            row_gap: px(7),
-            padding: UiRect::all(px(24)),
-            border: UiRect::all(px(1)),
+            row_gap: px(6),
+            padding: UiRect::axes(px(42), px(34)),
             ..default()
         },
-        BackgroundColor(PANEL),
-        BorderColor::all(EDGE),
+        Skin::Slab,
     );
     let row = Node {
         align_items: AlignItems::Center,
@@ -337,7 +285,7 @@ fn setup(mut commands: Commands, settings: Res<Settings>) {
     };
     commands.spawn(screen).with_children(|screen| {
         screen.spawn(panel).with_children(|panel| {
-            panel.spawn(label("Graphics", 24.0, TEXT));
+            panel.spawn(label_in(TITLE, "Graphics", 34.0, HEADING));
             for item in Item::ALL {
                 panel.spawn(row.clone()).with_children(|row| {
                     row.spawn(Node {
@@ -361,7 +309,20 @@ fn setup(mut commands: Commands, settings: Res<Settings>) {
                     margin: UiRect::top(px(8)),
                     ..default()
                 })
-                .with_child(button("Done", Action::Toggle, px(100)));
+                .with_child((
+                    Action::Toggle,
+                    button_of(
+                        Skin::Main,
+                        Node {
+                            width: px(130),
+                            height: px(38),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                    ),
+                    children![label("Done", 18.0, TEXT)],
+                ));
         });
     });
 }

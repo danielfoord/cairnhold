@@ -16,7 +16,7 @@ use cairnhold_sim::{
 use crate::{
     Match,
     buildings::GOLD,
-    menu::{EDGE, FAINT, PANEL, TEXT, button_in, button_look, label},
+    look::{FAINT, Skin, TEXT, button_in, button_look, label},
     selection::{PLAYER, Selection},
     training::{Action, building_where, selected, status},
 };
@@ -142,12 +142,10 @@ pub fn panel(place: Node) -> impl Bundle {
         Node {
             flex_direction: FlexDirection::Column,
             row_gap: px(5),
-            padding: UiRect::all(px(9)),
-            border: UiRect::all(px(1)),
+            padding: UiRect::all(px(14)),
             ..place
         },
-        BackgroundColor(PANEL),
-        BorderColor::all(EDGE),
+        Skin::Panel,
         GlobalZIndex(20),
     )
 }
@@ -203,9 +201,9 @@ fn scale(window: Vec2) -> f32 {
     (window / SMALLEST).min_element().clamp(1.0, 4.0).sqrt()
 }
 
-fn fit_window(window: Option<Single<&Window, With<PrimaryWindow>>>, mut ui: ResMut<UiScale>) {
-    if let Some(window) = window {
-        let wanted = scale(window.size());
+fn fit_window(camera: Option<Single<&Camera, With<IsDefaultUiCamera>>>, mut ui: ResMut<UiScale>) {
+    if let Some(size) = camera.and_then(|camera| camera.logical_target_size()) {
+        let wanted = scale(size);
         if ui.0 != wanted {
             ui.0 = wanted;
         }

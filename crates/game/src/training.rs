@@ -12,7 +12,8 @@ use crate::{
     builder::Builder,
     buildings::{GOLD, WARNING, height_of},
     hud::{About, GAP, RIGHT, panel, study_name, tip_line},
-    menu::{FAINT, Menu, TEXT, button_in, button_look, label},
+    look::{FAINT, Skin, TEXT, button_look, button_of, label},
+    menu::Menu,
     models,
     powers::{Aim, Aiming},
     selection::{MarkLook, PLAYER, Selection},
@@ -335,17 +336,24 @@ fn battalion_buttons(
     };
     panel.spawn(row).with_children(|row| {
         for (key, stance, about) in STANCES {
-            let color = if current == Some(stance) { GOLD } else { TEXT };
+            let (skin, color) = if current == Some(stance) {
+                (Skin::Chosen, GOLD)
+            } else {
+                (Skin::Stone, TEXT)
+            };
             row.spawn((
                 Action::Stance(stance),
                 About(format!("{about} Key: {key}.")),
-                button_in(Node {
-                    flex_grow: 1.0,
-                    height: px(28),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                }),
+                button_of(
+                    skin,
+                    Node {
+                        flex_grow: 1.0,
+                        height: px(28),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ),
                 children![label(&format!("{stance:?}"), 13.0, color)],
             ));
         }

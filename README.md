@@ -111,7 +111,7 @@ disk. Later builds take seconds.
 - `crates/ai`: computer players. They see and command what a player does.
 - `crates/game`: the window: rendering, input and interface.
 - `crates/headless`: plays battles from `data/scenarios` without a window.
-- `crates/game/assets`: model files that the game loads.
+- `crates/game/assets`: models and pictures that the game loads.
 - `art`: Blender scripts that make them.
 
 ## Models
@@ -135,6 +135,19 @@ on a Mac, here for the Fordlance:
 ```sh
 blender -b fordlance.blend -P art/fordlance/derive.py -- \
   "$PWD/crates/game/assets/models/fordlance.glb"
+```
+
+## Interface
+
+`crates/game/src/look.rs` has the fonts, colours, frames and buttons that every screen is
+made of. The frames were modelled and rendered in Blender for this game, with no outside
+assets. Those renders are kept with the high-detail models; `art/interface/cut.py` makes
+the small pictures in `crates/game/assets/interface` from them.
+
+To see the interface without opening a window:
+
+```sh
+task run -- --screenshot town.png --interface --size 3840x2160 --town
 ```
 
 The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).

@@ -10,6 +10,7 @@ mod engines;
 mod fog;
 mod hud;
 mod loading;
+mod look;
 mod menu;
 mod minimap;
 mod mipmaps;
@@ -48,6 +49,7 @@ use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
 use loading::{LoadingPlugin, loaded};
+use look::LookPlugin;
 use menu::MenuPlugin;
 use minimap::MinimapPlugin;
 use neutral::NeutralPlugin;
@@ -118,7 +120,10 @@ fn main() -> AppExit {
             screenshot::windowless_plugins(frame),
             ScreenshotPlugin {
                 path: options.screenshot,
-                size: drawn_size(UVec2::new(1920, 1080), settings.quality.resolution),
+                size: drawn_size(
+                    options.size.unwrap_or(UVec2::new(1920, 1080)),
+                    settings.quality.resolution,
+                ),
             },
         ));
     } else {
@@ -184,7 +189,7 @@ fn main() -> AppExit {
         }))
         .insert_resource(Opponents(opponents))
         .add_plugins((
-            LoadingPlugin,
+            (LoadingPlugin, LookPlugin),
             SettingsPlugin { settings },
             (TerrainPlugin, FogPlugin),
             SceneryPlugin,
@@ -214,12 +219,12 @@ fn main() -> AppExit {
             FixedUpdate,
             step_match.run_if(loaded).run_if(ending::goes_on),
         );
-    if !windowless {
+    if !windowless || options.interface {
         app.add_plugins((
             MenuPlugin {
                 open: options.settings,
                 // Graphics for one run only aren't kept.
-                save: options.quality.is_none(),
+                save: options.quality.is_none() && !windowless,
             },
             HudPlugin,
             EndingPlugin,

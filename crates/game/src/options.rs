@@ -9,9 +9,10 @@ use cairnhold_ai::Skill;
 use cairnhold_sim::{HouseRules, Place};
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--morale] [--floods]
+usage: cairnhold-game [--screenshot FILE.png [--interface]] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--morale] [--floods]
 
   --screenshot  save one picture without opening a window, then quit
+  --interface   with --screenshot: the interface too, not only the match
   --view        start the camera at a place, in metres, turned by degrees
   --select-all  start with all of your battalions selected
   --bench       measure 1,000 marching soldiers without a window, then quit
@@ -24,7 +25,7 @@ usage: cairnhold-game [--screenshot FILE.png] [--view EAST,NORTH,DISTANCE,TURN] 
   --upgraded    start with every upgrade on every battalion
   --reveal      show the whole map, as --fight does
   --skip        start this many seconds into the match, such as 160 with --floods to see one come
-  --size        the window's size, such as 1920x1080
+  --size        the size of the window or picture, such as 1920x1080
   --level       how well the opponent plays. Medium if left out
   --map         where the match is played. The valley if left out
   --morale      battalions who lose too many run away for a while
@@ -42,6 +43,7 @@ pub struct View {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options {
     pub screenshot: Option<PathBuf>,
+    pub interface: bool,
     pub view: Option<View>,
     pub select_all: bool,
     pub bench: bool,
@@ -74,6 +76,7 @@ impl Options {
             let mut value = || args.next().ok_or(format!("{flag} needs a value"));
             match flag.as_str() {
                 "--screenshot" => options.screenshot = Some(value()?.into()),
+                "--interface" => options.interface = true,
                 "--view" => options.view = Some(parse_view(&value()?)?),
                 "--select-all" => options.select_all = true,
                 "--bench" => options.bench = true,
@@ -109,6 +112,9 @@ impl Options {
                 }
                 _ => return Err(format!("unknown argument: {flag}")),
             }
+        }
+        if options.interface && options.screenshot.is_none() {
+            return Err("--interface is only for --screenshot".into());
         }
         let scene = options.bench || options.fight || options.town || options.upgraded;
         if scene && options.place != Place::Valley {
@@ -172,6 +178,9 @@ mod tests {
         let options = parse(&["--screenshot", "a.png", "--view", "1,2,3.5,-4"]).unwrap();
         assert_eq!(options.screenshot, Some("a.png".into()));
         assert!(!options.select_all);
+        assert!(!options.interface);
+        let options = parse(&["--screenshot", "a.png", "--interface"]).unwrap();
+        assert!(options.interface);
         let size = parse(&["--size", "1920x1080"]).unwrap().size;
         assert_eq!(size, Some(UVec2::new(1920, 1080)));
         assert_eq!(parse(&["--skip", "160"]).unwrap().skip, 160);
@@ -191,7 +200,7 @@ mod tests {
         );
         let quality = parse(&["--quality", "low"]).unwrap().quality;
         assert_eq!(quality, Some(Preset::Low));
-        let view = options.view.unwrap();
+        let view = parse(&["--view", "1,2,3.5,-4"]).unwrap().view.unwrap();
         assert_eq!((view.east, view.turn), (1.0, -4.0));
     }
 
@@ -201,6 +210,7 @@ mod tests {
             &["--screenshot"][..],
             &["--picture", "a.png"],
             &["--build"],
+            &["--interface"],
             &["--view", "1,2,3"],
             &["--quality", "best"],
             &["--view", "1,2,3,NaN"],

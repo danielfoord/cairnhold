@@ -7,8 +7,8 @@ In its own space: z goes up the pole from the ground.
 import numpy as np
 
 import stance as S
-from kit import TAU, carve, noise, rod, smax, spline, unit
-from shapes import dome, frame, lathe, move, quads, ribbon, table
+from kit import TAU, noise, spline, unit
+from shapes import dome, lathe, move, quads, table
 
 FOOT = S.on_pike(np.array(0.))
 _a = unit(np.cross([0, 1., 0], S.PIKE_UP))

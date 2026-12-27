@@ -10,8 +10,7 @@ In its own space: x along the forearm, y up, and z out of its face.
 import numpy as np
 
 import stance as S
-from kit import TAU, carve, noise, settle, smax, spline, unit
-from scales import read
+from kit import TAU, carve, noise, smax, spline, unit
 from shapes import buckle, dome, lathe, move, quads, ramp, ribbon, sew
 from stance import at
 

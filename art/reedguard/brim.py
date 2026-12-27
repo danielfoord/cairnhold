@@ -6,10 +6,8 @@ In the head's own space, as `faces.py`: the eyes are at height 0, and the face l
 
 import numpy as np
 
-import cloak
-from cloth import finer, smooth
-from kit import TAU, carve, egg, noise, rod, settle, slope, smax, smin, spline, unit
-from shapes import dome, outward, quads, ramp, ribbon, sew, sheet, table
+from kit import TAU, carve, noise, settle, slope, smax, spline, unit
+from shapes import dome, lathe, outward, quads, ramp, ribbon, sheet, table
 
 MIDDLE = np.array([0, -.0100, 0])
 HALF = np.array([.0925, .1120])
@@ -116,7 +114,6 @@ def build(steel, enamel, under, brass, cap, leather):
         dome(brass, r, slope(bowl, r[None])[0], .0034)
     # The bud's tip.
     top = MIDDLE + [0, 0, FOOT + TALL * .985]
-    from shapes import lathe
     lathe(brass, top, (0, 0, 1), [(-.004, .0095), (0, .0125), (.003, .0118), (.005, .0078), (.009, .0066), (.013, .0092), (.021, .0104), (.030, .0082), (.040, .0036), (.047, .0004)], 28)
     # The lining, that shows on the brow.
     ring = lambda p: np.maximum(bowl(p, -.0050, True), -bowl(p, -.0125, True))

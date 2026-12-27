@@ -8,8 +8,8 @@ In metres, in the head's own space: the eyes are at height 0, and the face looks
 import numpy as np
 
 import faces
-from faces import AXIS, BALL, LEVELS, STEP, TURNS, blur, locks, mirrored, strands
-from kit import carve, egg, noise, rng, rod, settle, slope, smax, smin, spline, unit
+from faces import BALL, locks, mirrored, strands
+from kit import carve, egg, noise, rng, settle, slope, smax, spline, unit
 from shapes import ramp, ribbon, sheet
 
 LOOKS = {
@@ -217,7 +217,7 @@ class Veteran(faces.Face):
         t = rng.beta(1.05, 1.35, n)
         f = self.frown * (1.15 if s > 0 else .85)
         up = (.0016 if s * self.tilted > 0 else 0) - .0006
-        line = spline([(.0088 - .0016 * f, .100, .0150 - .0042 * f + up * .3), (.0200, .100, .0196 - .0030 * f + up), (.0340, .092, .0236 - .0010 * f + up), (.0460, .079, .0206 + up * .6), (.0535, .070, .0145)], 200)
+        line = spline([(.0098 - .0010 * f, .100, .0172 - .0024 * f + up * .3), (.0200, .100, .0200 - .0026 * f + up), (.0340, .092, .0236 - .0010 * f + up), (.0460, .079, .0206 + up * .6), (.0535, .070, .0145)], 200)
         c = line[(t * 199).astype(int)] + np.array([0, 0, 1.]) * (rng.normal(size=n) * .0021 * thick * (1.25 - .85 * t))[:, None]
         root = settle(self.skin, c * [s, 1, 1], -.0002, 6)
         out = slope(self.skin, root)

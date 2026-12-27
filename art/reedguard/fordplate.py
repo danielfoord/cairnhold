@@ -4,7 +4,7 @@ stand out from the arm, and leaves over the thighs. It goes over the scales, whe
 import numpy as np
 
 import stance as S
-from cloth import Drum, finer, smooth
+from cloth import Drum, smooth
 from kit import carve, egg, noise, settle, slope, smax, spline, unit
 from shapes import buckle, dome, outward, plate, ramp, ribbon, rivets, sheet, table
 from stance import at

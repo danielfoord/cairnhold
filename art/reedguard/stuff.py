@@ -5,7 +5,7 @@ import random
 from math import cos, sin
 
 import matter
-from kit import TAU, Shader
+from kit import Shader
 from matter import between, height, leather, soaked, steel, timber
 
 TEAL, IVORY = matter.TEAL, matter.IVORY
@@ -68,8 +68,8 @@ def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False,
         c = s.mix(s.math("MULTIPLY", mud, .72), c, s.mix(lumps, (.052, .041, .027), (.190, .155, .104)))
         c = s.mix(s.math("MULTIPLY", s.ramp(runs, (.52, 0.), (.70, .55)), s.ramp(s.math("DIVIDE", edge, silt), (.4, 1.), (3.6, 0.))), c, (.42, .34, .23), "MULTIPLY")
     c = s.mix(s.ramp(s.cavity(.030), (.10, deep), (.80, 0.)), c, tuple(t * .20 for t in tones[0]))
-    r = s.ramp(s.noise(at, 14, 6), (.35, .42), (.70, .66)) if wax else (.90, .90, .90)
-    s.set(Base_Color=c, Roughness=s.mix(gold, r, (.45,) * 3) if hem else (r if wax else .90), Specular_IOR_Level=.38 if wax else .22, Sheen_Weight=.06 if wax else .18, Sheen_Roughness=.5)
+    r = s.ramp(s.noise(at, 14, 6), (.35, .58), (.70, .80)) if wax else (.90, .90, .90)
+    s.set(Base_Color=c, Roughness=s.mix(gold, r, (.45,) * 3) if hem else (r if wax else .90), Specular_IOR_Level=.30 if wax else .22, Sheen_Weight=.06 if wax else .18, Sheen_Roughness=.5)
     h = s.math("ADD", s.math("MULTIPLY", weave, .03 if wax else .08), s.math("MULTIPLY", fine, .5 if wax else 1.4))
     s.bump(s.math("ADD", h, s.math("MULTIPLY", gold, 1.2)), .0013)
     return s.m

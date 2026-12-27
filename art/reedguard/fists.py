@@ -54,9 +54,9 @@ class Grip(Fist):
             for i, (a, b) in enumerate(zip(points[:-1], points[1:])):
                 t = thick * (1, .93, .85)[i]
                 piece = rod(q, a, b, t * .97, t * (.90 if i < 2 else .78))
-                piece = smin(piece, egg(q, a, (t * 1.10, t * 1.10, t * 1.10)), .003)  # Joints, thick from work.
+                piece = smin(piece, egg(q, a, (t * 1.03, t * 1.03, t * 1.00)), .004)  # Joints, thick from work.
                 middle = (a + b) / 2
-                piece = smin(piece, egg(q, middle - unit(at(*middle[:2], 0)) * t * .18, (t * 1.02,) * 3), .004)
+                piece = smin(piece, egg(q, middle - unit(at(*middle[:2], 0)) * t * .10, (t * 1.04, t * 1.04, t * 1.10)), .006)
                 one = piece if one is None else smin(one, piece, .0020)
             for i in (1, 2):
                 c = points[i]
@@ -96,7 +96,7 @@ def skin(p, side):
 
 def tint(p, side):
     q = S.HANDS[side].local(p)
-    return np.stack([FISTS[side].red(q) * (.7 + .6 * noise(p, 90)), .15 * np.clip((-.055 - q[..., 0]) * 20, 0, 1), FISTS[side].nails(q)], -1)
+    return np.stack([FISTS[side].red(q) * (.45 + .5 * noise(p, 60)), .15 * np.clip((-.055 - q[..., 0]) * 20, 0, 1), FISTS[side].nails(q)], -1)
 
 
 def creases(p, side):

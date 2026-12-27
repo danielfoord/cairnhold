@@ -5,8 +5,8 @@ import numpy as np
 
 import stance as S
 from cloth import smooth
-from kit import TAU, carve, egg, noise, rod, settle, slope, smax, smin, spline, unit
-from shapes import buckle, dome, frame, lathe, outward, quads, ribbon, sew, sheet
+from kit import TAU, carve, noise, settle, slope, smax, spline, unit
+from shapes import dome, frame, lathe, quads, ribbon, sew
 from stance import at
 
 OFF = .0350  # The belt lies on the scales.

@@ -6,9 +6,9 @@ import numpy as np
 import leafshield
 import stance as S
 from cloth import Drum, Solid, drape, finer, outside, rumple, smooth, soft_folds
-from kit import TAU, carve, noise, rod, say, settle, slope, smax, spline, unit
+from kit import TAU, carve, noise, rod, say, settle, slope, smax, unit
 from scales import scales
-from shapes import around, dome, lengths, outward, ramp, ribbon, sew, sheet, tube_of
+from shapes import around, dome, lengths, outward, ramp, sew, sheet, tube_of
 from stance import at
 
 
@@ -177,16 +177,16 @@ def coat_grid(cloud, columns=300):
     return finer(smooth(np.concatenate([top, low]), True, 3), True)
 
 
-def coat(horn, steel, brass, base, cloud):
+def coat(ivory, steel, brass, base, cloud):
     p = coat_grid(cloud)
     out = unit(outward(smooth(p, True, 6), True, p.mean(1, keepdims=True)) * [1, 1, .4])
     sheet(base, p[::3, ::3], out[::3, ::3], .0016, True, back=False)
-    n = scales(horn, p, out, rows=slice(0, -1), others=[(steel, .022), (brass, .008)], first=.004)
+    n = scales(ivory, p, out, rows=slice(0, -1), others=[(steel, .022), (brass, .008)], first=.004)
     n += scales(brass, p, out, rows=slice(-1, None), first=.004)
     say(f"{n} scales on the coat")
 
 
-def arms(horn, steel, base, solid):
+def arms(ivory, steel, base, solid):
     """Short sleeves of scales."""
     for s in S.SIDES:
         a, b = S.SHOULDER[s], S.ELBOW[s]
@@ -196,10 +196,10 @@ def arms(horn, steel, base, solid):
         p = finer(smooth(crumple(start, rest, solid, .019, held, steps=110, rounds=14, stiff=.2, weight=8., grip=.6), True, 4))
         out = outward(p, True, p.mean(1, keepdims=True))
         sheet(base[s], p[::2, ::2], out[::2, ::2], .0012, True, back=False)
-        scales(horn[s], p, out, wide=.039, step=.036, long=.071, lift=.0062, others=[(steel[s], .03)], seed=11 + s)
+        scales(ivory[s], p, out, wide=.039, step=.036, long=.071, lift=.0062, others=[(steel[s], .03)], seed=11 + s)
 
 
-def mantle(horn, steel, base, solid):
+def mantle(ivory, steel, base, solid):
     """Scales on the shoulders. They cover where the sleeves start."""
     long, columns, rows = .215, 150, 44
     turn = (np.arange(columns) + .5) / columns * TAU
@@ -219,7 +219,7 @@ def mantle(horn, steel, base, solid):
     p = smooth(p, True, 3)
     out = outward(smooth(p, True, 4), True, at(0, -.02, 1.38))
     sheet(base, p[::2, ::2], out[::2, ::2], .0012, True, back=False)
-    scales(horn, p, out, wide=.041, step=.037, long=.073, lift=.0058, arch=.0044, first=.004, seed=21, others=[(steel, .03)])
+    scales(ivory, p, out, wide=.041, step=.037, long=.073, lift=.0058, arch=.0044, first=.004, seed=21, others=[(steel, .03)])
     say("mantle")
 
 
@@ -232,7 +232,7 @@ def collar(part, cord):
     turn = np.linspace(np.pi / 2 + .05, np.pi / 2 + TAU - .05, 170)
     middle = at(-.008, -.020)
     rows = []
-    for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0240), (1.556, .0250), (1.515, .0225), (1.475, .0190)):
+    for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0240), (1.558, .0260), (1.530, .0265), (1.505, .0090)):
         front = np.clip(np.sin(turn), 0, 1)
         rows.append(around(neck, middle, z - .036 * front, turn, off + .004 * front))
     p = finer(np.array(rows), False, 1)
@@ -242,7 +242,7 @@ def collar(part, cord):
     ridge = np.abs(np.sin(x / .0165 * np.pi)) ** .5
     outer = ramp(np.arange(len(p)) / len(p), .55, .70)[:, None]
     sheet(part, p + out * ((ridge - .5) * .0034 * outer)[..., None], out, .0030)
-    for i in (13, 15, 17):
+    for i in (13, 15):
         a, b = p[i, 2], p[i, -3]
         n = unit(out[i, 2] + out[i, -3])
         cord.tube([a - n * .002, a + n * .0045, (a + b) / 2 + n * .0070, b + n * .0045, b - n * .002], [.0020, .0022, .0022, .0022, .0020], sides=8, step=.002, ridge=.25)

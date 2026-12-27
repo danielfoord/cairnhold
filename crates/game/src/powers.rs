@@ -17,11 +17,12 @@ use crate::{
     builder::Builder,
     buildings::{GOLD, Placing},
     hud::{About, Interface, Solid, Tip},
-    loading::loaded,
+    loading::{MakeWorld, loaded},
     look::{
         BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, WORK, button_of, cover, diamond, gauge,
         label, label_in, picture_button, rim,
     },
+    matches::{PerMatch, SetUp},
     menu::Menu,
     orders::{Order, Price, State},
     selection::{PLAYER, Selection, enemy_at, ground_under},
@@ -101,7 +102,9 @@ impl Plugin for PowersPlugin {
             .init_resource::<Open>()
             .init_resource::<Picked>()
             .add_observer(press)
-            .add_systems(Startup, setup)
+            .add_systems(Startup, make_paint)
+            .add_systems(SetUp, forget)
+            .add_systems(MakeWorld, setup)
             .add_systems(
                 Update,
                 (
@@ -127,16 +130,20 @@ impl Plugin for PowersPlugin {
     }
 }
 
-fn setup(
-    mut commands: Commands,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    current: Res<Match>,
-    menu: Option<Res<Menu>>,
-) {
+fn make_paint(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
     commands.insert_resource(MarkPaint(materials.add(StandardMaterial {
         unlit: true,
         ..default()
     })));
+}
+
+fn forget(mut aiming: ResMut<Aiming>, mut open: ResMut<Open>, mut picked: ResMut<Picked>) {
+    aiming.0 = None;
+    open.0 = false;
+    picked.0 = None;
+}
+
+fn setup(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>) {
     if menu.is_none() || current.0.player(PLAYER).is_none() {
         return;
     }
@@ -429,8 +436,9 @@ fn show_panel(
     open: Res<Open>,
     picked: Res<Picked>,
     panels: Query<Entity, With<Panel>>,
-    mut shown: Local<Option<Shown>>,
+    mut shown: PerMatch<Option<Shown>>,
 ) {
+    let shown = shown.get();
     let sim = &current.0;
     let next = open.0.then(|| {
         let tiles = tiles(sim);
@@ -704,8 +712,9 @@ fn show_at_hand(
     current: Res<Match>,
     row: Single<Entity, With<AtHand>>,
     buttons: Query<(Entity, &PowerButton), Without<Skin>>,
-    mut shown: Local<Vec<(String, Order)>>,
+    mut shown: PerMatch<Vec<(String, Order)>>,
 ) {
+    let shown = shown.get();
     let next = at_hand(&current.0);
     if *shown == next {
         return;

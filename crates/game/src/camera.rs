@@ -14,6 +14,7 @@ use cairnhold_sim::{Map, Sim};
 use crate::{
     HAZE, Match,
     loading::loaded,
+    matches::{Lasting, SetUp},
     menu::{Menu, closed},
     options::View,
     selection::PLAYER,
@@ -66,23 +67,17 @@ impl Goal {
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        let map = app.world().resource::<Match>().0.map();
-        let at = first_sight(&app.world().resource::<Match>().0).unwrap_or(map_size(map) / 2.0);
-        let start = self.start.unwrap_or(View {
-            east: at.x,
-            north: at.y,
-            distance: farthest(),
-            turn: 0.0,
-        });
-        let focus = Focus {
+        let sim = &app.world().resource::<Match>().0;
+        let focus = self.start.map_or(Focus::first(sim), |start| Focus {
             at: Vec2::new(start.east, start.north),
             distance: start.distance,
             turn: start.turn.to_radians(),
-        }
-        .limited(map);
+        });
+        let focus = focus.limited(sim.map());
         app.insert_resource(focus)
             .insert_resource(Goal(focus))
             .add_systems(Startup, spawn)
+            .add_systems(SetUp, start_again)
             .add_systems(
                 Update,
                 (
@@ -146,6 +141,15 @@ fn map_size(map: &Map) -> Vec2 {
 }
 
 impl Focus {
+    /// Where a match begins.
+    fn first(sim: &Sim) -> Self {
+        Self {
+            at: first_sight(sim).unwrap_or(map_size(sim.map()) / 2.0),
+            distance: farthest(),
+            turn: 0.0,
+        }
+    }
+
     /// Kept on the map and within the zoom limits.
     fn limited(self, map: &Map) -> Self {
         Self {
@@ -183,6 +187,7 @@ impl Focus {
 
 fn spawn(mut commands: Commands, focus: Res<Focus>, current: Res<Match>) {
     commands.spawn((
+        Lasting,
         Camera3d::default(),
         Projection::Perspective(lens()),
         focus.camera(current.0.map()),
@@ -194,6 +199,19 @@ fn spawn(mut commands: Commands, focus: Res<Focus>, current: Res<Match>) {
             falloff: FogFalloff::from_visibility_squared(900.0),
         },
     ));
+}
+
+fn start_again(
+    current: Res<Match>,
+    mut focus: ResMut<Focus>,
+    mut goal: ResMut<Goal>,
+    mut camera: Single<&mut Transform, With<Camera3d>>,
+) {
+    let (sim, map) = (&current.0, current.0.map());
+    *focus = Focus::first(sim).limited(map);
+    goal.0 = *focus;
+    // While the match loads too, as what is in view is what gets ready.
+    **camera = focus.camera(map);
 }
 
 /// Which way the pointer pushes the view: nonzero only at the window's edges.

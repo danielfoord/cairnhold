@@ -5,7 +5,13 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 use cairnhold_sim::{BuildingId, Faction};
 
-use crate::{Match, buildings::stand, loading::MakeWorld, models, terrain::drawn_height};
+use crate::{
+    Match,
+    buildings::stand,
+    loading::{MakeWorld, world_made},
+    models,
+    terrain::drawn_height,
+};
 
 pub struct NeutralPlugin;
 
@@ -27,7 +33,7 @@ struct DrawnChest(u32);
 impl Plugin for NeutralPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(MakeWorld, make_shapes)
-            .add_systems(Update, (draw_flags, draw_chests));
+            .add_systems(Update, (draw_flags, draw_chests).run_if(world_made));
     }
 }
 

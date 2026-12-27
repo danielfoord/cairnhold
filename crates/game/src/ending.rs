@@ -4,11 +4,13 @@ use bevy::{prelude::*, ui_widgets::Activate};
 use cairnhold_sim::{Ending, Player, PlayerId, Sim, TICKS_PER_SECOND};
 
 use crate::{
-    Match, Terms,
+    Match,
     buildings::{GOLD, WARNING},
     hud::number,
     loading::loaded,
     look::{BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, button_of, label, label_in},
+    matches::{self, PerMatch, Terms},
+    menu::{Menu, Page},
     selection::PLAYER,
 };
 
@@ -20,9 +22,11 @@ struct Screen;
 /// What a button on the screen does.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Action {
+    /// Starts another match with the same choices.
+    Again,
     /// Closes the screen, to look at the field.
     Look,
-    Quit,
+    Title,
 }
 
 impl Plugin for EndingPlugin {
@@ -70,8 +74,9 @@ fn show(
     mut commands: Commands,
     current: Res<Match>,
     terms: Option<Res<Terms>>,
-    mut shown: Local<bool>,
+    mut shown: PerMatch<bool>,
 ) {
+    let shown = shown.get();
     let sim = &current.0;
     let Some(ending) = sim.ending().filter(|_| !*shown) else {
         return;
@@ -172,11 +177,12 @@ fn show(
             };
             panel.spawn(buttons).with_children(|row| {
                 for (action, skin, text) in [
-                    (Action::Look, Skin::Main, "Look at the field"),
-                    (Action::Quit, Skin::Stone, "Quit"),
+                    (Action::Again, Skin::Main, "Play again"),
+                    (Action::Look, Skin::Stone, "Look at the field"),
+                    (Action::Title, Skin::Stone, "Title screen"),
                 ] {
                     let button = Node {
-                        width: percent(50),
+                        width: percent(100),
                         height: px(54),
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
@@ -197,15 +203,21 @@ fn act(
     click: On<Activate>,
     actions: Query<&Action>,
     screens: Query<Entity, With<Screen>>,
+    terms: Option<Res<Terms>>,
+    mut menu: ResMut<Menu>,
     mut commands: Commands,
-    mut exit: MessageWriter<AppExit>,
 ) {
     match actions.get(click.entity) {
         Ok(Action::Look) => screens
             .iter()
             .for_each(|screen| commands.entity(screen).despawn()),
-        Ok(Action::Quit) => {
-            exit.write(AppExit::Success);
+        Ok(Action::Again) => {
+            let terms = terms.map(|terms| terms.clone()).unwrap_or_default();
+            commands.queue(|world: &mut World| matches::begin(world, terms, matches::new_seed()));
+        }
+        Ok(Action::Title) => {
+            commands.queue(matches::leave);
+            menu.go(Page::Title);
         }
         Err(_) => {}
     }

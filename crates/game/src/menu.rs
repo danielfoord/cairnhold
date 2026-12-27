@@ -1,23 +1,42 @@
-//! The settings screen. Changes show at once and are saved when it closes. The match waits
-//! while it is open.
+//! Which menu is open, and the settings screen. Settings show at once and are saved when
+//! it closes. The match waits while a menu is open.
 
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{input::InputSystems, prelude::*, ui_widgets::Activate};
 
 use crate::{
+    buildings::Placing,
+    loading::Loading,
     look::{HEADING, Skin, TEXT, TITLE, button_of, label, label_in},
+    matches::Lasting,
+    powers::Aiming,
+    selection::Selection,
     settings::{Level, Preset, Settings},
 };
 
 pub struct MenuPlugin {
-    /// Start with the screen open.
-    pub open: bool,
+    pub page: Page,
+    /// Start with the settings screen open.
+    pub settings: bool,
     /// Whether to keep changes for the next start.
     pub save: bool,
 }
 
+/// The menus besides the settings, which open over any of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Page {
+    /// Only the match.
+    #[default]
+    None,
+    Title,
+    NewMatch,
+    Pause,
+}
+
 #[derive(Resource)]
 pub struct Menu {
-    open: bool,
+    page: Page,
+    /// Whether the settings are open.
+    settings: bool,
     save: bool,
     changed: bool,
 }
@@ -45,7 +64,8 @@ pub enum Item {
 /// What a button does.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Action {
-    Toggle,
+    /// Opens or closes the settings.
+    Settings,
     /// Makes a choice, by its place in the row.
     Choose(Item, usize),
 }
@@ -58,26 +78,27 @@ const DETAIL: [u32; 4] = [15, 25, 40, 80];
 /// Frames each second. 0 is for no limit.
 const LIMITS: [u32; 5] = [30, 60, 90, 120, 0];
 
-/// A run condition: the settings screen isn't open.
+/// A run condition: no menu is open.
 pub fn closed(menu: Res<Menu>) -> bool {
-    !menu.open
+    !menu.is_open()
 }
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Menu {
-            open: self.open,
+            page: self.page,
+            settings: self.settings,
             save: self.save,
             changed: false,
         })
         .add_observer(act)
         .add_systems(Startup, setup)
         .add_systems(Update, (show, mark_choices, pause))
-        // After the match has had its keys, so that the Escape that closes the
-        // screen doesn't also clear the selection.
         .add_systems(
-            PostUpdate,
-            press_keys.run_if(resource_exists::<ButtonInput<KeyCode>>),
+            PreUpdate,
+            press_keys
+                .after(InputSystems)
+                .run_if(resource_exists::<ButtonInput<KeyCode>>),
         );
     }
 }
@@ -186,14 +207,29 @@ impl Item {
     }
 }
 
+impl Page {
+    /// Whether there is no match behind it.
+    pub fn is_before_a_match(self) -> bool {
+        matches!(self, Self::Title | Self::NewMatch)
+    }
+}
+
 impl Menu {
     pub fn is_open(&self) -> bool {
-        self.open
+        self.settings || self.page != Page::None
     }
 
-    fn toggle(&mut self, settings: &Settings) {
-        self.open = !self.open;
-        if !self.open && self.changed && self.save {
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    pub fn go(&mut self, page: Page) {
+        self.page = page;
+    }
+
+    fn toggle_settings(&mut self, settings: &Settings) {
+        self.settings = !self.settings;
+        if !self.settings && self.changed && self.save {
             self.changed = false;
             if let Err(error) = settings.save() {
                 error!("can't save the settings: {error}");
@@ -209,7 +245,7 @@ fn act(
     mut settings: ResMut<Settings>,
 ) {
     match actions.get(click.entity) {
-        Ok(Action::Toggle) => menu.toggle(&settings),
+        Ok(Action::Settings) => menu.toggle_settings(&settings),
         Ok(Action::Choose(item, place)) => {
             item.choose(&mut settings, *place);
             menu.changed = true;
@@ -218,26 +254,50 @@ fn act(
     }
 }
 
-fn press_keys(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, settings: Res<Settings>) {
-    if keys.just_pressed(KeyCode::F10) || menu.open && keys.just_pressed(KeyCode::Escape) {
-        menu.toggle(&settings);
+fn press_keys(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut menu: ResMut<Menu>,
+    settings: Res<Settings>,
+    loading: Option<Res<Loading>>,
+    selection: Option<Res<Selection>>,
+    placing: Option<Res<Placing>>,
+    aiming: Option<Res<Aiming>>,
+) {
+    let escape = keys.just_pressed(KeyCode::Escape);
+    if !escape && !keys.just_pressed(KeyCode::F10) {
+        return;
     }
+    let in_match = loading.is_none_or(|loading| *loading == Loading::Done);
+    // Escape first ends whatever the player is doing.
+    let is_busy = selection.is_some_and(|selection| !selection.is_empty())
+        || placing.is_some_and(|placing| placing.kind().is_some())
+        || aiming.is_some_and(|aiming| aiming.0.is_some());
+    match menu.page {
+        _ if menu.settings => menu.toggle_settings(&settings),
+        Page::Pause => menu.go(Page::None),
+        Page::NewMatch if escape => menu.go(Page::Title),
+        Page::Title | Page::NewMatch => return,
+        Page::None if !in_match || escape && is_busy => return,
+        Page::None => menu.go(Page::Pause),
+    }
+    // It has done enough: it mustn't clear the selection too.
+    keys.clear_just_pressed(KeyCode::Escape);
 }
 
 fn show(menu: Res<Menu>, mut panel: Single<&mut Visibility, With<Panel>>) {
-    panel.set_if_neq(if menu.open {
+    panel.set_if_neq(if menu.settings {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     });
 }
 
-/// Everything in the match stands still while the screen is open.
+/// Everything in the match stands still while a menu is open.
 fn pause(menu: Res<Menu>, time: Option<ResMut<Time<Virtual>>>) {
     let Some(mut time) = time.filter(|_| menu.is_changed()) else {
         return;
     };
-    if menu.open {
+    if menu.is_open() {
         time.pause();
     } else {
         time.unpause();
@@ -273,6 +333,7 @@ fn mark_choices(
 fn setup(mut commands: Commands, settings: Res<Settings>) {
     let screen = (
         Panel,
+        Lasting,
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -320,7 +381,7 @@ fn setup(mut commands: Commands, settings: Res<Settings>) {
         screen.spawn(head).with_children(|head| {
             head.spawn(label_in(TITLE, "Settings", 56.0, HEADING));
             head.spawn((
-                Action::Toggle,
+                Action::Settings,
                 button_of(Skin::Stone, middle(px(130), 54.0)),
                 children![label("Back", 21.0, TEXT)],
             ));
@@ -420,7 +481,8 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Time<Virtual>>()
             .add_plugins(MenuPlugin {
-                open: false,
+                page: Page::None,
+                settings: false,
                 save: false,
             });
         app.update();
@@ -430,14 +492,14 @@ mod tests {
             let found = buttons.iter(world).find(|(_, action)| **action == wanted);
             found.unwrap().0
         };
-        let toggle = find(Action::Toggle, world);
+        let toggle = find(Action::Settings, world);
         let [before, after] = [3, 4].map(|at| find(Action::Choose(Item::Resolution, at), world));
         let skins = |app: &App| [before, after].map(|b| *app.world().get::<Skin>(b).unwrap());
         assert_eq!(skins(&app), [Skin::Chosen, Skin::Stone]);
 
         let world = app.world_mut();
         world.trigger(Activate { entity: toggle });
-        assert!(world.resource::<Menu>().open);
+        assert!(world.resource::<Menu>().is_open());
         world.trigger(Activate { entity: after });
         assert_eq!(world.resource::<Settings>().quality.resolution, 90);
         app.update();
@@ -449,8 +511,7 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
         app.update();
-        assert!(!app.world().resource::<Menu>().open);
-        app.update();
+        assert!(!app.world().resource::<Menu>().is_open());
         assert!(!paused(&app));
     }
 }

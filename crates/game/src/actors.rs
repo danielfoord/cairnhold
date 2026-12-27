@@ -479,7 +479,8 @@ impl Plugin for ActorsPlugin {
         app.init_resource::<Actors>()
             .init_resource::<Unread>()
             .add_systems(Startup, read)
-            .add_systems(MakeWorld, load)
+            // Once for all matches.
+            .add_systems(MakeWorld, load.run_if(run_once))
             .add_systems(Update, add_sizes)
             .add_systems(
                 Update,

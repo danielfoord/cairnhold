@@ -38,9 +38,11 @@ cd cairnhold
 task run
 ```
 
-This starts a match against a computer player. `task run -- --level hard` picks how well it
-plays: `easy`, `medium` or `hard`. It gets no help at any level, and only decides better.
-`--map highland` plays in the highland instead of the valley.
+This opens the title screen. New match has the sides, the map, how well the computer
+player plays, and the house rules. It gets no help at any level, and only decides better.
+
+To start a match at once, name anything about it: `task run -- --level hard`,
+`--map highland` or `--side court`.
 
 The first build compiles Bevy, which takes several minutes and about 2 GB of
 disk. Later builds take seconds.
@@ -84,7 +86,8 @@ disk. Later builds take seconds.
   of it back
 - Attack: right click an enemy or an enemy building
 - Move: right click. Drag to choose which way to face.
-- Graphics settings: F10, or the button in the corner
+- Menu: F10, Escape when nothing is selected, or the button in the corner. The match waits,
+  and the settings are there
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
 - V changes between blades and bows, for those who carry both
@@ -155,7 +158,7 @@ task run -- --screenshot town.png --interface --size 3840x2160 --town
 ```
 
 `--point 881,725` leaves the pointer over a button, `--click` presses one first, and
-`--settings`, `--loading` and `--ending` show those screens. `--side court` plays the Hollow
+`--title`, `--settings`, `--loading` and `--ending` show those screens. `--side court` plays the Hollow
 Court.
 
 The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).

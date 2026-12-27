@@ -18,7 +18,10 @@ use bevy::{
     winit::WinitPlugin,
 };
 
-use crate::loading::{loaded, stays};
+use crate::{
+    loading::{at_title, loaded, stays},
+    pages,
+};
 
 /// Frames to wait first, so that shaders are compiled and the scene is drawn.
 const WARM_UP_FRAMES: u32 = 150;
@@ -76,7 +79,12 @@ impl Plugin for ScreenshotPlugin {
         })
         .insert_resource(Pointer(steps(&self.clicks, self.point)))
         .add_systems(PostStartup, aim_camera)
-        .add_systems(Update, (capture, use_pointer).run_if(loaded.or_else(stays)));
+        .add_systems(
+            Update,
+            (capture, use_pointer)
+                .run_if(loaded.or_else(stays).or_else(at_title))
+                .run_if(pages::shown),
+        );
     }
 }
 

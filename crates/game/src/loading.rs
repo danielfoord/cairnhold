@@ -28,6 +28,8 @@ const READY_FRAMES: u32 = 10;
 pub struct LoadingPlugin {
     /// Never goes on, for a picture of the message.
     pub stay: bool,
+    /// Loads nothing until a match is chosen.
+    pub title: bool,
 }
 
 #[derive(Resource)]
@@ -41,6 +43,8 @@ pub fn stays(stay: Option<Res<Stay>>) -> bool {
 /// How far loading has got.
 #[derive(Resource, Default, Debug, PartialEq)]
 pub enum Loading {
+    /// There is no match.
+    Title,
     #[default]
     Message,
     Shaders,
@@ -80,7 +84,20 @@ pub fn loaded(loading: Res<Loading>) -> bool {
 
 /// A run condition: the world is made, though maybe not drawn yet.
 pub fn world_made(loading: Res<Loading>) -> bool {
-    *loading != Loading::Message
+    matches!(*loading, Loading::Shaders | Loading::Done)
+}
+
+/// A run condition: there is no match, only menus.
+pub fn at_title(loading: Res<Loading>) -> bool {
+    *loading == Loading::Title
+}
+
+/// Loads the match that is set up now.
+pub fn start(world: &mut World) {
+    world.insert_resource(Loading::Message);
+    if let Err(error) = world.run_system_cached(show_message) {
+        error!("can't show that the match loads: {error}");
+    }
 }
 
 impl Plugin for LoadingPlugin {
@@ -90,10 +107,14 @@ impl Plugin for LoadingPlugin {
             app.insert_resource(Stay);
         }
         app.init_schedule(MakeWorld)
-            .init_resource::<Loading>()
+            .insert_resource(if self.title {
+                Loading::Title
+            } else {
+                Loading::Message
+            })
             .init_resource::<Awaited>()
             .insert_resource(ready.clone())
-            .add_systems(Startup, show_message)
+            .add_systems(Startup, show_message.run_if(not(at_title)))
             .add_systems(First, load.run_if(not(stays)))
             .add_systems(Update, fill_bar.run_if(not(loaded)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
@@ -144,6 +165,7 @@ fn show_message(mut commands: Commands) {
 /// How much is done. Making the world is one step, as nothing is drawn during it.
 fn done(loading: &Loading, settled: usize, files: usize) -> f32 {
     match loading {
+        Loading::Title => 0.0,
         Loading::Message => 0.05,
         Loading::Shaders => 0.2 + 0.7 * settled as f32 / files.max(1) as f32,
         Loading::Done => 1.0,
@@ -165,7 +187,21 @@ fn fill_bar(
     }
 }
 
+/// Shows the match.
+pub fn finish(world: &mut World) {
+    world.insert_resource(Loading::Done);
+    let mut messages = world.query_filtered::<Entity, With<Message>>();
+    let messages: Vec<Entity> = messages.iter(world).collect();
+    for message in messages {
+        world.despawn(message);
+    }
+}
+
 fn load(world: &mut World, mut frames: Local<u32>) {
+    if matches!(world.resource(), Loading::Title | Loading::Done) {
+        *frames = 0;
+        return;
+    }
     let ready = world.resource::<ShadersReady>().0.load(Ordering::Relaxed);
     let read = world.get_resource::<AssetServer>().is_none_or(|assets| {
         let awaited = world.resource::<Awaited>();
@@ -183,15 +219,8 @@ fn load(world: &mut World, mut frames: Local<u32>) {
             world.run_schedule(MakeWorld);
             world.insert_resource(Loading::Shaders);
         }
-        Loading::Shaders => {
-            world.insert_resource(Loading::Done);
-            let mut messages = world.query_filtered::<Entity, With<Message>>();
-            let messages: Vec<Entity> = messages.iter(world).collect();
-            for message in messages {
-                world.despawn(message);
-            }
-        }
-        Loading::Done => {}
+        Loading::Shaders => finish(world),
+        Loading::Title | Loading::Done => {}
     }
 }
 

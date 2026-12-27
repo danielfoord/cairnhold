@@ -11,7 +11,9 @@ use crate::{
     builder::Builder,
     buildings::{GOLD, Placing, WARNING, height_of},
     hud::{About, Tip},
+    loading::MakeWorld,
     look::{BOLD, Picture, cover, label_in, picture_button, rim},
+    matches::PerMatch,
     menu::Menu,
     models,
     orders::{MOST, Order, Price, State, orders},
@@ -66,7 +68,7 @@ struct Flag;
 impl Plugin for TrainingPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(act)
-            .add_systems(Startup, setup.run_if(resource_exists::<Menu>))
+            .add_systems(MakeWorld, setup.run_if(resource_exists::<Menu>))
             .add_systems(
                 Update,
                 (
@@ -128,8 +130,12 @@ fn show_orders(
     selection: Res<Selection>,
     placing: Option<Res<Placing>>,
     cells: Query<(Entity, &Cell)>,
-    mut shown: Local<[Option<Order>; MOST]>,
+    mut shown: PerMatch<[Option<Order>; MOST]>,
 ) {
+    if cells.is_empty() {
+        return;
+    }
+    let shown = shown.get();
     let placing = placing.as_ref().and_then(|placing| placing.kind());
     let mut now = orders(&current.0, &selection, placing).into_iter();
     let now: [Option<Order>; MOST] = std::array::from_fn(|_| now.next());
@@ -331,8 +337,9 @@ fn show_outline(
     look: Res<MarkLook>,
     outlines: Query<Entity, With<Outline>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut shown: Local<Option<BuildingId>>,
+    mut shown: PerMatch<Option<BuildingId>>,
 ) {
+    let shown = shown.get();
     let building = selected(&current.0, &selection);
     let id = building.map(|building| building.id());
     if *shown == id {
@@ -414,6 +421,7 @@ pub fn building_where(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu::{MenuPlugin, Page};
 
     fn down_on(x: f32, z: f32) -> Ray3d {
         // From the south, like the camera.
@@ -453,8 +461,9 @@ mod tests {
             .insert_resource(selection)
             .insert_resource(Match(sim))
             .add_plugins((
-                crate::menu::MenuPlugin {
-                    open: false,
+                MenuPlugin {
+                    page: Page::None,
+                    settings: false,
                     save: false,
                 },
                 TrainingPlugin,

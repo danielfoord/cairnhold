@@ -14,7 +14,8 @@ use crate::{
     builder::Builder,
     buildings::placing,
     hud::Interface,
-    loading::loaded,
+    loading::{MakeWorld, loaded},
+    matches::SetUp,
     menu::{Menu, closed},
     soldiers::Drawn,
     terrain::{drawn_height, point},
@@ -99,7 +100,9 @@ impl Plugin for SelectionPlugin {
         }
         app.insert_resource(selection)
             .init_resource::<Presses>()
-            .add_systems(Startup, setup)
+            .add_systems(Startup, make_look)
+            .add_systems(SetUp, forget)
+            .add_systems(MakeWorld, add_box)
             .add_systems(
                 Update,
                 (
@@ -122,6 +125,10 @@ impl Plugin for SelectionPlugin {
 }
 
 impl Selection {
+    pub fn is_empty(&self) -> bool {
+        self.chosen.is_empty() && self.building.is_none()
+    }
+
     #[cfg(test)]
     pub fn of(battalions: impl IntoIterator<Item = BattalionId>) -> Self {
         Self {
@@ -577,7 +584,7 @@ fn ring(place: impl Fn(Vec3) -> Vec3) -> Mesh {
     ring.build()
 }
 
-fn setup(
+fn make_look(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -599,6 +606,14 @@ fn setup(
         attack: glow(Color::srgba(1.0, 0.35, 0.25, 0.95)),
         ring: meshes.add(ring(|at| at)),
     });
+}
+
+fn forget(mut selection: ResMut<Selection>, mut presses: ResMut<Presses>) {
+    *selection = Selection::default();
+    *presses = Presses::default();
+}
+
+fn add_box(mut commands: Commands) {
     commands.spawn((
         SelectionBox,
         Node {

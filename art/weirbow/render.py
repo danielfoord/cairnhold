@@ -55,7 +55,7 @@ for path in filter(None, os.environ.get("BESIDE", "").split(":")):
 
 # Where the camera is, what it looks at, focal length, width to height, and who is there.
 VIEWS = {
-    "hero": ((4.3, 7.4, 1.50), (-.02, .10, 1.03), 134, .62, ONE),
+    "hero": ((4.3, 7.4, 1.50), (-.16, .18, 1.03), 105, .80, ONE),
     "front": ((0, 8.6, 1.35), (-.02, .05, 1.03), 134, .62, ONE),
     "back": ((1.9, -8.2, 1.9), (.0, 0, 1.03), 134, .62, ONE),
     "side": ((8.5, .5, 1.45), (0, .15, 1.03), 134, .62, ONE),

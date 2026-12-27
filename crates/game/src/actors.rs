@@ -1,4 +1,4 @@
-//! Riders, builders and heroes: models with skeletons. For each, a `derive.py` in `art` makes the
+//! Soldiers, builders and heroes from model files, with skeletons. For each, a `derive.py` in `art` makes the
 //! file from the high-detail model, and a `rig.py` has its animations.
 
 use std::time::Duration;
@@ -37,12 +37,16 @@ const SMALLEST: u32 = 128;
 const NEWS: f32 = 0.3;
 /// Seconds after a blow that they stay ready for another.
 const WARY: f32 = 3.0;
+/// The count with which the dice choose how someone looks. No count of blows gets this far.
+const LOOKING: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
     /// Raising the dead.
     Call,
     Die,
+    /// Run down by a rider, and getting up again.
+    Down,
     Gallop,
     GoreLeft,
     GoreRight,
@@ -70,7 +74,7 @@ impl Clip {
     /// Seconds to blend into it from another.
     fn blend(self) -> f32 {
         match self {
-            Clip::Die | Clip::Tumble => 0.10,
+            Clip::Die | Clip::Down | Clip::Tumble => 0.10,
             Clip::GoreLeft
             | Clip::GoreRight
             | Clip::Rear
@@ -98,6 +102,7 @@ impl Clip {
 pub enum Kind {
     Fordlance,
     Fordwright,
+    Mossbound,
     Regent,
     #[default]
     Rootstag,
@@ -120,15 +125,28 @@ struct Model {
     lots: &'static [Clip],
     /// What a hero does when they use an ability, and the seconds that it takes.
     casts: &'static [(Clip, f32)],
-    /// Where the meshes are, close by and far away: plain, with better weapons, with
-    /// better armour, and with both.
-    meshes: [[usize; 2]; 4],
+    /// What they can look like, so that a battalion isn't all alike. The file shows the first.
+    looks: &'static [Look],
     near: Textures,
     far: Textures,
     /// How bright the parts that glow can be.
     fires: &'static [f32],
     /// How much of the metal in the texture to use.
     metal: f32,
+}
+
+/// Where the meshes are, close by and far away: plain, with better weapons, with better
+/// armour, and with both.
+type Look = [[usize; 2]; 4];
+
+/// A look with a mesh for each of those, from the first one on, in the order of their names.
+const fn geared(first: usize) -> Look {
+    [
+        [first + 4, first],
+        [first + 7, first + 3],
+        [first + 5, first + 1],
+        [first + 6, first + 2],
+    ]
 }
 
 /// Where the textures are in the file.
@@ -147,7 +165,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 5] = [
+static MODELS: [Model; 6] = [
     Model {
         file: "models/fordlance.glb",
         fast: Clip::Gallop,
@@ -178,7 +196,7 @@ static MODELS: [Model; 5] = [
             Clip::Rear,
         ],
         casts: &[],
-        meshes: [[4, 0], [7, 3], [5, 1], [6, 2]],
+        looks: &[geared(0)],
         near: Textures {
             fire: None,
             normal: Some(2),
@@ -203,7 +221,7 @@ static MODELS: [Model; 5] = [
         blows: &[],
         lots: &[],
         casts: &[],
-        meshes: [[1, 0]; 4],
+        looks: &[[[1, 0]; 4]],
         near: Textures {
             fire: None,
             normal: Some(2),
@@ -218,6 +236,41 @@ static MODELS: [Model; 5] = [
         },
         fires: &[0.0],
         metal: 1.0,
+    },
+    Model {
+        file: "models/mossbound.glb",
+        fast: Clip::Run,
+        stride: 3.0,
+        walk: 1.2,
+        clips: &[
+            Clip::Die,
+            Clip::Down,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Strike,
+            Clip::Sweep,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Strike, 0.7, 0.3), (Clip::Sweep, 0.7, 0.3)],
+        lots: &[Clip::Strike, Clip::Sweep],
+        casts: &[],
+        looks: &[geared(8), geared(0), geared(16), geared(24)],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 5,
+            rough: 6,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 1,
+            rough: 2,
+            normal: None,
+        },
+        fires: &FIRES,
+        metal: 0.0,
     },
     Model {
         file: "models/regent.glb",
@@ -239,7 +292,7 @@ static MODELS: [Model; 5] = [
         blows: &[(Clip::Strike, 1.1, 0.5), (Clip::Sweep, 1.1, 0.5)],
         lots: &[Clip::Strike, Clip::Sweep],
         casts: &[(Clip::Call, 2.2), (Clip::Grasp, 1.8), (Clip::Raise, 2.2)],
-        meshes: [[1, 0]; 4],
+        looks: &[[[1, 0]; 4]],
         near: Textures {
             fire: Some(3),
             normal: Some(4),
@@ -285,7 +338,7 @@ static MODELS: [Model; 5] = [
         ],
         casts: &[],
         // Better antlers only burn brighter.
-        meshes: [[1, 0]; 4],
+        looks: &[[[1, 0]; 4]],
         near: Textures {
             fire: Some(3),
             normal: Some(4),
@@ -310,7 +363,7 @@ static MODELS: [Model; 5] = [
         blows: &[],
         lots: &[],
         casts: &[],
-        meshes: [[1, 0]; 4],
+        looks: &[[[1, 0]; 4]],
         near: Textures {
             fire: Some(3),
             normal: Some(4),
@@ -331,6 +384,11 @@ static MODELS: [Model; 5] = [
 impl Kind {
     fn model(self) -> &'static Model {
         &MODELS[self as usize]
+    }
+
+    /// Whether the model shows how someone is run down and gets up again.
+    pub fn gets_up(self) -> bool {
+        self.model().has(Clip::Down)
     }
 }
 
@@ -373,7 +431,7 @@ fn gesture(effect: Effect) -> Option<Clip> {
     }
 }
 
-/// Which of a model's `meshes` shows this.
+/// Which mesh of a look shows this.
 fn version(gear: Gear) -> usize {
     usize::from(gear.weapon) + 2 * usize::from(gear.armour)
 }
@@ -403,7 +461,7 @@ impl Plugin for ActorsPlugin {
 struct Shared {
     scene: Handle<WorldAsset>,
     /// As in `Model`.
-    meshes: [[Handle<Mesh>; 2]; 4],
+    looks: Vec<[[Handle<Mesh>; 2]; 4]>,
     graph: Handle<AnimationGraph>,
     /// In the order of the model's clips.
     nodes: Vec<AnimationNodeIndex>,
@@ -416,9 +474,13 @@ struct Shared {
 pub struct Actors([Shared; MODELS.len()]);
 
 impl Actors {
-    /// What to add to a soldier who is one.
-    pub fn body(&self, kind: Kind) -> impl Bundle + use<> {
-        let actor = Actor { kind, ..default() };
+    /// What to add to a soldier who is one. Their number decides which look they have.
+    pub fn body(&self, kind: Kind, id: u32) -> impl Bundle + use<> {
+        let actor = Actor {
+            kind,
+            look: dice(id, LOOKING) as usize % kind.model().looks.len(),
+            ..default()
+        };
         (WorldAssetRoot(self.0[kind as usize].scene.clone()), actor)
     }
 }
@@ -431,6 +493,8 @@ struct Unread(Vec<Handle<Image>>);
 #[derive(Component, Default)]
 pub struct Actor {
     kind: Kind,
+    /// Which of the model's looks they have.
+    look: usize,
     parts: Option<Parts>,
     clip: Option<Clip>,
     /// Seconds since the clip began.
@@ -481,7 +545,9 @@ fn load(
         };
         Shared {
             scene: assets.load(GltfAssetLabel::Scene(0).from_asset(file)),
-            meshes: model.meshes.map(|pair| pair.map(mesh)),
+            looks: (model.looks.iter())
+                .map(|look| look.map(|pair| pair.map(mesh)))
+                .collect(),
             graph: graphs.add(graph),
             nodes,
             materials: model.fires.iter().map(|&fire| skins(fire)).collect(),
@@ -551,7 +617,7 @@ fn wake(
     let parts: Vec<Entity> = children.iter_descendants(ready.entity).collect();
     let player = parts.iter().copied().find(|&part| players.contains(part));
     let [near, far] = [0, 1].map(|i| {
-        let is_it = |&part: &Entity| meshes.get(part).is_ok_and(|m| m.0 == shared.meshes[0][i]);
+        let is_it = |&part: &Entity| meshes.get(part).is_ok_and(|m| m.0 == shared.looks[0][0][i]);
         parts.iter().copied().find(is_it)
     });
     let (Some(player), Some(near), Some(far)) = (player, near, far) else {
@@ -619,6 +685,9 @@ fn choose(
     drawn: &Drawn,
     speed: f32,
 ) -> Option<(Clip, f32)> {
+    if drawn.down && model.has(Clip::Down) {
+        return (clip != Some(Clip::Down)).then_some((Clip::Down, 0.0));
+    }
     let used = drawn.used.filter(|&(_, ago)| ago < NEWS);
     let used = used.and_then(|(effect, ago)| Some((gesture(effect)?, ago)));
     if let Some((cast, ago)) = used.filter(|&(cast, _)| model.has(cast) && clip != Some(cast)) {
@@ -790,8 +859,9 @@ fn show(
             visibility.set_if_neq(wanted);
             if last != Some(now) {
                 material.0 = shared.materials[now.0][i].clone();
-                if mesh.0 != shared.meshes[version][i] {
-                    mesh.0 = shared.meshes[version][i].clone();
+                let looks = &shared.looks[actor.look][version][i];
+                if mesh.0 != *looks {
+                    mesh.0 = looks.clone();
                 }
             }
         }
@@ -821,6 +891,7 @@ mod tests {
     const KINDS: [Kind; MODELS.len()] = [
         Kind::Fordlance,
         Kind::Fordwright,
+        Kind::Mossbound,
         Kind::Regent,
         Kind::Rootstag,
         Kind::Rootwright,
@@ -903,13 +974,8 @@ mod tests {
         let actors = app.world().resource::<Actors>();
         for shared in &actors.0 {
             assert!(assets.is_loaded(&shared.scene));
-            assert!(
-                shared
-                    .meshes
-                    .as_flattened()
-                    .iter()
-                    .all(|mesh| assets.is_loaded(mesh))
-            );
+            let mut meshes = shared.looks.iter().flatten().flatten();
+            assert!(meshes.all(|mesh| assets.is_loaded(mesh)));
         }
         let textures = &app.world().resource::<Unread>().0;
         assert!(textures.iter().all(|texture| assets.is_loaded(texture)));
@@ -956,10 +1022,17 @@ mod tests {
                 (false, true, "Armour"),
                 (true, true, "Both"),
             ] {
-                let gear = if kind == Kind::Fordlance { gear } else { "" };
-                let [near, far] = kind.model().meshes[version(Gear { weapon, armour })];
-                assert_eq!(named(near), format!("Near{gear}"));
-                assert_eq!(named(far), format!("Far{gear}"));
+                let (gear, looks): (_, &[_]) = match kind {
+                    Kind::Fordlance => (gear, &[""]),
+                    Kind::Mossbound => (gear, &["Bound", "Blind", "Crowned", "Veiled"]),
+                    _ => ("", &[""]),
+                };
+                assert_eq!(kind.model().looks.len(), looks.len());
+                for (look, name) in kind.model().looks.iter().zip(looks) {
+                    let [near, far] = look[version(Gear { weapon, armour })];
+                    assert_eq!(named(near), format!("{name}Near{gear}"));
+                    assert_eq!(named(far), format!("{name}Far{gear}"));
+                }
             }
         }
     }
@@ -976,7 +1049,7 @@ mod tests {
                 .filter_map(|child| nodes[index(child)]["mesh"].as_u64())
                 .map(|mesh| mesh as usize)
                 .collect();
-            let mut plain = kind.model().meshes[0];
+            let mut plain = kind.model().looks[0][0];
             shown.sort_unstable();
             plain.sort_unstable();
             assert_eq!(shown, plain, "{kind:?}");
@@ -1049,6 +1122,10 @@ mod tests {
                 Kind::Fordwright,
                 include_str!("../../../art/fordwright/rig.py"),
             ),
+            (
+                Kind::Mossbound,
+                include_str!("../../../art/mossbound/rig.py"),
+            ),
             (Kind::Regent, include_str!("../../../art/regent/rig.py")),
             (
                 Kind::Rootwright,
@@ -1059,11 +1136,18 @@ mod tests {
             let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
             assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
         }
-        let script = include_str!("../../../art/regent/rig.py");
-        for &(clip, length, lands) in Kind::Regent.model().blows {
-            let name = format!("{clip:?}").to_uppercase();
-            let line = format!("{name}, {name}_HIT = {length:?}, {lands:?}");
-            assert!(script.contains(&line), "the Regent's rig.py lacks: {line}");
+        for (kind, script) in [
+            (
+                Kind::Mossbound,
+                include_str!("../../../art/mossbound/rig.py"),
+            ),
+            (Kind::Regent, include_str!("../../../art/regent/rig.py")),
+        ] {
+            for &(clip, length, lands) in kind.model().blows {
+                let name = format!("{clip:?}").to_uppercase();
+                let line = format!("{name}, {name}_HIT = {length:?}, {lands:?}");
+                assert!(script.contains(&line), "{kind:?}'s rig.py lacks: {line}");
+            }
         }
     }
 
@@ -1071,14 +1155,15 @@ mod tests {
     fn far_away_has_under_half_the_triangles() {
         for kind in KINDS {
             let file = contents(kind);
-            for pair in kind.model().meshes {
+            for &pair in kind.model().looks.iter().flatten() {
                 let [near, far] = pair.map(|mesh| {
                     let indices = index(&file["meshes"][mesh]["primitives"][0]["indices"]);
                     file["accessors"][indices]["count"].as_u64().unwrap() / 3
                 });
                 assert!(far * 2 < near, "{kind:?}: {far} of {near}");
-                // There are only ever a few builders, and one of each hero.
+                // There are only ever a few builders, and one of each hero, but hundreds on foot.
                 let most = match kind {
+                    Kind::Mossbound => 4_000,
                     Kind::Regent => 16_000,
                     Kind::Fordwright | Kind::Rootwright => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,
@@ -1108,6 +1193,43 @@ mod tests {
                 assert_eq!(clip, blow);
                 assert!((lands - from - (lands - 0.05)).abs() < 1e-5);
             }
+        }
+    }
+
+    #[test]
+    fn someone_run_down_falls_and_gets_up() {
+        let model = Kind::Mossbound.model();
+        let mut under = drawn(1.0, Some(0.2));
+        under.down = true;
+        let choose = |clip, since, drawn: &Drawn| choose(model, Some(clip), since, 0, drawn, 0.0);
+        // Whatever they were doing, and only once.
+        for clip in [Clip::Idle, Clip::Run, Clip::Strike] {
+            assert_eq!(choose(clip, 0.1, &under), Some((Clip::Down, 0.0)));
+        }
+        assert_eq!(choose(Clip::Down, 0.5, &under), None);
+        // Back on their feet, they fight on.
+        let up = drawn(1.0, Some(0.6));
+        assert_eq!(choose(Clip::Down, 1.0, &up), Some((Clip::Ready, 0.0)));
+        // Those without the clip carry on.
+        let stag = Kind::Rootstag.model();
+        assert_ne!(
+            super::choose(stag, Some(Clip::Idle), 1.0, 0, &under, 0.0).map(|(clip, _)| clip),
+            Some(Clip::Down)
+        );
+    }
+
+    #[test]
+    fn a_battalion_has_every_look() {
+        let actors = Actors::default();
+        let mut world = World::new();
+        // Soldiers of a battalion have numbers in a row.
+        for first in [0, 20, 1_000] {
+            let mut seen = [0; 4];
+            for id in first..first + 20 {
+                let soldier = world.spawn(actors.body(Kind::Mossbound, id)).id();
+                seen[world.get::<Actor>(soldier).unwrap().look] += 1;
+            }
+            assert!(seen.iter().all(|&count| count >= 2), "{seen:?}");
         }
     }
 

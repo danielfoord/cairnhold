@@ -56,13 +56,13 @@ def foot(wood, prickle, s):
         d = smin(d, rod(p, (0, .05, -.055), (s * .01, .150, -.080), .075, .055, (1.5, 1, 1)), .03)
         return smax(d, sole + .003 - p[..., 2], .006)
 
-    carve((-.24, -.20, sole - .02), (.24, .30, .14), .0042, lambda p: shape(p) + .010 * groove(p * [1, .3, 1], 24, 3) - .012 * (noise(p, 12) - .5), wood, k=.05)
+    carve((-.24, -.20, sole - .02), (.24, .30, .14), .0055, lambda p: shape(p) + .010 * groove(p * [1, .3, 1], 24, 3) - .012 * (noise(p, 12) - .5), wood, k=.05)
     toes = []
     for x, long, r in ((-.082, .275, .035), (-.028, .335, .041), (.030, .325, .040), (.086, .255, .034)):
         tilt = x * 1.05 + s * .02
         flat = sole + r * .92
         line = [(x * .55, -.02, .070), (x * .80, .050, .010), (x + tilt * .30, .125, flat + .020), (x + tilt * .72, long * .68, flat), (x + tilt * .95 + pick(-.01, .01), long * .88, sole + r * .55), (x + tilt * 1.15 + pick(-.02, .02), long, sole + .004)]
-        wood.tube(line, r * np.array([.75, .95, 1.08, 1.0, 1.12, .96, .84, .60, .36, .08]), sides=20, step=.0045, ridge=.17, wobble=.018, k=pick(0, .3))
+        wood.tube(line, r * np.array([.75, .95, 1.08, 1.0, 1.12, .96, .84, .60, .36, .08]), sides=16, step=.006, ridge=.17, wobble=.018, k=pick(0, .3))
         for t, side, size in ((.45, -1, .050), (.62, 1, .060), (.80, -1, .042)):  # Thorns to both sides, that dig in.
             p = at(x + tilt * t * 1.05, long * t, flat + r * .25)
             spine(prickle, p + at(side * r * .55, 0, 0), at(side * .75, .75, .10), size * pick(.8, 1.2), .0088, bend=-.10, sides=9)
@@ -70,7 +70,7 @@ def foot(wood, prickle, s):
     for x in (-.050, .052):
         r = .034
         line = [(x * .7, -.03, .075), (x, -.080, .000), (x * 1.3, -.130, sole + r * 1.1), (x * 1.5, -.175, sole + r * .9)]
-        wood.tube(line, r * np.array([.8, 1., 1.1, 1.05, .75, .30]), sides=18, step=.0045, ridge=.15, wobble=.014, k=pick(0, .3))
+        wood.tube(line, r * np.array([.8, 1., 1.1, 1.05, .75, .30]), sides=16, step=.007, ridge=.15, wobble=.014, k=pick(0, .3))
     for z, lean in ((.030, .012), (.004, -.015)):
         wood.tube(around((0, -.002, z), (0, lean * 9, 1), (.118, .112), 1.15, 28, .03, pick(0, 6)), [.006, .013, .014, .013, .013, .005], sides=12, step=.004, k=pick(.5, .8))
     prickles(prickle, toes, 11, .018, .042)
@@ -87,7 +87,7 @@ def hand(wood, prickle, s):
         q = p - c
         return smax(d, STAKE + .002 - np.hypot(q[..., 1], q[..., 2]), .006)
 
-    carve((-.20, -.17, -.24), (.20, .13, .14), .0036, lambda p: shape(p) + .008 * groove(p * [1, 1, .3], 26, 3) - .010 * (noise(p, 14) - .5), wood, k=.05)
+    carve((-.20, -.17, -.24), (.20, .13, .14), .0046, lambda p: shape(p) + .008 * groove(p * [1, 1, .3], 26, 3) - .010 * (noise(p, 14) - .5), wood, k=.05)
     turn = lambda a, far: c + (out * np.cos(a)[:, None] + down * np.sin(a)[:, None]) * far[:, None]
     lines = []
     for x, r, long in ((-s * .068, .0315, 1.), (s * .004, .0340, 1.03), (s * .076, .0315, .96)):
@@ -95,7 +95,7 @@ def hand(wood, prickle, s):
         far = STAKE + r * np.interp(a, [-.75, -.1, .5, 1.6, 3.2], [1.3, 1.22, 1.06, 1.0, .98])
         p = turn(a, far) + at(1, 0, 0) * (x * np.interp(a, [-.75, .3, 3.2], [.80, 1.0, .94]))[:, None]
         size = r * np.interp(a, [-.75, -.2, .22, .60, 1.05, 1.50, 1.95, 2.35, 3.0, 3.3], [.90, 1.0, 1.20, .96, .92, 1.17, .94, .92, 1.08, .72])
-        wood.tube(p, size, sides=20, step=.0036, ridge=.13, wobble=.006, k=pick(.0, .3))
+        wood.tube(p, size, sides=18, step=.0046, ridge=.13, wobble=.006, k=pick(.0, .3))
         way = unit(p[-1] - p[-3])
         spine(prickle, p[-1] - way * .008, way + at(0, -.22, 0), .062, r * .56, bend=-.06, up=(0, 1, 0))
         d = unit(p[6] - c)
@@ -108,7 +108,7 @@ def hand(wood, prickle, s):
     far = STAKE + r * np.interp(a, [3.0, 4.6, 5.55], [.98, 1.02, 1.25])
     p = turn(a, far) + at(1, 0, 0) * (-s * np.interp(a, [3.0, 4.6, 5.6], [.150, .146, .110]))[:, None]
     p = np.vstack([at(-s * .030, -.010, -.010), at(-s * .070, -.024, .012), p])
-    wood.tube(p, r * np.array([.7, 1.0, 1.05, 1.18, .96, .92, 1.08, 1.12, .90, .66]), sides=20, step=.0036, ridge=.13, wobble=.006, k=pick(.0, .3))
+    wood.tube(p, r * np.array([.7, 1.0, 1.05, 1.18, .96, .92, 1.08, 1.12, .90, .66]), sides=18, step=.0046, ridge=.13, wobble=.006, k=pick(.0, .3))
     way = unit(p[-1] - p[-3])
     spine(prickle, p[-1] - way * .008, way, .058, r * .56, bend=.05)
     for z in (.040, .064):

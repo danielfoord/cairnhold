@@ -120,8 +120,8 @@ def flint():
     s = Shader("DarkFlint")
     pos, k = s.geometry("Position"), s.attr("k")
     cloud = s.noise(pos, 20, 6)
-    c = s.ramp(cloud, (.34, (.016, .018, .021)), (.52, (.046, .050, .056)), (.70, (.120, .125, .130)))
-    c = s.mix(s.ramp(k, (.0, .55), (.12, 0.)), c, (.230, .220, .200))
+    c = s.ramp(cloud, (.34, (.024, .027, .031)), (.52, (.042, .046, .051)), (.72, (.085, .088, .092)))
+    c = s.mix(s.ramp(k, (.0, .60), (.14, 0.)), c, (.210, .200, .180))
     s.set(Base_Color=c, Roughness=s.ramp(cloud, (.3, .20), (.7, .36)), IOR=1.55, Coat_Weight=.25, Coat_Roughness=.12)
     s.bump(s.noise(pos, 70, 3), .0014)
     return s.m
@@ -131,14 +131,14 @@ def ironbark():
     """Slabs of old bark, rust-brown so that they differ from the stems beneath. `k` is how far up a ridge it is."""
     s = Shader("ThornhedgeIronbark")
     pos, k = s.geometry("Position"), s.attr("k")
-    grain = s.noise(s.attr("flow"), 90, 8, (1, 1, .14), .66)
+    grain = s.noise(s.attr("flow"), 70, 9, (1, 1, .20), .72)
     broad = s.noise(pos, 13, 5)
     height = s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .50))
-    c = s.ramp(height, (.06, (.036, .009, .004)), (.28, (.058, .017, .008)), (.52, (.046, .023, .014)), (.80, (.080, .046, .030)), (1., (.150, .100, .070)))
+    c = s.ramp(height, (.06, (.030, .008, .004)), (.28, (.062, .020, .010)), (.52, (.038, .021, .014)), (.78, (.062, .039, .027)), (1., (.150, .108, .080)))
     c = s.mix(s.ramp(broad, (.55, 0.), (.70, .45)), c, (.105, .098, .080))
     spots = s.math("MULTIPLY", s.ramp(s.noise(pos, 48, 4), (.60, 0.), (.66, 1.)), s.ramp(s.noise(pos, 6, 3), (.55, 0.), (.63, .9)))
     c = s.mix(spots, c, (.520, .330, .040))
     c = s.mix(s.ramp(s.cavity(.03), (.2, .9), (.8, 0.)), c, (.010, .005, .003))
     s.set(Base_Color=c, Roughness=.80)
-    s.bump(s.math("ADD", grain, s.math("MULTIPLY", broad, .3)), .010)
+    s.bump(s.math("ADD", grain, s.math("MULTIPLY", broad, .3)), .020)
     return s.m

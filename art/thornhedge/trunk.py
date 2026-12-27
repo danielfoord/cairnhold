@@ -36,7 +36,7 @@ def weave(part):
         q = np.stack([np.sin(a) * .4, np.cos(a) * .4, p[..., 2] * .22], -1)
         return body(p) + .020 * groove(q, 14, 3) + .008 * groove(q + 5, 34, 3) - .020 * (noise(p, 7) - .5)
 
-    carve((-.72, -.56, -.26), (.72, .46, .92), .0080, rough, part, k=.05)
+    carve((-.72, -.56, -.26), (.72, .46, .92), .0100, rough, part, k=.05)
     lines = []
     n = 17
     for i in range(n):  # The stakes, from the waist up over the shoulders.

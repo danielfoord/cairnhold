@@ -10,7 +10,7 @@ from hedge import lay, prickles, spine
 from kit import TAU, carve, egg, noise, rng, rod, settle, smax, smin, spline, unit
 from shapes import SIDES, at, ball, groove, pick
 
-EYE = at(.066, .172, -.006)
+EYE = at(.064, .176, -.030)
 SIZE = 1.16  # How much larger it is than the numbers below.
 
 
@@ -26,7 +26,7 @@ def gap(p):
 
 
 def skull(wood):
-    carve((-.30, -.34, -.24), (.30, .42, .28), .0052, lambda p: smax(lump(p) + .008 * groove(p * [1, .3, 1], 22, 3), -gap(p), .012), wood, k=.02)
+    carve((-.30, -.34, -.24), (.30, .42, .28), .0062, lambda p: smax(lump(p) + .008 * groove(p * [1, .3, 1], 22, 3), -gap(p), .012), wood, k=.02)
     lines = []
     for i in range(34):  # From the brow back over the crown, and down into the shoulders.
         u = (i / 33 - .5) * 2 + rng.normal() * .06
@@ -91,7 +91,7 @@ def bars_of_thorn(prickle, wood, rows, across=()):
     thick, how far it leans. Each briar: how high at both ends."""
     front = lambda x: .345 - 1.5 * x * x
     for x, long, r, lean in rows:
-        spine(prickle, at(x, front(x), .085), at(lean, .06, -1), long, r, bend=.06, up=(0, 1, 0), sides=18, kink=.02)
+        spine(prickle, at(x, front(x), .085), at(lean, .06, -1), long, r, bend=.06, up=(0, 1, 0), sides=16, kink=.02, tip=.84)
     lines = []
     for n, (z0, z1) in enumerate(across):
         x = np.linspace(-.165, .165, 34)

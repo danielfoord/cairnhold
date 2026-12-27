@@ -58,14 +58,18 @@ def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
     m, foot = np.stack([np.cross(way, edge), edge, way]), np.array(foot, float)
     outline = lambda t: wide * np.interp(t, [0, .06, .16, .28, .45, .65, .82, .93, 1], [.50, .74, .96, 1., .90, .67, .40, .19, .02])
     scoops = []
-    n = int(16 + long * 50)
+    n = int(9 + long * 26)
     for face in (-1, 1):
-        for i in range(n):
-            t, s = (i + rng.random()) / n, pick(-1, 1)
-            s = np.sign(s) * abs(s) ** .30
-            half, big = outline(t), pick(.030, .080) * (long / .4) ** .5
-            here = thick * (1 - abs(s) ** 1.7)
-            scoops.append((face * (here + big - pick(.0016, .0042)), s * half, t * long, big))
+        for i in range(n):  # Wide flakes from both edges that meet at a ridge along the middle.
+            t, s = (i + rng.random()) / n * .93, (1 if i % 2 else -1) * pick(.30, .78)
+            half, big = outline(t), pick(.050, .085) * (long / .5) ** .5
+            here = thick * (1 - abs(s) ** 1.6) * (1 - .55 * t)
+            scoops.append((face * (here + big - pick(.22, .42) * thick * (1 - .7 * t)), s * half, t * long, big))
+        for i in range(n * 2):  # Small ones along the edges, that made it sharp.
+            t, s = (i + rng.random()) / n / 2 * .95, (1 if i % 2 else -1) * pick(.80, .98)
+            half, big = outline(t), pick(.014, .028)
+            here = thick * (1 - abs(s) ** 1.6) * (1 - .55 * t)
+            scoops.append((face * (here + big - pick(.0012, .0028)), s * half, t * long, big))
 
     def shape(p):
         q = (p - foot) @ m.T

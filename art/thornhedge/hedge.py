@@ -99,7 +99,7 @@ def bundle(part, core, n, r, turn, lift=.15, ends=(0, 1), stray=.10, k=(0., .35)
         th = first + i * TAU / n + rng.normal() * stray + turn * (t - .5) + sway * .9 * stray * 4
         p, out = core.on(t, th, thick * (lift + .7 * sway) + bulge * np.sin(np.pi * t))
         size = thick * np.array([.72, .95, 1.05, .94, 1.10, 1., 1.08, .94, .74]) * rng.uniform(.92, 1.08, 9)
-        part.tube(p, size, sides=18, step=.0065, ridge=.17, wobble=.022, k=pick(*k))
+        part.tube(p, size, sides=16, step=.008, ridge=.17, wobble=.022, k=pick(*k))
         lines.append((p, out, thick))
     return lines
 

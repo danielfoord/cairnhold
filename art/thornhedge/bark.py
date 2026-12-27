@@ -25,16 +25,17 @@ def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07,
         q = np.stack([u + sway, z * .30, 0 * u], -1) + seed
         deep = np.maximum(groove(q, 13, 3.4), .7 * groove(q + 11, 21, 5))
         cross = groove(np.stack([u * .5, z, 0 * u], -1) + seed + 9, 15, 7) * np.clip((noise(q + 5, 16) - .42) * 9, 0, 1)
-        return np.clip(1 - np.maximum(deep, cross * .8), 0, 1)
+        fine = groove(np.stack([u + sway, z * .16, 0 * u], -1) + seed + 3, 48, 2.6)
+        return np.clip(1 - np.maximum(deep, cross * .8) - .30 * fine, 0, 1)
 
     def shape(p):
         u, h, z = local(p)
         line = lambda x, f: noise(np.stack([x, 0 * x, 0 * x], -1) + seed, f) - .5
-        half = wide * (1 + (taper - 1) * np.clip(z / long, 0, 1)) * (1 + .16 * line(z + np.sign(u) * 3, 9) + .05 * line(z + np.sign(u) * 3, 40))
-        ragged = jag * line(u, 24) + jag * .5 * line(u + 7, 60)  # Broken off across the grain, in splinters.
+        half = wide * (1 + (taper - 1) * np.clip(z / long, 0, 1)) * (1 + .16 * line(z + np.sign(u) * 3, 9) + .10 * line(z + np.sign(u) * 3, 38))
+        ragged = jag * line(u, 24) + jag * .8 * line(u + 7, 58) + jag * .5 * line(u + 3, 120)  # Broken off across the grain, in splinters.
         ends = np.maximum(z - long - ragged * 1.4, -z + ragged * .7)
-        top = h - thick * (.42 + .58 * ridges(u, z)) - .004 * (noise(np.stack([u, z * .3, 0 * u], -1) + seed, 70) - .5)
-        return smax(smax(np.maximum(top * .7, -h - .003), np.abs(u) - half, .008), ends * .8, .005)
+        top = h - thick * (.42 + .58 * ridges(u, z)) - .009 * (noise(np.stack([u, z * .45, 0 * u], -1) + seed, 34) - .5) - .005 * (noise(np.stack([u, z * .3, 0 * u], -1) + seed, 85) - .5)
+        return smax(smax(np.maximum(top * .7, -h - .003), np.abs(u) - half, .003), ends * .8, .002)
 
     far = np.hypot(wide, long * .5) + abs(hollow) * long + .05
     middle = foot + way * long * .5 + out * hollow * long * .3

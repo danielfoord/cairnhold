@@ -139,8 +139,7 @@ def shown_under(some, cover, may):
     """Which triangles can still be seen under a cape or a cuirass. Those far under it can't. `may`
     says which shapes may be left out, and up to how far ahead on their left and right side.
 
-    What the plates on the arms hide stays, because they lift with the arms. Behind the neck no
-    scales show between the cape and the collar."""
+    What the plates on the arms hide stays, because they lift with the arms."""
     tree = BVHTree.FromPolygons(some[cover]["v"].tolist(), some[cover]["t"].tolist())
     i = np.arange(90) + .5
     up, turn = 1 - 2 * i / 90, np.pi * (1 + 5 ** .5) * i
@@ -152,12 +151,13 @@ def shown_under(some, cover, may):
             if corners[:, 1].max() > may.get(name, (-9, -9))[int(corners[:, 0].mean() > 0)]:
                 continue
             n = unit(np.cross(corners[1] - corners[0], corners[2] - corners[0]))
-            # On the back of the side where the pike is, the cape never lifts: straight out is enough.
-            free, wide = 0, .75 if cover == "Cape" and corners[:, 0].mean() > 0 and corners[:, 1].max() < .03 else .15
+            free = 0
             for spot in (corners.mean(0), *(corners * .7 + corners.mean(0) * .3)):
-                open_ = ways[ways @ n > wide]
+                open_ = ways[ways @ n > .15]
                 free = max(free, np.mean([tree.ray_cast(Vector(spot + n * .001), Vector(w), .35)[0] is None for w in open_]))
-            only[name][k] = free > .08 and not (cover == "Cape" and name == "ShoulderScales" and corners[:, 1].max() < .03)
+            # Behind the neck, and on the back where the pike is, the cape never lifts.
+            back = cover == "Cape" and corners[:, 1].max() < .05 and (name == "ShoulderScales" or .02 < corners[:, 0].mean() < .26 and corners[:, 2].min() > 1.08)
+            only[name][k] = free > .08 and not back
     return only
 
 
@@ -438,7 +438,7 @@ for layer in bpy.context.view_layer.layer_collection.children:
     layer.exclude = False
 near, far = (by_name(cached("shapes" + name, lambda: shapes(name == "Far"))) for name in ("Near", "Far"))
 EVERY = (9, 9)
-CLOAKED = {"Scales": (-.06, .03), "ShoulderScales": EVERY, "ArmScalesRight": EVERY}  # In front of the enemy the left arm lifts the cape off that side.
+CLOAKED = {"Scales": (-.06, .05), "ShoulderScales": EVERY, "ArmScalesRight": EVERY}  # In front of the enemy the left arm lifts the cape off that side.
 seen = cached("seen", lambda: {f"{size}{kind}/{n}": x for size, some, kind, cover, may in (
     ("Near", near, "Plate", "Cuirass", {"Scales": EVERY, "ShoulderScales": EVERY}), ("Near", near, "Cape", "Cape", CLOAKED), ("Far", far, "Cape", "Cape", CLOAKED))
     for n, x in shown_under(some, cover, may).items()})

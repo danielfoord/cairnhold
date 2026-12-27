@@ -1,7 +1,7 @@
 //! What a match is started with, and how one gives way to the next without closing the
 //! game.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy::{
     ecs::{schedule::ScheduleLabel, system::SystemParam},
@@ -10,12 +10,15 @@ use bevy::{
 };
 use cairnhold_ai::{Ai, Skill};
 use cairnhold_sim::{Faction, HouseRules, Map, Place, PlayerId, Sim};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Match, Opponents,
     loading::{self, Loading},
     look::Style,
     options::Options,
+    records::{self, Course, Feed, Tape},
+    saving,
     settings::Settings,
 };
 
@@ -23,7 +26,7 @@ use crate::{
 const LAND: u64 = 0;
 
 /// What was chosen for a match.
-#[derive(Resource, Clone, Debug, PartialEq)]
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terms {
     pub side: Faction,
     pub enemy: Faction,
@@ -159,6 +162,70 @@ pub fn new_seed() -> u64 {
     now.map_or(0, |now| now.as_nanos() as u64)
 }
 
+/// A match that is played again up to where it was left, and to which tick.
+#[derive(Resource)]
+pub struct CatchUp(u64);
+
+impl CatchUp {
+    /// How far a match has come, from 0 to 1.
+    pub fn share(&self, sim: &Sim) -> f32 {
+        sim.tick() as f32 / self.0.max(1) as f32
+    }
+}
+
+/// How long to play on before the message is drawn again.
+const SLICE: Duration = Duration::from_millis(40);
+
+/// Goes on with a match from where it was left.
+pub fn resume(world: &mut World, terms: Terms, seed: u64, course: Course, ticks: u64) {
+    begin(world, terms, seed);
+    world.insert_resource(Feed::new(course));
+    world.insert_resource(CatchUp(ticks));
+}
+
+/// Plays on for a moment towards where the match was left. Returns whether it is there.
+pub fn catch_up(world: &mut World) -> bool {
+    let Some(CatchUp(until)) = world.remove_resource() else {
+        return true;
+    };
+    let start = Instant::now();
+    let sim = &mut world.remove_resource::<Match>();
+    let opponents = &mut world.remove_resource::<Opponents>();
+    let tape = &mut world.remove_resource::<Tape>();
+    let feed = &mut world.remove_resource::<Feed>();
+    let mut is_there = true;
+    if let (Some(sim), Some(opponents), Some(tape), Some(feed)) =
+        (&mut *sim, &mut *opponents, &mut *tape, &mut *feed)
+    {
+        while sim.0.tick() < until && sim.0.ending().is_none() {
+            if start.elapsed() > SLICE {
+                is_there = false;
+                break;
+            }
+            records::step(&mut sim.0, &mut opponents.0, tape, Some(feed));
+        }
+        if is_there && let Some(tick) = feed.strayed {
+            error!("the match went another way than it did, from tick {tick}");
+        }
+    }
+    fn put<T: Resource>(world: &mut World, back: &mut Option<T>) {
+        if let Some(back) = back.take() {
+            world.insert_resource(back);
+        }
+    }
+    put(world, sim);
+    put(world, opponents);
+    put(world, tape);
+    if is_there {
+        // The camera and the rest start from how the match is now.
+        world.run_schedule(SetUp);
+    } else {
+        put(world, feed);
+        world.insert_resource(CatchUp(until));
+    }
+    is_there
+}
+
 /// Starts a match in place of the last one, if there was one.
 pub fn begin(world: &mut World, terms: Terms, seed: u64) {
     leave(world);
@@ -167,14 +234,23 @@ pub fn begin(world: &mut World, terms: Terms, seed: u64) {
     world.insert_resource(Opponents(vec![Ai::new(PlayerId(1), terms.skill)]));
     world.insert_resource(Style(terms.side));
     world.insert_resource(terms);
+    world.insert_resource(Tape::new(seed));
     world.run_schedule(SetUp);
     // New trees and grass have to follow them too.
     world.resource_mut::<Settings>().set_changed();
     loading::start(world);
 }
 
-/// Takes everything away that belongs to the match.
+/// Takes everything away that belongs to the match. It is saved first, if it isn't over.
 pub fn leave(world: &mut World) {
+    if *world.resource::<Loading>() == Loading::Done
+        && let Err(error) = world.run_system_cached(saving::autosave)
+    {
+        error!("can't save the match: {error}");
+    }
+    world.remove_resource::<Tape>();
+    world.remove_resource::<Feed>();
+    world.remove_resource::<CatchUp>();
     world.insert_resource(Loading::Title);
     type Drawn = Or<(With<Transform>, With<Node>)>;
     let mut roots = world.query_filtered::<Entity, (Drawn, Without<ChildOf>, Without<Lasting>)>();

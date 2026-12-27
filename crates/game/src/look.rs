@@ -57,11 +57,13 @@ pub enum Skin {
     Chosen,
     /// The one button to notice.
     Main,
+    /// For what can't be undone.
+    Danger,
 }
 
 impl Skin {
     #[cfg(test)]
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Slab,
         Self::SlabOf(Faction::HollowCourt),
         Self::RimOf(Faction::HollowCourt),
@@ -69,6 +71,7 @@ impl Skin {
         Self::Stone,
         Self::Chosen,
         Self::Main,
+        Self::Danger,
     ];
 
     /// The picture's name, how many of its pixels a corner takes, and how large the
@@ -81,6 +84,7 @@ impl Skin {
             Self::Stone => ("stone-dark", 32.0, 9.0),
             Self::Chosen => ("stone-teal", 32.0, 9.0),
             Self::Main => ("stone-fire", 32.0, 9.0),
+            Self::Danger => ("stone-red", 32.0, 9.0),
         }
     }
 
@@ -88,7 +92,7 @@ impl Skin {
         let side = match self {
             Self::Slab | Self::Tip => ending(style),
             Self::SlabOf(side) | Self::RimOf(side) => ending(Some(&Style(side))),
-            Self::Stone | Self::Chosen | Self::Main => "",
+            Self::Stone | Self::Chosen | Self::Main | Self::Danger => "",
         };
         format!("interface/{}{side}.png", self.picture().0)
     }
@@ -297,7 +301,8 @@ fn change_style(style: Option<Res<Style>>, skins: Query<(Entity, &Skin)>, mut co
     if style.is_some_and(|style| style.is_changed()) {
         for (part, skin) in &skins {
             if matches!(skin, Skin::Slab | Skin::Tip) {
-                commands.entity(part).insert(*skin);
+                // The page it is on may close in this same frame.
+                commands.entity(part).try_insert(*skin);
             }
         }
     }

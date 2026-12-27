@@ -225,6 +225,12 @@ impl Sim {
         self.commands.push(tick.max(self.tick + 1), player, command);
     }
 
+    /// What a player has ordered for the next tick so far. To give the same orders in
+    /// another match with the same seed is to play the same match.
+    pub fn given(&self, player: PlayerId) -> &[Command] {
+        self.commands.due(self.tick + 1, player)
+    }
+
     /// Advances the match by one tick.
     pub fn step(&mut self) {
         self.tick += 1;

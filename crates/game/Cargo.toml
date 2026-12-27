@@ -12,6 +12,7 @@ workspace = true
 bevy.workspace = true
 cairnhold-ai.workspace = true
 cairnhold-sim.workspace = true
+jiff.workspace = true
 ron.workspace = true
 serde.workspace = true
 

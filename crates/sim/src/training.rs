@@ -1,5 +1,7 @@
 //! Training battalions: queues, refunds and rally points.
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     BattalionId, Building, BuildingId, CommandPoints, Destination, Fx, PlayerId, Sim,
     TICKS_PER_SECOND, Vec2,
@@ -24,7 +26,7 @@ pub struct Training {
 }
 
 /// Where new battalions go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Rally {
     To(Vec2),
     /// Wherever this battalion is by then.

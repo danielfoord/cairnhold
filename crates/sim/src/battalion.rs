@@ -1,14 +1,15 @@
 //! Battalions: the units a player commands, made of soldiers in formation.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use std::collections::{BTreeMap, BTreeSet};
+use serde::{Deserialize, Serialize};
 
 use crate::path::{FlowField, line_is_clear};
 use crate::upgrades::Fitting;
 use crate::{BattalionStats, BuildingId, Fx, Led, Passage, PlayerId, TICKS_PER_SECOND, Vec2};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BattalionId(pub u32);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -48,7 +49,7 @@ pub(crate) struct Aimed {
 }
 
 /// How a battalion reacts to enemies when it has no orders.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Stance {
     /// Stays where it is, and fights only what comes to it.
     Hold,
@@ -60,7 +61,7 @@ pub enum Stance {
 }
 
 /// Where a battalion has been told to go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Destination {
     pub at: Vec2,
     /// Direction to face on arrival. Without one, it keeps facing the way it walked.

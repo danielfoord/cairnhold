@@ -14,7 +14,11 @@ use bevy::{
     render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache},
 };
 
-use crate::look::{FAINT, Picture, WORK, gauge, label};
+use crate::{
+    Match,
+    look::{FAINT, Picture, WORK, gauge, label},
+    matches::{self, CatchUp},
+};
 
 /// Makes everything that is drawn. Runs once, after the message has appeared.
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
@@ -163,11 +167,12 @@ fn show_message(mut commands: Commands) {
 }
 
 /// How much is done. Making the world is one step, as nothing is drawn during it.
-fn done(loading: &Loading, settled: usize, files: usize) -> f32 {
+/// `played` is how far a saved match has come again.
+fn done(loading: &Loading, played: f32, settled: usize, files: usize) -> f32 {
     match loading {
         Loading::Title => 0.0,
-        Loading::Message => 0.05,
-        Loading::Shaders => 0.2 + 0.7 * settled as f32 / files.max(1) as f32,
+        Loading::Message => 0.05 + 0.6 * played,
+        Loading::Shaders => 0.7 + 0.25 * settled as f32 / files.max(1) as f32,
         Loading::Done => 1.0,
     }
 }
@@ -175,12 +180,17 @@ fn done(loading: &Loading, settled: usize, files: usize) -> f32 {
 fn fill_bar(
     loading: Res<Loading>,
     awaited: Res<Awaited>,
+    current: Option<Res<Match>>,
+    catch_up: Option<Res<CatchUp>>,
     assets: Option<Res<AssetServer>>,
     mut bar: Query<&mut Node, With<Filled>>,
 ) {
     let settled = assets.map_or(0, |assets| awaited.settled(&assets));
+    let played = current
+        .zip(catch_up)
+        .map_or(0.0, |(current, catch_up)| catch_up.share(&current.0));
     for mut bar in &mut bar {
-        let wanted = percent(done(&loading, settled, awaited.0.len()) * 100.0);
+        let wanted = percent(done(&loading, played, settled, awaited.0.len()) * 100.0);
         if bar.width != wanted {
             bar.width = wanted;
         }
@@ -216,6 +226,11 @@ fn load(world: &mut World, mut frames: Local<u32>) {
         // The message has its own shaders. Making the world blocks, so the
         // message must be on the screen before it.
         Loading::Message => {
+            if !matches::catch_up(world) {
+                // On with it in the next frame.
+                *frames = READY_FRAMES;
+                return;
+            }
             world.run_schedule(MakeWorld);
             world.insert_resource(Loading::Shaders);
         }
@@ -231,15 +246,17 @@ mod tests {
     #[test]
     fn the_bar_never_goes_back() {
         let steps = [
-            done(&Loading::Message, 0, 0),
-            done(&Loading::Shaders, 0, 40),
-            done(&Loading::Shaders, 20, 40),
-            done(&Loading::Shaders, 40, 40),
-            done(&Loading::Done, 40, 40),
+            done(&Loading::Message, 0.0, 0, 0),
+            done(&Loading::Message, 0.5, 0, 0),
+            done(&Loading::Message, 1.0, 0, 0),
+            done(&Loading::Shaders, 0.0, 0, 40),
+            done(&Loading::Shaders, 0.0, 20, 40),
+            done(&Loading::Shaders, 0.0, 40, 40),
+            done(&Loading::Done, 0.0, 40, 40),
         ];
         assert!(steps.is_sorted(), "{steps:?}");
-        assert_eq!(steps[4], 1.0);
-        assert!(done(&Loading::Shaders, 0, 0).is_finite());
+        assert_eq!(steps[6], 1.0);
+        assert!(done(&Loading::Shaders, 0.0, 0, 0).is_finite());
     }
 
     #[test]

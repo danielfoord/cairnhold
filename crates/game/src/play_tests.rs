@@ -4,7 +4,8 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::{Key, KeyboardInput, NativeKey},
-        mouse::MouseButtonInput,
+        mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+        touch::TouchPhase,
     },
     prelude::*,
     render::{
@@ -25,13 +26,16 @@ use crate::{
     camera::{CameraPlugin, Goal},
     ending::{self, EndingPlugin},
     hud::{HudPlugin, Measure, Middle, Name, SMALLEST, Solid, TipBox},
+    library::{self, LibraryPlugin},
     loading::{self, Loading, MakeWorld},
     look::{LookPlugin, Picture},
-    matches::{MatchesPlugin, Terms},
+    matches::{self, MatchesPlugin, Terms},
     menu::{self, Menu, MenuPlugin, Page},
     minimap::{MinimapPlugin, Surface},
     pages::{self, PagesPlugin},
     powers::{Act, Aiming, PowerButton, PowersPlugin, Toggle},
+    records::{AUTOSAVE, Kind, Tape, tests::Folder},
+    saving::SavingPlugin,
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
     soldiers::Drawn,
@@ -72,6 +76,7 @@ impl Game {
                     settings: Settings::default(),
                 },
                 (LookPlugin, MatchesPlugin, PagesPlugin),
+                (SavingPlugin, LibraryPlugin),
                 BuildingsPlugin { placing: None },
                 CameraPlugin { start: None },
                 SelectionPlugin {
@@ -149,7 +154,12 @@ impl Game {
             world.write_message(input);
             self.wait();
         }
-        self.0.world_mut().resource_mut::<Match>().0.step();
+        let world = self.0.world_mut();
+        if world.contains_resource::<Tape>() {
+            world.run_system_cached(crate::step_match).unwrap();
+        } else {
+            world.resource_mut::<Match>().0.step();
+        }
         self.wait();
     }
 
@@ -196,19 +206,48 @@ impl Game {
     }
 
     fn hit(&mut self, key: KeyCode) {
+        self.strike(key, Key::Unidentified(NativeKey::Unidentified));
+    }
+
+    fn write(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.strike(KeyCode::F24, Key::Character(letter.to_string().into()));
+        }
+    }
+
+    fn strike(&mut self, key: KeyCode, logical_key: Key) {
         let (window, _) = self.window();
         for state in [ButtonState::Pressed, ButtonState::Released] {
             let input = KeyboardInput {
                 key_code: key,
-                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                logical_key: logical_key.clone(),
                 state,
-                text: None,
+                text: match &logical_key {
+                    Key::Character(letter) if state == ButtonState::Pressed => Some(letter.clone()),
+                    _ => None,
+                },
                 repeat: false,
                 window,
             };
             self.0.world_mut().write_message(input);
             self.0.update();
         }
+        self.wait();
+    }
+
+    fn scroll(&mut self, at: Vec2, lines: f32) {
+        self.point(at);
+        let (window, _) = self.window();
+        let turned = MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y: lines,
+            window,
+            phase: TouchPhase::Moved,
+        };
+        let world = self.0.world_mut();
+        world.write_message(WindowEvent::from(turned));
+        world.write_message(turned);
         self.wait();
     }
 
@@ -231,6 +270,7 @@ impl Game {
     /// Goes on until the match that was just started can be played.
     fn load(&mut self) {
         assert_eq!(*self.0.world().resource::<Loading>(), Loading::Message);
+        while !matches::catch_up(self.0.world_mut()) {}
         self.0.world_mut().run_schedule(MakeWorld);
         loading::finish(self.0.world_mut());
         self.wait();
@@ -917,4 +957,187 @@ fn escape_ends_what_is_done_before_it_opens_the_menu() {
     game.hit(KeyCode::Escape);
     assert_eq!(game.page(), Page::None);
     assert!(!game.0.world().resource::<Selection>().is_empty());
+}
+
+/// Plays on as the game does, with a tape. The player's army marches about.
+fn play_on(game: &mut Game, ticks: u32) {
+    for tick in 0..ticks {
+        let world = game.0.world_mut();
+        if tick % 40 == 0 {
+            let sim = &mut world.resource_mut::<Match>().0;
+            let own = sim.battalions().iter().filter(|b| b.owner() == PLAYER);
+            let battalions = own.map(|b| b.id()).collect();
+            let at = cairnhold_sim::Vec2::from_ints(90 + tick as i32 % 70, 110);
+            let to = cairnhold_sim::Destination { at, facing: None };
+            sim.order(PLAYER, cairnhold_sim::Command::Move { battalions, to });
+        }
+        world.run_system_cached(crate::step_match).unwrap();
+    }
+}
+
+fn words(game: &mut Game) -> Vec<String> {
+    let texts = game.places::<Text>();
+    let world = game.0.world();
+    let text = |(text, _): &(Entity, Rect)| world.get::<Text>(*text).unwrap().0.clone();
+    texts.iter().map(text).collect()
+}
+
+/// In a match that has gone on for a while, with a folder for saves.
+fn saved_game(folder: &Folder, size: Vec2) -> Game {
+    let mut game = Game::new(Sim::new(0), size);
+    game.0.insert_resource(folder.shelf());
+    matches::begin(game.0.world_mut(), Terms::default(), 5);
+    game.load();
+    play_on(&mut game, 300);
+    game
+}
+
+#[test]
+fn a_match_that_is_left_can_be_continued() {
+    let folder = Folder::new("continue");
+    let mut game = saved_game(&folder, SMALLEST);
+    game.press(&pages::Action::Go(Page::Pause));
+    check_buttons::<pages::Action>(&mut game, "pause");
+    let (tick, now) = (game.sim().tick(), game.sim().state_hash());
+    game.press(&pages::Action::Go(Page::Title));
+    let saves = folder.shelf().list(Kind::Save);
+    assert_eq!(saves.len(), 1);
+    assert_eq!(saves[0].about.name, AUTOSAVE);
+    assert_eq!(saves[0].about.ticks, tick);
+
+    game.turn_page();
+    check_buttons::<pages::Action>(&mut game, "title");
+    check_buttons::<library::Action>(&mut game, "title");
+    game.press(&library::Action::Continue);
+    assert_eq!(game.page(), Page::None);
+    game.load();
+    assert_eq!(game.sim().tick(), tick);
+    assert_eq!(game.sim().state_hash(), now, "it goes on as it was");
+
+    // Once it is over, there is nothing to continue.
+    let sim = &mut game.0.world_mut().resource_mut::<Match>().0;
+    sim.order(PlayerId(1), cairnhold_sim::Command::Surrender);
+    play_on(&mut game, 1);
+    game.wait();
+    assert_eq!(folder.shelf().list(Kind::Save), []);
+    matches::leave(game.0.world_mut());
+    assert_eq!(folder.shelf().list(Kind::Save), [], "a match that is over");
+}
+
+#[test]
+fn a_match_is_saved_under_a_name() {
+    let folder = Folder::new("save");
+    for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
+        let mut game = saved_game(&folder, size);
+        let names = || {
+            let saves = folder.shelf().list(Kind::Save);
+            let mut names: Vec<_> = saves.into_iter().map(|save| save.about.name).collect();
+            names.sort();
+            names
+        };
+        game.press(&pages::Action::Go(Page::Pause));
+        game.press(&pages::Action::Go(Page::Save));
+        game.write("My");
+        game.write(" save");
+        check_buttons::<library::Action>(&mut game, "save");
+        game.press(&library::Action::Save);
+        assert_eq!(game.page(), Page::Pause);
+        assert_eq!(
+            names(),
+            ["My save"],
+            "typing replaces the name that is offered"
+        );
+        assert!(words(&mut game).contains(&"Saved as My save.".into()));
+
+        game.press(&pages::Action::Go(Page::Save));
+        assert!(!words(&mut game).contains(&"Replace".into()));
+        game.press(&library::Action::Over(0));
+        assert!(words(&mut game).contains(&"Replace".into()));
+        check_buttons::<library::Action>(&mut game, "save over");
+        game.hit(KeyCode::Enter);
+        assert_eq!(names(), ["My save"], "it is replaced");
+
+        game.press(&pages::Action::Go(Page::Save));
+        game.write("Second");
+        game.hit(KeyCode::Escape);
+        assert_eq!(game.page(), Page::Pause);
+        assert_eq!(names(), ["My save"], "Escape saves nothing");
+    }
+}
+
+#[test]
+fn saves_are_looked_through_loaded_and_deleted() {
+    let folder = Folder::new("load");
+    for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
+        let mut game = saved_game(&folder, size);
+        let shelf = folder.shelf();
+        let ticks = game.sim().tick();
+        let state = game.sim().state_hash();
+        for name in 0..9 {
+            let name = format!("Save {name}");
+            let saved = game.0.world_mut().run_system_cached_with(
+                |In(name): In<String>, mut keeper: crate::saving::Keeper| keeper.save(&name),
+                name,
+            );
+            saved.unwrap().unwrap();
+        }
+        let old = shelf.list(Kind::Save).pop().unwrap();
+        let text = std::fs::read_to_string(&old.file).unwrap();
+        let version = format!("version:\"{}\"", crate::records::VERSION);
+        std::fs::write(&old.file, text.replace(&version, "version:\"0.0.9\"")).unwrap();
+
+        game.press(&pages::Action::Go(Page::Pause));
+        game.press(&pages::Action::Go(Page::Load));
+        game.turn_page();
+        check_buttons::<library::Action>(&mut game, "load");
+        assert!(words(&mut game).contains(&"0:15".into()));
+
+        // The last ones are further down.
+        let entries = shelf.list(Kind::Save);
+        let last = entries.len() - 1;
+        let window = Rect::from_corners(Vec2::ZERO, size);
+        let (mut rows, mut scrolled) = (game.places::<library::Action>(), 0);
+        let is_last = |game: &Game, row: &(Entity, Rect)| {
+            let action = game.0.world().get::<library::Action>(row.0);
+            action == Some(&library::Action::Pick(last))
+        };
+        while let Some(row) = rows.iter().find(|row| is_last(&game, row))
+            && row.1.max.y > window.max.y * 0.96
+        {
+            assert!(scrolled < 100, "it doesn't scroll");
+            scrolled += 1;
+            game.scroll(rows[0].1.center().with_y(size.y / 2.0), -1.0);
+            rows = game.places::<library::Action>();
+        }
+        assert!(scrolled > 0);
+        game.press(&library::Action::Pick(last));
+        let shown = words(&mut game);
+        assert!(shown.iter().any(|text| text.starts_with("Can't be opened")));
+        let opens = |game: &mut Game| {
+            let buttons = game.places::<library::Action>();
+            let world = game.0.world();
+            let action = |button: &(Entity, Rect)| *world.get::<library::Action>(button.0).unwrap();
+            buttons
+                .iter()
+                .map(action)
+                .any(|a| a == library::Action::Open)
+        };
+        assert!(!opens(&mut game), "from another version");
+
+        game.press(&library::Action::Delete);
+        check_buttons::<library::Action>(&mut game, "delete");
+        game.press(&library::Action::KeepIt);
+        assert_eq!(shelf.list(Kind::Save).len(), entries.len());
+        game.press(&library::Action::Delete);
+        game.press(&library::Action::DeleteForGood);
+        assert_eq!(shelf.list(Kind::Save), entries[..last]);
+        assert!(opens(&mut game), "the next one is chosen");
+
+        game.press(&library::Action::Open);
+        game.load();
+        assert_eq!((game.sim().tick(), game.sim().state_hash()), (ticks, state));
+        for entry in shelf.list(Kind::Save) {
+            shelf.remove(&entry).unwrap();
+        }
+    }
 }

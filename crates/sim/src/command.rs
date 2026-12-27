@@ -2,13 +2,15 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{BattalionId, BuildingId, Cell, Destination, Rally, Site, Stance, Vec2};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PlayerId(pub u8);
 
 /// Everything a player can do to a match.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Command {
     /// Give up. The player's later commands are ignored.
     Surrender,
@@ -112,6 +114,11 @@ impl CommandQueue {
             .entry((tick, player))
             .or_default()
             .push(command);
+    }
+
+    /// The commands of a player that are due on `tick`, in the order they were given.
+    pub fn due(&self, tick: u64, player: PlayerId) -> &[Command] {
+        self.waiting.get(&(tick, player)).map_or(&[], Vec::as_slice)
     }
 
     /// Removes and returns the commands due at or before `tick`.

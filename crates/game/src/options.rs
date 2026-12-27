@@ -9,7 +9,7 @@ use cairnhold_ai::Skill;
 use cairnhold_sim::{Faction, HouseRules, Place};
 
 pub const USAGE: &str = "\
-usage: cairnhold-game [--title] [--screenshot FILE.png [--interface] [--click X,Y]... [--point X,Y]] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--loading] [--ending] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--side valemark|court] [--morale] [--floods]
+usage: cairnhold-game [--title] [--screenshot FILE.png [--interface] [--click X,Y]... [--point X,Y]] [--view EAST,NORTH,DISTANCE,TURN] [--select-all] [--bench] [--quality low|medium|high] [--settings] [--loading] [--ending] [--fight] [--build KIND] [--town] [--select KIND] [--upgraded] [--reveal] [--skip SECONDS] [--size WIDTHxHEIGHT] [--level easy|medium|hard] [--map valley|highland] [--side valemark|court] [--morale] [--floods] [--records FOLDER]
 
 Opens the title screen. With any option about a match, that match starts at once.
 
@@ -37,7 +37,8 @@ Opens the title screen. With any option about a match, that match starts at once
   --map         where the match is played. The valley if left out
   --side        whom you play, except with --fight, --town and --upgraded. The Valemark if left out
   --morale      battalions who lose too many run away for a while
-  --floods      the river floods and freezes";
+  --floods      the river floods and freezes
+  --records     keep saved matches in this folder, instead of with the settings";
 
 /// Where the camera starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +75,7 @@ pub struct Options {
     pub place: Option<Place>,
     pub side: Option<Faction>,
     pub rules: HouseRules,
+    pub records: Option<PathBuf>,
 }
 
 impl Options {
@@ -90,6 +92,7 @@ impl Options {
             size: self.size,
             quality: self.quality,
             settings: self.settings,
+            records: self.records.clone(),
             ..Self::default()
         };
         self.title || *self == others
@@ -126,6 +129,7 @@ impl Options {
                 "--morale" => options.rules.morale = true,
                 "--floods" => options.rules.floods = true,
                 "--town" => options.town = true,
+                "--records" => options.records = Some(value()?.into()),
                 "--select" => options.select = Some(value()?),
                 "--level" => {
                     let name = value()?;

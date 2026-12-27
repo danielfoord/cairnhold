@@ -120,9 +120,8 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 9] = [
+const LOOKS: [Look; 8] = [
     (Faction::Valemark, Role::Hero),
-    (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
     (Faction::HollowCourt, Role::Pike),
@@ -135,6 +134,7 @@ const LOOKS: [Look; 9] = [
 /// The model file that has them, if there is one.
 fn modelled(look: Look) -> Option<Kind> {
     match look {
+        (Faction::Valemark, Role::Foot) => Some(Kind::Bridgeward),
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
         (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
@@ -148,7 +148,9 @@ fn modelled(look: Look) -> Option<Kind> {
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (_, Role::Rider | Role::Builder) | (Faction::HollowCourt, Role::Hero | Role::Foot) => {
+        (_, Role::Rider | Role::Builder)
+        | (Faction::Valemark, Role::Foot)
+        | (Faction::HollowCourt, Role::Hero | Role::Foot) => {
             unreachable!("they come from model files")
         }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
@@ -611,7 +613,7 @@ fn reaver(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     f.build()
 }
 
-/// The Valemark on foot, in teal and ivory. Swordsmen have a crest, plated shoulders
+/// The Valemark on foot, in teal and ivory. Heroes have a crest, plated shoulders
 /// and a great round shield, pikemen a wide-brimmed helmet and a leaf-shaped one, and
 /// archers a hood and a bow as tall as they are.
 fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
@@ -845,7 +847,7 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         f.limb(points[1], points[2], [0.040, 0.070], ivory);
         f.blob(points[2], Vec3::splat(0.074), none, brass);
     }
-    if matches!(role, Role::Foot | Role::Hero) {
+    if role == Role::Hero {
         // Plates on the shoulders and a crest along the helmet.
         for side in [-1.0, 1.0] {
             let plate = Vec3::new(0.125, 0.085, 0.130);

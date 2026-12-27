@@ -116,9 +116,9 @@ disk. Later builds take seconds.
 
 ## Models
 
-The Fordlance, the Fordwright, the Antler Regent, the Mossbound, the Rootstag and the
-Rootwright come from high-detail Blender models of two to three and a half million
-triangles, also used for promotional pictures.
+The Bridgeward, the Fordlance, the Fordwright, the Antler Regent, the Mossbound, the
+Rootstag and the Rootwright come from high-detail Blender models of two to three and a
+half million triangles, also used for promotional pictures.
 Those files are the source of truth. They aren't here, because they are over GitHub's
 size limit: ask the repository owner for them. `build.py` in each one's folder in `art`
 made its first version, with no outside assets, and `render.py` takes its pictures. What

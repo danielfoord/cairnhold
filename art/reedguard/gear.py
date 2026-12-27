@@ -58,7 +58,7 @@ def belt(leather, brass, pouch):
     face = unit(np.cross(way, np.cross(np.broadcast_to(m[-1], way.shape), way)))
     ribbon(leather, line, face, np.interp(np.linspace(0, 1, 80), [0, .90, 1], [.0420, .0420, .0060]), .0042)
     # A pouch behind their right hip.
-    p, n, t = hang(-52, .078, OFF + .030)
+    p, n, t = hang(-50, .118, OFF + .040)
 
     def bag(q):
         q = np.stack([(q - p) @ t, (q - p) @ n, (q - p) @ UP], -1)
@@ -72,7 +72,7 @@ def belt(leather, brass, pouch):
     dome(brass, q[0], n, .0070)
     for e in (-1, 1):
         c = p + t * e * .030
-        b = hang(-52, 0, OFF + .0054)[0] + t * e * .030
+        b = hang(-50, 0, OFF + .0054)[0] + t * e * .030
         line = spline([c + UP * .014 + n * .026, c + UP * .040 + n * .010, b - UP * .030, b, b + UP * .026, b + UP * .0325 - n * .004, b + UP * .028 - n * .010], 60)
         ribbon(pouch, line, np.cross(t, unit(np.gradient(line, axis=0))) * np.sign(np.cross(t, UP) @ n), .0190, .0034, 1.)
 

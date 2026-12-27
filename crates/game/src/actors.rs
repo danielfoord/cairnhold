@@ -384,6 +384,7 @@ impl Plugin for ActorsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Actors>()
             .init_resource::<Unread>()
+            .add_systems(Startup, read)
             .add_systems(MakeWorld, load)
             .add_systems(Update, add_sizes)
             .add_systems(
@@ -448,9 +449,15 @@ struct Parts {
     meshes: [Entity; 2],
 }
 
+/// Reads the model files, for `load` to find what is in them. Asking for a part of a file
+/// that hasn't been read makes Bevy read all of it again, for each part.
+fn read(mut awaited: ResMut<Awaited>, assets: Res<AssetServer>) {
+    let files = MODELS.iter().map(|model| assets.load::<Gltf>(model.file));
+    awaited.0.extend(files.map(Handle::untyped));
+}
+
 fn load(
     mut actors: ResMut<Actors>,
-    mut awaited: ResMut<Awaited>,
     mut unread: ResMut<Unread>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -458,7 +465,6 @@ fn load(
 ) {
     actors.0 = MODELS.each_ref().map(|model| {
         let file = model.file;
-        awaited.0.push(assets.load::<Gltf>(file).untyped());
         let textures = model.near.all().chain(model.far.all());
         unread
             .0
@@ -797,7 +803,15 @@ fn show(
 
 #[cfg(test)]
 mod tests {
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    use std::time::Instant;
+
+    use bevy::{
+        diagnostic::DiagnosticsStore,
+        gltf::GltfPlugin,
+        mesh::MeshPlugin,
+        render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+        world_serialization::WorldSerializationPlugin,
+    };
 
     use cairnhold_sim::{BattalionId, Fx};
     use serde_json::Value;
@@ -846,6 +860,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn each_file_is_read_once() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            ImagePlugin::default(),
+            MeshPlugin,
+            AnimationPlugin,
+            WorldSerializationPlugin,
+            GltfPlugin::default(),
+        ))
+        .init_asset::<StandardMaterial>()
+        .init_resource::<Actors>()
+        .init_resource::<Awaited>()
+        .init_resource::<Unread>()
+        .init_schedule(MakeWorld)
+        .add_systems(Startup, read)
+        .add_systems(MakeWorld, load);
+        app.finish();
+        app.update();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let files = app.world().resource::<Awaited>().0.clone();
+        let started = Instant::now();
+        while !files.iter().all(|file| assets.is_loaded(file)) {
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "takes too long"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            app.update();
+        }
+        app.world_mut().run_schedule(MakeWorld);
+        app.update();
+        let counts = app.world().resource::<DiagnosticsStore>();
+        let reads = counts.get_measurement(&AssetServer::STARTED_LOAD_COUNT);
+        assert_eq!(reads.unwrap().value as usize, MODELS.len());
+        // Everything asked for was in them.
+        let actors = app.world().resource::<Actors>();
+        for shared in &actors.0 {
+            assert!(assets.is_loaded(&shared.scene));
+            assert!(
+                shared
+                    .meshes
+                    .as_flattened()
+                    .iter()
+                    .all(|mesh| assets.is_loaded(mesh))
+            );
+        }
+        let textures = &app.world().resource::<Unread>().0;
+        assert!(textures.iter().all(|texture| assets.is_loaded(texture)));
     }
 
     #[test]

@@ -222,8 +222,8 @@ static MODELS: [Model; 5] = [
     Model {
         file: "models/regent.glb",
         fast: Clip::Run,
-        stride: 0.0,
-        walk: 0.0,
+        stride: 4.0,
+        walk: 1.6,
         clips: &[
             Clip::Call,
             Clip::Die,
@@ -236,7 +236,7 @@ static MODELS: [Model; 5] = [
             Clip::Sweep,
             Clip::Walk,
         ],
-        blows: &[(Clip::Strike, 1.15, 0.5), (Clip::Sweep, 1.15, 0.5)],
+        blows: &[(Clip::Strike, 1.1, 0.5), (Clip::Sweep, 1.1, 0.5)],
         lots: &[Clip::Strike, Clip::Sweep],
         casts: &[(Clip::Call, 2.2), (Clip::Grasp, 1.8), (Clip::Raise, 2.2)],
         meshes: [[1, 0]; 4],

@@ -120,7 +120,7 @@ def stubs(part, cut, spots):
         p = settle(body, at(*p) * BIG, .03, 12)
         side = unit(np.cross(way, rng.normal(size=3)))
         end = p + way * long + side * long * .10
-        part.tube([p - way * .08, p, p + way * long * .5 + side * long * .06, end], r * np.array([.9, 1.1, 1., 1.02, 1.]), sides=22, step=.005, ridge=.12, k=.1)
+        part.tube([p - way * .08, p, p + way * long * .5 + side * long * .06, end - way * r * .75], r * np.array([.9, 1.1, 1., 1.02, 1.]), sides=22, step=.005, ridge=.12, k=.1)
         face = unit(way + side * pick(.5, .9))  # Aslant.
         a = unit(np.cross(face, way))
         b = np.cross(face, a)

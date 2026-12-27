@@ -19,22 +19,23 @@ SETS = ("BaseWeapon", "FlintEdges", "Ironbark")
 
 # Where the camera is, what it looks at, focal length, width to height, and which joint that is seen from.
 VIEWS = {
-    "hero": ((-2.9, 7.6, 1.45), (.10, .25, 1.50), 72, .74),
-    "front": ((.4, 8.2, 1.35), (.08, .20, 1.50), 74, .74),
-    "back": ((-2.6, -7.4, 2.5), (.10, .25, 1.48), 70, .74),
-    "side": ((8.2, .5, 1.35), (0, .45, 1.50), 74, .80),
-    "left": ((-8.2, 1.2, 1.35), (0, .45, 1.50), 74, .80),
+    "hero": ((-2.9, 7.6, 1.45), (.06, .25, 1.53), 90, .74),
+    "front": ((.4, 8.2, 1.35), (.04, .20, 1.53), 92, .74),
+    "back": ((-2.6, -7.4, 2.5), (.06, .25, 1.48), 88, .74),
+    "side": ((8.2, .5, 1.35), (0, .45, 1.53), 92, .80),
+    "left": ((-8.2, 1.2, 1.35), (0, .45, 1.53), 92, .80),
     "body": ((-1.9, 5.4, 1.55), (.02, .05, 1.10), 74, 1.0),
     "head": ((-.62, 2.35, .28), (.0, .10, .05), 88, 1.1, "Head"),
     "hands": ((.55, 2.3, .55), (-.08, .08, .20), 74, 1.0, "HandRight"),
     "feet": ((-1.0, 2.6, .75), (.02, .0, .22), 62, 1.7),
+    "bark": ((-2.4, 4.9, 2.3), (.02, .05, 1.30), 88, 1.1),
     "flint": ((-1.2, 2.2, .2), (0, 0, 2.45), 62, .80, "Stake"),
-    "upgraded": ((-2.9, 7.6, 1.45), (.10, .25, 1.50), 72, .74),
+    "upgraded": ((-2.9, 7.6, 1.45), (.06, .25, 1.53), 90, .74),
     "variants": ((-1.6, 17.5, 2.4), (.10, .20, 1.45), 77, 2.35),
     # As the game shows them, about 70 pixels high on a screen 1080 pixels high.
     "game": ((9.6, 21.5, 19.0), (0, 0, .75), 58.9, 2.0),
 }
-GEAR = {"upgraded": ("FlintEdges", "Ironbark"), "flint": ("FlintEdges",)}
+GEAR = {"upgraded": ("FlintEdges", "Ironbark"), "flint": ("FlintEdges",), "bark": ("Ironbark",)}
 
 for c in bpy.data.collections:
     c.hide_viewport = False
@@ -181,7 +182,7 @@ def daylight():
 camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
 scene.collection.objects.link(camera)
 scene.camera = camera
-for view in views or [v for v in VIEWS if v not in ("left", "body", "flint")]:  # "game" comes last: it changes the light.
+for view in views or [v for v in VIEWS if v not in ("left", "body", "flint", "bark")]:  # "game" comes last: it changes the light.
     name, _, who = view.partition(":")
     look, *gear = who.split("+") if who else (LOOKS[0],)
     look = look or LOOKS[0]
@@ -214,6 +215,10 @@ for view in views or [v for v in VIEWS if v not in ("left", "body", "flint")]:  
         where = frame.translation
         to = where + (frame.to_3x3() @ Vector(to) if joint[0] == "Stake" else Vector(to))
         at = to + Vector(at) if joint[0] == "Stake" else where + Vector(at)
+        if joint[0] == "Head" and bpy.data.objects[f"{look}.Joint.Stake"].matrix_world.translation.x < 0:
+            at.x = 2 * where.x - at.x
+    elif name not in ("variants", "game") and bpy.data.objects[f"{look}.Joint.Stake"].matrix_world.translation.x < 0:
+        at, to = [(-p[0], *p[1:]) for p in (at, to)]  # It holds its stake on the other side.
     camera.location = at
     camera.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
     camera.data.lens = lens

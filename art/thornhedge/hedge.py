@@ -142,7 +142,7 @@ def lay(part, shape, points, r, beats=0., phase=0., lift=.35, over=.9, k=(0., .3
     line = spline(points, n)
     t = np.linspace(0, 1, n)
     line = settle(shape, line, r * (lift + over * np.sin(phase + beats * np.pi * t) * (beats > 0)), 12)
-    part.tube(line, r * np.array(taper) * rng.uniform(.92, 1.08, len(taper)), sides=sides, step=.0045 + r * .07, ridge=.17, wobble=.020, k=pick(*k))
+    part.tube(line, r * np.array(taper) * rng.uniform(.92, 1.08, len(taper)), sides=sides, step=.006 + r * .08, ridge=.17, wobble=.020, k=pick(*k))
     c = np.gradient(line, axis=0)
     e = .004
     out = unit(np.stack([shape(line + d) - shape(line - d) for d in np.eye(3) * e], -1))
@@ -168,7 +168,7 @@ def petals(cup, turn=0.):
         f.append(np.stack([a, a + 1, a + 4, a + 3], -1).reshape(-1, 4) + count)
         k.append(np.repeat([.50, .84, 1., 1.], 3))
         count += 12
-    for j in range(8):
+    for j in range(7):
         th = j * 2.39996
         lean = .20 + .34 * ((j * 7) % 9) / 9
         d = unit(at(np.cos(th) * lean, np.sin(th) * lean, .60))
@@ -192,7 +192,7 @@ def bead(rings=7, sides=9, long=1.):
 OPEN = [petals(c, c * 3) for c in (.16, .30, .46, .75)]
 BUD = bead(5, 6, 1.15)
 BUD = (*BUD[:2], np.full(len(BUD[0]), .97))
-BERRY = bead(11, 14)
+BERRY = bead(8, 11)
 
 
 def flowers(part, p, way, size=.016):

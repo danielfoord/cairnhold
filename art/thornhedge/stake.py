@@ -46,7 +46,7 @@ def hardened(point, cord):
             d = np.maximum(d, flat)
         return np.maximum(np.maximum(d, p[..., 2] - high), low - p[..., 2])
 
-    carve((-.07, -.07, low - .01), (.07, .07, high + .01), .0018, shape, point, k=lambda p: np.clip((p[:, 2] - low) / (high - low) * 1.0 + .22 * (noise(p, 22) - .5), 0, 1))
+    carve((-.07, -.07, low - .01), (.07, .07, high + .01), .0025, shape, point, k=lambda p: np.clip((p[:, 2] - low) / (high - low) * 1.0 + .22 * (noise(p, 22) - .5), 0, 1))
     rope(cord, around((0, 0, NECK_ + .015), (0, 0, 1), (.050, .050), 6.2, 170, .080), .0056, step=.006, frays=30)
 
 

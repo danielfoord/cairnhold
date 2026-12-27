@@ -44,7 +44,7 @@ def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07,
 
 def wall(part):
     """Three slabs upright behind the head, like the battlements of a wall."""
-    for x, long, wide, lean in ((-.300, .66, .135, -.26), (.010, .84, .150, .03), (.320, .72, .140, .28)):
+    for x, long, wide, lean in ((-.330, .76, .150, -.28), (.010, .95, .168, .03), (.350, .82, .155, .30)):
         slab(part, (x, -.450 + .5 * x * x, .400), (lean, -.12, 1), (x * 1.3, -1, -.10), long, wide, .42, thick=.044, taper=.80, jag=.12)
 
 

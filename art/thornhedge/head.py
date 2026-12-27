@@ -10,7 +10,7 @@ from hedge import lay, prickles, spine
 from kit import TAU, carve, egg, noise, rng, rod, settle, smax, smin, spline, unit
 from shapes import SIDES, at, ball, groove, pick
 
-EYE = at(.066, .212, -.004)
+EYE = at(.066, .172, -.006)
 SIZE = 1.16  # How much larger it is than the numbers below.
 
 
@@ -22,7 +22,7 @@ def lump(p):
 
 
 def gap(p):
-    return egg(p, (0, .335, -.008), (.146, .150, .092))
+    return egg(p, (0, .335, -.008), (.146, .190, .092))
 
 
 def skull(wood):
@@ -81,7 +81,7 @@ def embers(ember, eyes):
     for s in eyes:
         first = len(ember.k)
         p = EYE * [s, 1, 1]
-        ball(ember, p, .0245, 30, .30, 0.)
+        ball(ember, p, .0205, 24, .45, 0., (1.15, 1, .85))
         d = unit(ember.v[first] - p) @ unit(at(s * .1, 1, -.05))
         ember.k[first] = np.clip(.30 + .75 * d, 0, 1)
 
@@ -103,13 +103,19 @@ def bars_of_thorn(prickle, wood, rows, across=()):
         prickles(prickle, lines, 12, .014, .032)
 
 
-def bars_of_bone(bone, rows):
-    """Ribs that close over the gap from both sides, like the fingers of two hands. Each: side, how high it starts, how low
-    its end hangs, how far past the middle that is, how thick."""
-    for s, z, drop, past, r in rows:
-        line = [(s * .150, .020, z + .020), (s * .216, .110, z + .030), (s * .212, .225, z + .012), (s * .145, .335, z - drop * .35), (s * .055, .378, z - drop * .75), (-s * past, .372, z - drop)]
-        bone.tube(line, r * np.array([.9, 1.0, 1.05, 1.05, 1.0, .95, .85, .72, .60]), sides=18, step=.004, ridge=.05, wobble=.008, wide=((0, .3, 1.), 1.55), k=.80, tip_k=.45)
-        ball(bone, line[-1], r * .74, 12, .3, .4)
+def bars_of_bone(bone, rows, long=.170):
+    """The ribs of an ox, still on their breastbone: it looks out through them as through a visor. Each: side, how high it
+    starts, where it meets the breastbone, how thick, and how much of it is left."""
+    front = lambda z: .392 - .9 * (z + .03) ** 2
+    z = np.linspace(.082, .082 - long, 60)
+    line = np.stack([.004 * np.sin(z * 40), front(z), z], 1)
+    knots = np.linspace(0, 1, 60) * 5
+    bone.tube(line, .0125 * (1 + .30 * np.cos(knots * 2 * np.pi)) * np.interp(knots, [0, .3, 4.6, 5], [1.1, 1, .95, .55]), sides=20, step=.0028, ridge=.05, wide=((1., 0, 0), 1.9), k=.7)
+    for s, z, end, r, left in rows:
+        line = spline(np.array([(s * .140, .000, z - .010), (s * .214, .100, z + .012), (s * .218, .215, z + .010), (s * .165, .322, z * .7 + end * .3), (s * .085, .380, z * .3 + end * .7 - .004), (s * .014, front(end) - .004, end)]), 40)
+        size = np.interp(np.linspace(0, 1, 40), [0, .3, .8, .93, 1], [.9, 1.05, .92, .85, 1.1])
+        n = int(40 * left)
+        bone.tube(line[:n], r * size[:n], sides=18, step=.004, ridge=.06, wobble=.006, wide=((0, .2, 1.), 1.7), k=.80, tip_k=.55 if left == 1 else .3)
 
 
 def crossed(wood, prickle):

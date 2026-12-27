@@ -143,7 +143,7 @@ for look_name in wanted:
         on = np.flatnonzero((np.abs(p[:, 0]) < .13) & (p[:, 1] > .30) & (np.abs(p[:, 2] + .06) < .11) & (n[:, 1] > .2))
         sprays(put("HeadTwigs", "Head"), put("HeadTwigThorns", "Head"), put("HeadBlossom", "Head"), p[on], n[on], look["beard"], .05, .17, up=-.7)
     on = np.flatnonzero((p[:, 2] > .16) & (p[:, 1] < .22) & (n[:, 2] > .3) & (noise(p, 14) > .52))
-    sprays(put("HeadTwigs", "Head"), put("HeadTwigThorns", "Head"), put("HeadBlossom", "Head"), p[on], n[on], look.get("crown", 14), .04, .11)
+    sprays(put("HeadTwigs", "Head"), put("HeadTwigThorns", "Head"), put("HeadBlossom", "Head"), p[on], n[on], look.get("crown", 24), .04, .11)
     begin(seed + 100)
     trunk.great_thorns(put("BackThorns"), trunk.fan(look.get("rays", 8), look.get("tilt", 0.)))
     begin(seed + 200)

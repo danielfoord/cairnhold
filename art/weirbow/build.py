@@ -39,7 +39,7 @@ section = who = None
 THIN = {"Hand": .44, "Head": .40, "Boot": .30, "Sole": .30, "Welt": .30, "Cuirass": .30, "Shell": .30, "Lames": .4, "Cap": .30, "Shin": .30, "Pot": .4, "Bracer": .3, "Hood": .34, "Skirt": .30,
         "Coat": .24, "Trouser": .22, "Sleeve": .45, "Creel": .60, "Duck": .5, "BowUpperSilk": .4, "BowLowerSilk": .4, "Cuff": .6, "Gear": .5}
 SMOOTH = {"Point", "Plate", "Gold", "Soot", "Horn", "PaleHorn"}
-_solid = {}
+_solid, _legs = {}, {}
 
 
 def group(kind=""):
@@ -91,13 +91,16 @@ def make_boots():
     look = WHO[who][0]
     marshboots.feet(pair("Boot", "Hide" + look), pair("Welt", "Welt"), pair("Sole", "CorkSole"), pair("BootCord", "Tarred"))
     marshboots.cuffs(pair("Cuff", "Fleece"), pair("CuffStrap", "Strap"))
-    marshboots.trousers(pair("Trouser", "Trouser" + look), solid())
+    _legs[who] = marshboots.trousers(pair("Trouser", "Trouser" + look), solid())
 
 
 def make_coat():
     import garb
+    import marshboots
+    if who not in _legs:  # The boots are from an older file.
+        _legs[who] = marshboots.trousers({s: Part("Trouser") for s in S.SIDES}, solid())
     garb.bodice(part("CoatIvory", "CoatIvory"), part("CoatTeal", "CoatTeal"), part("CoatEdge", "GoldCord"), part("CoatPegs", "PaleHorn"), part("CoatLoops", "Cord"))
-    garb.skirts(part("SkirtIvory", "SkirtIvory"), part("SkirtTeal", "SkirtTeal"), [cloud("TrouserRight", "BootRight", "CuffRight"), cloud("TrouserLeft", "BootLeft", "CuffLeft")])
+    garb.skirts(part("SkirtIvory", "SkirtIvory"), part("SkirtTeal", "SkirtTeal"), [np.concatenate([cloud("Boot" + n, "Cuff" + n), legs]) for n, legs in zip(("Right", "Left"), _legs[who])])
     garb.belt(part("Belt", "Belt"), part("BeltGold", "Gold"), part("BeltThread", "Thread"))
 
 

@@ -203,7 +203,7 @@ MAKE = {
     "SleeveTeal": lambda: woven("SleeveTeal", TEAL, (.050, .170, .155), None, seed=5.),
     **{"Trouser" + k: (lambda k=k, c=c: woven("Trouser" + k, c, tuple(v * 1.7 for v in c[1]), .52, seed=6.)) for k, c in dict(
         A=((.060, .050, .040), (.120, .102, .080)), B=((.120, .072, .030), (.210, .134, .062)), C=((.036, .046, .052), (.078, .094, .102)), D=((.082, .058, .038), (.150, .112, .076))).items()},
-    **{"Hide" + k: (lambda k=k, c=c: leather("Hide" + k, *c, .235, (.42, .68))) for k, c in dict(
+    **{"Hide" + k: (lambda k=k, c=c: leather("Hide" + k, *c, .235, (.60, .80))) for k, c in dict(
         A=HIDE, B=((.135, .068, .034), (.270, .150, .080)), C=((.070, .044, .028), (.160, .108, .068)), D=((.120, .080, .046), (.260, .185, .112))).items()},
     "Welt": lambda: leather("Welt", (.040, .024, .014), (.095, .058, .032), .12, (.6, .8)),
     "CorkSole": corky,

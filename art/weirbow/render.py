@@ -28,9 +28,9 @@ def soldier(x=0., y=0., turn=0., look="A", plate=False, pitch=False, scale=1.):
 
 ONE, DRAWN = [soldier()], [soldier(look="Z")]
 SIZE = dict(A=1., B=.945, C=.965, D=.99)
-ROW = [soldier(x, y, turn, look, scale=SIZE[look]) for x, y, turn, look in ((-1.75, 0, 6, "D"), (-.62, .10, 2, "C"), (.55, 0, -2, "B"), (1.75, .05, -6, "A"))]
+ROW = [soldier(x, y, turn, look, scale=SIZE[look]) for x, y, turn, look in ((-1.75, 0, 6, "D"), (-.62, .10, 2, "C"), (.55, 0, -2, "B"), (1.75, .05, 24, "A"))]
 # Plate and fire, fire by itself, and plate by itself.
-UPGRADES = [soldier(1.35, 0, -4, "A", True, True), soldier(0, .1, 0, "B", False, True, SIZE["B"]), soldier(-1.35, 0, 4, "D", True, False, SIZE["D"])]
+UPGRADES = [soldier(1.35, 0, 24, "A", True, True), soldier(0, .1, 0, "B", False, True, SIZE["B"]), soldier(-1.35, 0, 4, "D", True, False, SIZE["D"])]
 
 
 def troop(x, y, plate=False, pitch=False, drawn=False):
@@ -84,6 +84,7 @@ VIEWS = {
     "shell_side": ((-2.7, -.6, 1.75), (-.17, .06, 1.42), 95, 1.1, ONE),
     "bow_top": ((.55, 1.75, 2.0), (-.15, .47, 1.88), 110, 1., ONE),
     "quiver": ((1.1, -2.3, 2.0), (.05, -.20, 1.40), 80, .95, ONE),
+    "rear": ((.55, -2.3, 1.15), (.02, -.10, .86), 80, 1., ONE),
     "belt": ((.75, 1.85, 1.20), (.02, .05, .98), 80, 1.1, ONE),
     "upgraded": ((.6, 9.4, 1.65), (.0, .10, 1.03), 72, 1.38, UPGRADES),
     "variants": ((.5, 10.2, 1.6), (.0, .05, 1.03), 72, 1.62, ROW),

@@ -229,10 +229,9 @@ def trousers(parts, solid):
         p = soft_folds(p, .0080, ramp(t, .1, .4) * (1 - ramp(t, .9, 1)), count=5, lean=2.2 * s, wander=.8, seed=8 + s)
         p = rumple(p, True, .12, .050, .0040, .6, lean=2. * s, seed=s)
         p = outside(smooth(p, True, 1), solid, .0045, 1)
-        # Drawn in below the skirt, so that it doesn't come through.
-        p = p - outward(p, True, p.mean(1, keepdims=True)) * (.0075 * ramp(p[..., 2], .62, .74) + .0080 * ramp(p[..., 2], .72, .80))[..., None]
+        clouds.append(p.reshape(-1, 3))  # The skirt keeps clear of this, and the cloth is then drawn in below it.
+        p = p - outward(p, True, p.mean(1, keepdims=True)) * (.0075 * ramp(p[..., 2], .62, .74) + .0110 * ramp(p[..., 2], .72, .80))[..., None]
         sheet(part, p, outward(p, True, p.mean(1, keepdims=True)), .0030, True, back=False)
-        clouds.append(p.reshape(-1, 3))
         assert lengths(p)[1].max() < 1.5
     say("trousers")
     return clouds

@@ -104,6 +104,7 @@ pub enum Kind {
     Fordlance,
     Fordwright,
     Mossbound,
+    Reedguard,
     Regent,
     #[default]
     Rootstag,
@@ -166,7 +167,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 7] = [
+static MODELS: [Model; 8] = [
     Model {
         file: "models/bridgeward.glb",
         fast: Clip::Run,
@@ -307,6 +308,41 @@ static MODELS: [Model; 7] = [
         },
         fires: &FIRES,
         metal: 0.0,
+    },
+    Model {
+        file: "models/reedguard.glb",
+        fast: Clip::Run,
+        stride: 3.6,
+        walk: 1.4,
+        clips: &[
+            Clip::Die,
+            Clip::Down,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Stab,
+            Clip::Thrust,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Stab, 1.1, 0.45), (Clip::Thrust, 1.1, 0.45)],
+        lots: &[Clip::Thrust, Clip::Thrust, Clip::Stab],
+        casts: &[],
+        looks: &[geared(0), geared(8), geared(16), geared(24)],
+        near: Textures {
+            fire: None,
+            normal: Some(2),
+            color: 3,
+            rough: 4,
+        },
+        far: Textures {
+            fire: None,
+            color: 0,
+            rough: 1,
+            normal: None,
+        },
+        fires: &[0.0],
+        metal: 1.0,
     },
     Model {
         file: "models/regent.glb",
@@ -740,6 +776,7 @@ fn choose(
     let blow = clip.and_then(|clip| model.blow(clip));
     // They stay ready for a while after a blow, so as not to put up their arms between two.
     let fighting = drawn.next_blow.is_some()
+        || drawn.braced
         || drawn.struck < WARY && (blow.is_some() || clip == Some(Clip::Ready));
     let gait = if speed > GALLOPING {
         model.fast
@@ -930,6 +967,7 @@ mod tests {
         Kind::Fordlance,
         Kind::Fordwright,
         Kind::Mossbound,
+        Kind::Reedguard,
         Kind::Regent,
         Kind::Rootstag,
         Kind::Rootwright,
@@ -1064,6 +1102,7 @@ mod tests {
                     Kind::Bridgeward => (gear, &["Key", "Horn", "Rope", "Scarf"]),
                     Kind::Fordlance => (gear, &[""]),
                     Kind::Mossbound => (gear, &["Bound", "Blind", "Crowned", "Veiled"]),
+                    Kind::Reedguard => (gear, &["Badge", "Band", "Patch", "Rush"]),
                     _ => ("", &[""]),
                 };
                 assert_eq!(kind.model().looks.len(), looks.len());
@@ -1169,6 +1208,10 @@ mod tests {
                 Kind::Mossbound,
                 include_str!("../../../art/mossbound/rig.py"),
             ),
+            (
+                Kind::Reedguard,
+                include_str!("../../../art/reedguard/rig.py"),
+            ),
             (Kind::Regent, include_str!("../../../art/regent/rig.py")),
             (
                 Kind::Rootwright,
@@ -1187,6 +1230,10 @@ mod tests {
             (
                 Kind::Mossbound,
                 include_str!("../../../art/mossbound/rig.py"),
+            ),
+            (
+                Kind::Reedguard,
+                include_str!("../../../art/reedguard/rig.py"),
             ),
             (Kind::Regent, include_str!("../../../art/regent/rig.py")),
         ] {
@@ -1210,7 +1257,7 @@ mod tests {
                 assert!(far * 2 < near, "{kind:?}: {far} of {near}");
                 // There are only ever a few builders, and one of each hero, but hundreds on foot.
                 let most = match kind {
-                    Kind::Bridgeward | Kind::Mossbound => 4_000,
+                    Kind::Bridgeward | Kind::Mossbound | Kind::Reedguard => 4_000,
                     Kind::Regent => 16_000,
                     Kind::Fordwright | Kind::Rootwright => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,
@@ -1291,6 +1338,19 @@ mod tests {
             assert_eq!(choose(0.72), None);
             assert_eq!(choose(1.31), Some((rest, 0.0)));
         }
+    }
+
+    #[test]
+    fn pikes_stay_down_while_riders_are_near() {
+        let model = Kind::Reedguard.model();
+        let mut soldier = drawn(100.0, None);
+        soldier.braced = true;
+        let choose =
+            |clip, soldier: &Drawn, speed| choose(model, Some(clip), 9.0, 0, soldier, speed);
+        assert_eq!(choose(Clip::Idle, &soldier, 0.0), Some((Clip::Ready, 0.0)));
+        assert_eq!(choose(Clip::Ready, &soldier, 0.0), None);
+        soldier.braced = false;
+        assert_eq!(choose(Clip::Ready, &soldier, 0.0), Some((Clip::Idle, 0.0)));
     }
 
     #[test]

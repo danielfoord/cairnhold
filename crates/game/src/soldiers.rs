@@ -20,6 +20,10 @@ use crate::{
     walls::standing_height,
 };
 
+/// How near enemy riders are when the pikes go down, in metres. They need over two seconds
+/// for it.
+const BRACING: i32 = 25;
+
 /// Pictures in one walking cycle of two steps.
 const FRAMES: usize = 10;
 /// Seconds that a blow takes to show.
@@ -122,9 +126,8 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 8] = [
+const LOOKS: [Look; 7] = [
     (Faction::Valemark, Role::Hero),
-    (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
     (Faction::HollowCourt, Role::Pike),
     (Faction::HollowCourt, Role::Shooter),
@@ -137,6 +140,7 @@ const LOOKS: [Look; 8] = [
 fn modelled(look: Look) -> Option<Kind> {
     match look {
         (Faction::Valemark, Role::Foot) => Some(Kind::Bridgeward),
+        (Faction::Valemark, Role::Pike) => Some(Kind::Reedguard),
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
         (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
@@ -151,7 +155,7 @@ fn modelled(look: Look) -> Option<Kind> {
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (_, Role::Rider | Role::Builder)
-        | (Faction::Valemark, Role::Foot)
+        | (Faction::Valemark, Role::Foot | Role::Pike)
         | (Faction::HollowCourt, Role::Hero | Role::Foot) => {
             unreachable!("they come from model files")
         }
@@ -203,6 +207,8 @@ pub struct Drawn {
     pub struck: f32,
     /// Seconds until their next one, if an enemy is in reach.
     pub next_blow: Option<f32>,
+    /// Whether their pikes are down because riders come near.
+    pub braced: bool,
     /// The ability that a hero used last, and how many seconds ago.
     pub used: Option<(Effect, f32)>,
     /// Metres per second.
@@ -228,6 +234,7 @@ impl Drawn {
             crouch: 0.0,
             struck,
             next_blow,
+            braced: false,
             used: None,
             speed: 0.0,
             size: 1.0,
@@ -265,6 +272,20 @@ fn last_used(battalion: &Battalion) -> Option<(Effect, f32)> {
     used.min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// Whether they lower their pikes because enemy riders come near. The rules count them as
+/// set whenever they stand, but not against what comes from behind.
+fn braces<'a>(foot: &Battalion, others: impl IntoIterator<Item = &'a Battalion>) -> bool {
+    let set = foot.stats().braces && !foot.is_routed() && foot.destination().is_none();
+    set && others.into_iter().any(|riders| {
+        let way = riders.position() - foot.position();
+        riders.owner() != foot.owner()
+            && riders.stats().trample.is_some()
+            && !riders.is_routed()
+            && way.length() < Fx::from_int(BRACING)
+            && foot.facing().dot(way) > Fx::ZERO
+    })
+}
+
 /// Takes over the positions after each tick. Adds new soldiers and removes lost ones.
 fn follow_match(
     mut commands: Commands,
@@ -289,6 +310,7 @@ fn follow_match(
             figures.make(&mut meshes, look, gear);
         }
         let used = last_used(battalion);
+        let braced = braces(battalion, view.battalions());
         for soldier in battalion.soldiers() {
             // Someone who is fighting faces their enemy.
             let facing = soldier.foe.unwrap_or(facing);
@@ -300,7 +322,7 @@ fn follow_match(
                 rest,
                 battalion.id(),
                 (look, gear),
-                (soldier.just_struck(), next_blow, soldier.is_down()),
+                (soldier.just_struck(), next_blow, soldier.is_down(), braced),
                 used,
             );
             soldiers.insert(soldier.id, about);
@@ -308,11 +330,12 @@ fn follow_match(
     }
     for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, _, (_, gear), (struck, next_blow, down), used)) => {
+            Some((at, rest, _, (_, gear), (struck, next_blow, down, braced), used)) => {
                 drawn.used = used;
                 drawn.down = down;
                 drawn.gear = gear;
                 drawn.next_blow = next_blow;
+                drawn.braced = braced;
                 if struck {
                     drawn.struck = 0.0;
                 }
@@ -356,6 +379,7 @@ fn follow_match(
                 crouch: 0.0,
                 struck: LUNGE,
                 next_blow: None,
+                braced: false,
                 used,
                 speed: 0.0,
                 size: match look.1 {
@@ -849,8 +873,6 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         f.limb(points[0], points[1], [0.020, 0.040], ivory);
         f.limb(points[1], points[2], [0.040, 0.070], ivory);
         f.blob(points[2], Vec3::splat(0.074), none, brass);
-    }
-    if role == Role::Hero {
         // Plates on the shoulders and a crest along the helmet.
         for side in [-1.0, 1.0] {
             let plate = Vec3::new(0.125, 0.085, 0.130);
@@ -906,38 +928,7 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         );
         f.blob(front(0.026), Vec3::new(0.195, 0.195, 0.044), turn, ivory);
         f.blob(front(0.050), Vec3::new(0.085, 0.085, 0.050), turn, brass);
-        return f.build();
     }
-    // Right arm, holding the pike upright.
-    let sway = phase.map_or(0.0, |phase| phase.sin() * 0.03);
-    let hand = at(0.300, 1.13, -0.200 + sway);
-    let elbow = at(0.315, 1.13, 0.040);
-    f.limb(at(0.215, 1.40, 0.0), elbow, [0.070, 0.055], ivory * 0.85);
-    f.limb(elbow, hand, [0.055, 0.045], ivory * 0.85);
-    f.blob(hand, Vec3::splat(0.055), none, leather);
-    let lean = Vec3::new(0.0, 1.0, -0.05).normalize();
-    let tip = hand + lean * 2.55;
-    f.limb(hand - lean * 1.0, tip, [0.024, 0.018], wood);
-    f.limb(tip - lean * 0.05, tip + lean * 0.05, [0.034, 0.045], brass);
-    f.limb(tip + lean * 0.05, tip + lean * 0.42, [0.045, 0.002], blade);
-    // Left arm behind a tall, narrow shield.
-    let grip = at(-0.300, 1.10, -0.170);
-    f.limb(at(-0.215, 1.40, 0.0), grip, [0.070, 0.050], ivory * 0.85);
-    let turn = Quat::from_rotation_y(0.35);
-    let shield = grip + Vec3::new(-0.02, 0.0, -0.05);
-    f.blob(shield, Vec3::new(0.225, 0.470, 0.035), turn, ivory);
-    f.blob(
-        shield + turn * Vec3::new(0.0, 0.0, -0.012),
-        Vec3::new(0.150, 0.360, 0.036),
-        turn,
-        teal * 1.3,
-    );
-    f.blob(
-        shield + turn * Vec3::new(0.0, 0.0, -0.030),
-        Vec3::new(0.030, 0.430, 0.030),
-        turn,
-        brass,
-    );
     f.build()
 }
 
@@ -1152,7 +1143,7 @@ pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
 #[cfg(test)]
 mod tests {
     use cairnhold_sim::{
-        Attack, Command, DamageType, PlayerId, Sim, TICKS_PER_SECOND, Vec2 as SimVec2,
+        Attack, Command, DamageType, Destination, PlayerId, Sim, TICKS_PER_SECOND, Vec2 as SimVec2,
     };
 
     use super::*;
@@ -1163,6 +1154,38 @@ mod tests {
         assert!((turned - TAU).abs() < 1e-4, "{turned}");
         let turned = turn_towards(0.1, TAU - 0.1, 0.5);
         assert!(turned.abs() < 1e-4, "{turned}");
+    }
+
+    #[test]
+    fn pikes_go_down_for_riders_who_come_near() {
+        for (pikes, riders) in [("reedguard", "rootstag"), ("thornhedge", "fordlance")] {
+            // Whether they do, for someone so far ahead of them.
+            let lowered = |foot: &str, other: &str, owner, ahead, marching| {
+                let mut sim = Sim::new(0);
+                let north = SimVec2::from_ints(0, 1);
+                let [foot, other] = [foot, other].map(|kind| sim.data().battalions[kind].clone());
+                let foot = sim.spawn(PlayerId(0), &foot, SimVec2::from_ints(100, 100), north);
+                let at = SimVec2::from_ints(100, 100 + ahead);
+                sim.spawn(PlayerId(owner), &other, at, north);
+                if marching {
+                    let to = Destination {
+                        at: SimVec2::from_ints(140, 100),
+                        facing: None,
+                    };
+                    let battalions = vec![foot];
+                    sim.order(PlayerId(0), Command::Move { battalions, to });
+                    sim.step();
+                }
+                braces(sim.battalion(foot).unwrap(), sim.battalions())
+            };
+            assert!(lowered(pikes, riders, 1, 20, false));
+            assert!(!lowered(pikes, riders, 1, 40, false), "too far");
+            assert!(!lowered(pikes, riders, 1, -20, false), "from behind");
+            assert!(!lowered(pikes, riders, 0, 20, false), "their own");
+            assert!(!lowered(pikes, riders, 1, 20, true), "on the march");
+            assert!(!lowered(pikes, "bridgeward", 1, 20, false), "on foot");
+            assert!(!lowered("bridgeward", riders, 1, 20, false), "no pikes");
+        }
     }
 
     #[test]

@@ -17,7 +17,8 @@ use crate::{
     loading::{self, Loading},
     look::Style,
     options::Options,
-    records::{self, Course, Feed, Tape},
+    records::{self, About, Course, Feed, Tape},
+    replay::{self, Watching},
     saving,
     settings::Settings,
 };
@@ -183,6 +184,19 @@ pub fn resume(world: &mut World, terms: Terms, seed: u64, course: Course, ticks:
     world.insert_resource(CatchUp(ticks));
 }
 
+/// Shows a match again from its start.
+pub fn watch(world: &mut World, about: About, course: Course) {
+    begin(world, about.terms.clone(), about.seed);
+    world.remove_resource::<Tape>();
+    let feed = Feed::new(course);
+    let mut current = world.resource_mut::<Match>();
+    current.1 = replay::EYES[0];
+    let sim = current.0.clone();
+    let opponents = world.resource::<Opponents>().0.clone();
+    world.insert_resource(Watching::new(about, sim, opponents, feed.clone()));
+    world.insert_resource(feed);
+}
+
 /// Plays on for a moment towards where the match was left. Returns whether it is there.
 pub fn catch_up(world: &mut World) -> bool {
     let Some(CatchUp(until)) = world.remove_resource() else {
@@ -202,7 +216,7 @@ pub fn catch_up(world: &mut World) -> bool {
                 is_there = false;
                 break;
             }
-            records::step(&mut sim.0, &mut opponents.0, tape, Some(feed));
+            records::step(&mut sim.0, &mut opponents.0, Some(tape), Some(feed));
         }
         if is_there && let Some(tick) = feed.strayed {
             error!("the match went another way than it did, from tick {tick}");
@@ -230,7 +244,7 @@ pub fn catch_up(world: &mut World) -> bool {
 pub fn begin(world: &mut World, terms: Terms, seed: u64) {
     leave(world);
     world.resource_mut::<Round>().0 += 1;
-    world.insert_resource(Match(terms.sim(seed)));
+    world.insert_resource(Match::new(terms.sim(seed)));
     world.insert_resource(Opponents(vec![Ai::new(PlayerId(1), terms.skill)]));
     world.insert_resource(Style(terms.side));
     world.insert_resource(terms);
@@ -251,6 +265,7 @@ pub fn leave(world: &mut World) {
     world.remove_resource::<Tape>();
     world.remove_resource::<Feed>();
     world.remove_resource::<CatchUp>();
+    world.remove_resource::<Watching>();
     world.insert_resource(Loading::Title);
     type Drawn = Or<(With<Transform>, With<Node>)>;
     let mut roots = world.query_filtered::<Entity, (Drawn, Without<ChildOf>, Without<Lasting>)>();

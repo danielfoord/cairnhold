@@ -17,6 +17,7 @@ use crate::{
     loading::{MakeWorld, loaded},
     matches::SetUp,
     menu::{Menu, closed},
+    replay::watching,
     soldiers::Drawn,
     terrain::{drawn_height, point},
     training::building_under,
@@ -112,6 +113,7 @@ impl Plugin for SelectionPlugin {
                             resource_exists::<Menu>
                                 .and_then(loaded)
                                 .and_then(closed)
+                                .and_then(not(watching))
                                 .and_then(not(placing)),
                         ),
                     show_box,

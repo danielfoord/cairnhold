@@ -27,6 +27,7 @@ mod play_tests;
 mod powers;
 mod projectiles;
 mod records;
+mod replay;
 mod saving;
 mod scenery;
 mod screenshot;
@@ -66,6 +67,7 @@ use pages::PagesPlugin;
 use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
 use records::{Feed, Shelf, Tape};
+use replay::ReplayPlugin;
 use saving::SavingPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
@@ -81,18 +83,23 @@ const HAZE: Color = Color::srgb(0.70, 0.76, 0.78);
 /// Towards the sun: low in the west, for long shadows and warm light.
 const SUN: Vec3 = Vec3::new(-8.0, 6.5, -3.0);
 
-/// The running match, advanced at a fixed rate whatever the frame rate.
+/// The running match, advanced at a fixed rate whatever the frame rate, and through whose
+/// eyes it is seen.
 #[derive(Resource)]
-struct Match(Sim);
+struct Match(Sim, PlayerId);
 
 /// The players run by the computer.
 #[derive(Resource)]
 struct Opponents(Vec<Ai>);
 
 impl Match {
+    fn new(sim: Sim) -> Self {
+        Self(sim, PLAYER)
+    }
+
     /// What the player at this computer may see. Everything drawn comes from here.
     fn view(&self) -> cairnhold_sim::View<'_> {
-        self.0.view(PLAYER)
+        self.0.view(self.1)
     }
 }
 
@@ -167,7 +174,7 @@ fn main() -> AppExit {
     app.insert_resource(Shelf(options.records.or(folder)));
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-        .insert_resource(Match(if title {
+        .insert_resource(Match::new(if title {
             // Nobody is in it, and nothing shows it.
             Sim::new(0)
         } else if options.bench {
@@ -205,7 +212,7 @@ fn main() -> AppExit {
                 if sim.ending().is_some() {
                     break;
                 }
-                records::step(&mut sim, &mut opponents, &mut tape, None);
+                records::step(&mut sim, &mut opponents, Some(&mut tape), None);
             }
             if options.ending && sim.ending().is_none() {
                 sim.order(PlayerId(1), Command::Surrender);
@@ -227,7 +234,7 @@ fn main() -> AppExit {
                     title,
                 },
                 MatchesPlugin,
-                SavingPlugin,
+                (SavingPlugin, ReplayPlugin),
                 LookPlugin,
             ),
             SettingsPlugin { settings },
@@ -416,14 +423,11 @@ fn start_fight(sim: &mut Sim) {
 fn step_match(
     mut current: ResMut<Match>,
     mut opponents: ResMut<Opponents>,
-    tape: Option<ResMut<Tape>>,
+    mut tape: Option<ResMut<Tape>>,
     mut feed: Option<ResMut<Feed>>,
 ) {
     let (sim, opponents) = (&mut current.0, &mut opponents.0);
-    match tape {
-        Some(mut tape) => records::step(sim, opponents, &mut tape, feed.as_deref_mut()),
-        None => cairnhold_ai::step(sim, opponents),
-    }
+    records::step(sim, opponents, tape.as_deref_mut(), feed.as_deref_mut());
 }
 
 fn spawn_light(mut commands: Commands) {

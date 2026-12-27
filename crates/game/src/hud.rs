@@ -28,6 +28,7 @@ use crate::{
     matches::PerMatch,
     menu::Page,
     pages,
+    replay::watching,
     selection::{PLAYER, Selection, idle_builders},
     training::{self, Action, building_where, key_mark, selected},
 };
@@ -201,18 +202,19 @@ impl Plugin for HudPlugin {
         app.add_observer(pick_card)
             .add_observer(pick_group)
             .add_observer(pick_hero)
-            .add_systems(MakeWorld, setup)
+            .add_systems(MakeWorld, setup.run_if(not(watching)))
+            .add_systems(Update, fit_window)
             .add_systems(
                 Update,
                 (
-                    fit_window,
                     write_money,
                     write_clock,
                     write_river,
                     show_tip,
                     show_groups,
                     (show_heroes, show_selection, write_measures).chain(),
-                ),
+                )
+                    .run_if(not(watching)),
             );
     }
 }
@@ -1643,7 +1645,7 @@ mod tests {
         let own: Vec<_> = own.map(|b| b.id()).collect();
         let mut app = App::new();
         app.insert_resource(Selection::of(own.clone()))
-            .insert_resource(Match(sim))
+            .insert_resource(Match::new(sim))
             .init_resource::<UiScale>()
             .add_plugins(HudPlugin);
         app.world_mut().run_schedule(MakeWorld);

@@ -19,6 +19,7 @@ use crate::{
     menu::Menu,
     models,
     powers::Aiming,
+    replay::Follows,
     selection::{PLAYER, Selection, ground_under},
     terrain::{drawn_height, point},
     training::Action,
@@ -273,6 +274,7 @@ fn draw_buildings(
         let mut transform = stand(current.0.map(), building.stats(), building.site());
         transform.scale.y = building.progress().to_f32().max(0.04);
         let mut drawn = commands.spawn((
+            Follows,
             DrawnBuilding(building.id()),
             Mesh3d(shape.clone()),
             MeshMaterial3d(looks.solid.clone()),

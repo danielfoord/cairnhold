@@ -7,11 +7,14 @@ use crate::{
     Match,
     buildings::{GOLD, WARNING},
     hud::number,
+    library::{self, Library},
     loading::loaded,
     look::{BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, button_of, label, label_in},
     matches::{self, PerMatch, Terms},
     menu::{Menu, Page},
-    records::clock,
+    records::{Kind, clock},
+    replay::watching,
+    saving::{self, Finished},
     selection::PLAYER,
 };
 
@@ -25,6 +28,8 @@ struct Screen;
 pub enum Action {
     /// Starts another match with the same choices.
     Again,
+    /// Shows this one again.
+    Watch,
     /// Closes the screen, to look at the field.
     Look,
     Title,
@@ -32,8 +37,11 @@ pub enum Action {
 
 impl Plugin for EndingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(act)
-            .add_systems(Update, show.run_if(loaded));
+        app.add_observer(act).add_systems(
+            Update,
+            show.after(saving::close)
+                .run_if(loaded.and_then(not(watching))),
+        );
     }
 }
 
@@ -70,6 +78,7 @@ fn show(
     mut commands: Commands,
     current: Res<Match>,
     terms: Option<Res<Terms>>,
+    finished: Option<Res<Finished>>,
     mut shown: PerMatch<bool>,
 ) {
     let shown = shown.get();
@@ -168,17 +177,27 @@ fn show(
             }
             let buttons = Node {
                 column_gap: px(12),
+                row_gap: px(12),
+                flex_wrap: FlexWrap::Wrap,
                 margin: UiRect::top(px(8)),
                 ..default()
             };
             panel.spawn(buttons).with_children(|row| {
-                for (action, skin, text) in [
+                let is_kept = finished.is_some_and(|finished| finished.0.is_some());
+                let mut choices = vec![
                     (Action::Again, Skin::Main, "Play again"),
                     (Action::Look, Skin::Stone, "Look at the field"),
                     (Action::Title, Skin::Stone, "Title screen"),
-                ] {
+                ];
+                if is_kept {
+                    choices.insert(1, (Action::Watch, Skin::Stone, "Watch replay"));
+                }
+                // Two and two, or three beside each other.
+                let least = if is_kept { 45.0 } else { 0.0 };
+                for (action, skin, text) in choices {
                     let button = Node {
-                        width: percent(100),
+                        flex_grow: 1.0,
+                        flex_basis: percent(least),
                         height: px(54),
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
@@ -200,6 +219,8 @@ fn act(
     actions: Query<&Action>,
     screens: Query<Entity, With<Screen>>,
     terms: Option<Res<Terms>>,
+    finished: Option<Res<Finished>>,
+    mut library: ResMut<Library>,
     mut menu: ResMut<Menu>,
     mut commands: Commands,
 ) {
@@ -210,6 +231,10 @@ fn act(
         Ok(Action::Again) => {
             let terms = terms.map(|terms| terms.clone()).unwrap_or_default();
             commands.queue(|world: &mut World| matches::begin(world, terms, matches::new_seed()));
+        }
+        Ok(Action::Watch) => {
+            let entry = finished.and_then(|finished| finished.0.clone());
+            library::go_on(entry, Kind::Replay, &mut library, &mut menu, &mut commands);
         }
         Ok(Action::Title) => {
             commands.queue(matches::leave);

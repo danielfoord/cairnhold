@@ -35,6 +35,7 @@ use crate::{
     pages::{self, PagesPlugin},
     powers::{Act, Aiming, PowerButton, PowersPlugin, Toggle},
     records::{AUTOSAVE, Kind, Tape, tests::Folder},
+    replay::{self, ReplayPlugin, Watching},
     saving::SavingPlugin,
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
@@ -70,13 +71,13 @@ impl Game {
         );
         app.init_schedule(MakeWorld)
             .init_resource::<Loading>()
-            .insert_resource(Match(sim))
+            .insert_resource(Match::new(sim))
             .add_plugins((
                 SettingsPlugin {
                     settings: Settings::default(),
                 },
                 (LookPlugin, MatchesPlugin, PagesPlugin),
-                (SavingPlugin, LibraryPlugin),
+                (SavingPlugin, LibraryPlugin, ReplayPlugin),
                 BuildingsPlugin { placing: None },
                 CameraPlugin { start: None },
                 SelectionPlugin {
@@ -155,8 +156,12 @@ impl Game {
             self.wait();
         }
         let world = self.0.world_mut();
-        if world.contains_resource::<Tape>() {
-            world.run_system_cached(crate::step_match).unwrap();
+        let is_over = world.resource::<Match>().0.ending().is_some();
+        let is_recorded = world.contains_resource::<Tape>();
+        if is_recorded || world.contains_resource::<Watching>() {
+            if !is_over {
+                world.run_system_cached(crate::step_match).unwrap();
+            }
         } else {
             world.resource_mut::<Match>().0.step();
         }
@@ -1139,5 +1144,127 @@ fn saves_are_looked_through_loaded_and_deleted() {
         for entry in shelf.list(Kind::Save) {
             shelf.remove(&entry).unwrap();
         }
+    }
+}
+
+#[test]
+fn a_match_that_ends_can_be_watched_again() {
+    #[derive(Resource)]
+    struct Redrawn(u32);
+    let folder = Folder::new("replay");
+    for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
+        let mut game = saved_game(&folder, size);
+        game.0
+            .insert_resource(Redrawn(0))
+            .add_systems(replay::Redraw, |mut times: ResMut<Redrawn>| times.0 += 1);
+        play_on(&mut game, 1300);
+        let half = (game.sim().tick(), game.sim().state_hash());
+        play_on(&mut game, 500);
+        // The player gives up, which is an order like any other.
+        let sim = &mut game.0.world_mut().resource_mut::<Match>().0;
+        sim.order(PLAYER, cairnhold_sim::Command::Surrender);
+        play_on(&mut game, 1);
+        game.wait();
+        let end = (game.sim().tick(), game.sim().state_hash());
+        let kept = folder.shelf().list(Kind::Replay);
+        assert_eq!(kept[0].about.name, "Lost in the valley");
+        assert_eq!(
+            (kept[0].about.ticks, kept[0].about.won),
+            (end.0, Some(false))
+        );
+
+        check_buttons::<ending::Action>(&mut game, "summary");
+        assert_eq!(game.places::<ending::Action>().len(), 4);
+        game.press(&ending::Action::Watch);
+        game.load();
+        assert_eq!(game.sim().tick(), 1, "a click plays one tick here");
+        check_buttons::<replay::Action>(&mut game, "replay");
+        assert_eq!(game.places::<replay::Action>().len(), 8);
+        assert!(game.places::<Solid>().is_empty(), "nobody plays this");
+
+        // Both sides show, and then only what one of them sees.
+        let seen = |game: &Game| {
+            let current = game.0.world().resource::<Match>();
+            current
+                .view()
+                .buildings()
+                .filter(|b| b.stats().haven)
+                .count()
+        };
+        assert_eq!(seen(&game), 2);
+        for eyes in [1, 2] {
+            game.press(&replay::Action::See(eyes));
+            assert_eq!(seen(&game), 1, "their own fortress");
+        }
+        game.press(&replay::Action::See(0));
+
+        let time = |game: &Game| *game.0.world().resource::<Time<Virtual>>();
+        game.press(&replay::Action::Speed(3));
+        assert_eq!(time(&game).relative_speed(), 8.0);
+        assert!(!time(&game).is_paused());
+        game.press(&replay::Action::Play);
+        assert!(time(&game).is_paused());
+
+        // Along the line: to near the end, back to the middle, and on from there.
+        let (_, line) = game.places::<replay::Line>()[0];
+        let go = |game: &mut Game, share: f32| {
+            let at = Vec2::new(line.min.x + line.width() * share, line.max.y - 8.0);
+            game.click(at, MouseButton::Left);
+            while game.0.world().resource::<Watching>().is_seeking() {
+                game.0.update();
+            }
+            game.wait();
+            game.sim().tick()
+        };
+        // First far on, then back.
+        for share in [0.9, 0.25] {
+            let (there, wanted) = (go(&mut game, share), share * end.0 as f32);
+            assert!(
+                (there as f32 - wanted).abs() < 25.0,
+                "{there}, not {wanted}"
+            );
+        }
+        while game.sim().tick() < half.0 {
+            game.0
+                .world_mut()
+                .run_system_cached(crate::step_match)
+                .unwrap();
+        }
+        assert_eq!(game.sim().state_hash(), half.1, "it goes as it went");
+        let redrawn = game.0.world().resource::<Redrawn>().0;
+        assert!(redrawn >= 5, "after each jump and look: {redrawn}");
+        go(&mut game, 0.998);
+        assert_eq!((game.sim().tick(), game.sim().state_hash()), end);
+        assert!(words(&mut game).contains(&"Again".into()));
+        assert!(
+            game.places::<ending::Action>().is_empty(),
+            "no summary again"
+        );
+        assert_eq!(
+            folder.shelf().list(Kind::Replay).len(),
+            1,
+            "it isn't kept twice"
+        );
+
+        game.press(&replay::Action::Play);
+        assert!(game.sim().tick() < 100 && !time(&game).is_paused());
+
+        game.hit(KeyCode::Escape);
+        assert_eq!(game.page(), Page::Pause);
+        check_buttons::<pages::Action>(&mut game, "pause of a replay");
+        let leave = pages::Action::Go(Page::Replays);
+        let (_, place) = *game.places::<pages::Action>().last().unwrap();
+        assert!(place.max.y < size.y);
+        game.0.world_mut().resource_mut::<Menu>().go(Page::None);
+        game.wait();
+        game.press(&leave);
+        game.turn_page();
+        assert_eq!(*game.0.world().resource::<Loading>(), Loading::Title);
+        assert_eq!(time(&game).relative_speed(), 1.0);
+        check_buttons::<library::Action>(&mut game, "replays");
+        game.press(&library::Action::Delete);
+        game.press(&library::Action::DeleteForGood);
+        assert_eq!(folder.shelf().list(Kind::Replay), []);
+        assert_eq!(folder.shelf().list(Kind::Save), [], "a replay isn't saved");
     }
 }

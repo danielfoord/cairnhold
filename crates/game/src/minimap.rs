@@ -16,6 +16,7 @@ use crate::{
     loading::{MakeWorld, loaded},
     look::Picture,
     menu::closed,
+    replay::watching,
     selection::{PLAYER, Selection},
     terrain::{drawn_height, point},
 };
@@ -47,10 +48,15 @@ struct Pictures {
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(MakeWorld, setup).add_systems(
-            Update,
-            (use_map.run_if(closed), draw).run_if(resource_exists::<Pictures>.and_then(loaded)),
-        );
+        app.add_systems(MakeWorld, setup.run_if(not(watching)))
+            .add_systems(
+                Update,
+                (use_map.run_if(closed), draw).run_if(
+                    resource_exists::<Pictures>
+                        .and_then(loaded)
+                        .and_then(not(watching)),
+                ),
+            );
     }
 }
 

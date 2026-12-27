@@ -171,7 +171,7 @@ fn spawn(
 
 /// Moves the darkness towards what the player sees now.
 fn fade(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     current: Res<Match>,
     mut fog: ResMut<Fog>,
     mut images: ResMut<Assets<Image>>,

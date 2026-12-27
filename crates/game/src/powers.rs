@@ -25,6 +25,7 @@ use crate::{
     matches::{PerMatch, SetUp},
     menu::Menu,
     orders::{Order, Price, State},
+    replay::watching,
     selection::{PLAYER, Selection, enemy_at, ground_under},
     soldiers::Drawn,
     terrain::{drawn_height, point},
@@ -104,7 +105,7 @@ impl Plugin for PowersPlugin {
             .add_observer(press)
             .add_systems(Startup, make_paint)
             .add_systems(SetUp, forget)
-            .add_systems(MakeWorld, setup)
+            .add_systems(MakeWorld, setup.run_if(not(watching)))
             .add_systems(
                 Update,
                 (
@@ -113,7 +114,7 @@ impl Plugin for PowersPlugin {
                     show_at_hand,
                     (write_bar, quiet_bar),
                 )
-                    .run_if(resource_exists::<Menu>),
+                    .run_if(resource_exists::<Menu>.and_then(not(watching))),
             )
             // After the selection has had its clicks, as for buildings.
             .add_systems(
@@ -122,7 +123,11 @@ impl Plugin for PowersPlugin {
                     clear_marks,
                     mark_zones,
                     mark_outposts,
-                    (aim, aim_poison).run_if(resource_exists::<Menu>.and_then(loaded)),
+                    (aim, aim_poison).run_if(
+                        resource_exists::<Menu>
+                            .and_then(loaded)
+                            .and_then(not(watching)),
+                    ),
                 )
                     .chain()
                     .before(TransformSystems::Propagate),

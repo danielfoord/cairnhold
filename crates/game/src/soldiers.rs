@@ -13,6 +13,7 @@ use crate::{
     actors::{Actor, Actors, Kind},
     builder::Builder,
     loading::{MakeWorld, world_made},
+    replay::{Follows, Redraw},
     settings::Settings,
     step_match,
     terrain::point,
@@ -47,6 +48,7 @@ pub struct MoveSoldiers;
 impl Plugin for SoldiersPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(MakeWorld, make_figures)
+            .add_systems(Redraw, follow_match)
             .add_systems(
                 FixedUpdate,
                 // While shaders load too, as soldiers need theirs.
@@ -337,6 +339,7 @@ fn follow_match(
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         let mut soldier = commands.spawn((
+            Follows,
             Transform::from_xyz(at.x, 0.0, -at.y),
             bevy::prelude::Visibility::default(),
             Drawn {

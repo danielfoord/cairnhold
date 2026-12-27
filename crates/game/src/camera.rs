@@ -229,7 +229,7 @@ fn steer(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
-    time: Res<Time>,
+    time: Res<Time<Real>>,
 ) {
     let (Some(keys), Some(buttons), Some(window)) = (keys, buttons, window) else {
         return;
@@ -253,7 +253,7 @@ fn steer(
         push += edge_push(pointer, window.size());
     }
     let mut next = goal.0;
-    let seconds = time.delta_secs();
+    let seconds = seconds(&time);
     // Faster from higher up, so the ground crosses the screen at a steady rate.
     next = next.panned(push.clamp_length_max(1.0) * next.distance * 0.9 * seconds);
     next.turn += axis([KeyCode::KeyE; 2], [KeyCode::KeyQ; 2]) * 1.8 * seconds;
@@ -268,8 +268,14 @@ fn steer(
     goal.0 = next.limited(current.0.map());
 }
 
-fn follow(mut focus: ResMut<Focus>, mut goal: ResMut<Goal>, time: Res<Time>) {
-    let share = 1.0 - (-14.0 * time.delta_secs()).exp();
+/// Since the last frame, whatever the match's own time does. No more than a slow frame
+/// takes, so that nothing jumps after a long one.
+fn seconds(time: &Time<Real>) -> f32 {
+    time.delta_secs().min(0.25)
+}
+
+fn follow(mut focus: ResMut<Focus>, mut goal: ResMut<Goal>, time: Res<Time<Real>>) {
+    let share = 1.0 - (-14.0 * seconds(&time)).exp();
     focus.at = focus.at.lerp(goal.0.at, share);
     focus.distance = focus.distance.lerp(goal.0.distance, share);
     focus.turn = focus.turn.lerp(goal.0.turn, share);

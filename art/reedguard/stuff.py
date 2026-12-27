@@ -77,17 +77,18 @@ def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False,
     return s.m
 
 
-def scale(name, low, high):
+def scale(name, low, high, step=None, wear=1.):
     """Leaf-shaped scales of steel, painted ivory. The paint has gone from their edges, tips and
     ribs. `k` is the tone of each, and `flow` is where on it a point is: across, down, and a
-    number of its own."""
+    number of its own. With a `step`, which is how far the next row is as a share of their length,
+    only the edge right under the row above is dark. `wear` is how dirty and rusty they are."""
     s = Shader(name)
     x, y, own = split(s, "flow")
     pos, k = s.geometry("Position"), s.attr("k")
     moved = s.node("CombineXYZ", {0: x, 1: s.math("MULTIPLY", y, 1.9), 2: s.math("MULTIPLY", own, 60.)}).outputs[0]
     broad, fine, worn = s.noise(pos, 13, 5), s.noise(pos, 190, 5), s.noise(moved, 2.6, 7, rough=.70)
     c = s.mix(s.ramp(k, (.10, 0.), (.90, 1.)), low, high)
-    c = s.mix(s.ramp(worn, (.45, 0.), (.72, .45)), c, tuple(v * .62 for v in low))
+    c = s.mix(s.ramp(worn, (.45, 0.), (.72, .45 * wear)), c, tuple(v * .62 for v in low))
     down = s.math("MAXIMUM", s.math("DIVIDE", s.math("SUBTRACT", y, .28), .72), 0.)
     half = s.math("SUBTRACT", 1.01, s.math("POWER", down, 1.60))  # As `scales.leaf`.
     edge = s.math("SUBTRACT", half, s.math("ABSOLUTE", x))
@@ -96,12 +97,17 @@ def scale(name, low, high):
     rib = s.math("MULTIPLY", s.ramp(s.math("ABSOLUTE", x), (.022, 1.), (.050, 0.)), s.ramp(worn, (.44, 0.), (.52, .9)))
     chip = s.ramp(s.math("ADD", worn, s.math("MULTIPLY", s.math("SUBTRACT", own, .5), .10)), (.655, 0.), (.675, 1.))
     bare = s.math("MAXIMUM", s.math("MAXIMUM", rim, rib), chip)
-    rust = s.ramp(s.math("SUBTRACT", edge, bite), (.10, .55), (.24, 0.))
+    rust = s.ramp(s.math("SUBTRACT", edge, bite), (.10, .55 * wear), (.24, 0.))
     c = s.mix(rust, c, (.300, .205, .115), "MULTIPLY")
     metal = s.mix(fine, (.130, .115, .095), (.420, .400, .360))
     c = s.mix(bare, c, metal)
-    c = s.mix(s.math("MULTIPLY", s.ramp(y, (.25, 1.), (.62, 0.)), .72), c, (.060, .044, .026))  # Shaded by the row above.
-    c = s.mix(s.ramp(broad, (.55, 0.), (.75, .40)), c, (.170, .130, .080))
+    if step is None:
+        dark = s.math("MULTIPLY", s.ramp(y, (.25, 1.), (.62, 0.)), .72)  # Shaded by the row above.
+    else:  # Two of that row meet over the middle of this one. Their edges are those of `scales.leaf`.
+        above = s.math("MULTIPLY", s.math("POWER", s.math("ADD", s.math("ABSOLUTE", x), .115), .625), .72)
+        dark = s.math("MULTIPLY", s.ramp(s.math("SUBTRACT", y, s.math("ADD", above, .28 - step)), (.015, 1.), (.085, 0.)), .85)
+    c = s.mix(dark, c, (.060, .044, .026))
+    c = s.mix(s.ramp(broad, (.55, 0.), (.75, .40 * wear)), c, (.170, .130, .080))
     c = s.mix(s.ramp(s.cavity(.012), (.15, .92), (.85, 0.)), c, (.030, .022, .013))
     s.set(Base_Color=c, Metallic=s.math("MULTIPLY", bare, .85), Roughness=s.mix(bare, s.mix(worn, (.34,) * 3, (.54,) * 3), (.42,) * 3), Specular_IOR_Level=.45)
     s.bump(s.math("SUBTRACT", s.math("ADD", s.math("MULTIPLY", worn, .35), s.math("MULTIPLY", fine, .10)), s.math("MULTIPLY", bare, .9)), .0008)

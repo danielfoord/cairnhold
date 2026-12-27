@@ -7,7 +7,8 @@ use std::{path::PathBuf, time::Duration};
 
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin},
-    camera::RenderTarget,
+    camera::{NormalizedRenderTarget, RenderTarget},
+    picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
     prelude::*,
     render::{
         render_resource::TextureFormat,
@@ -17,10 +18,13 @@ use bevy::{
     winit::WinitPlugin,
 };
 
-use crate::loading::loaded;
+use crate::loading::{loaded, stays};
 
 /// Frames to wait first, so that shaders are compiled and the scene is drawn.
 const WARM_UP_FRAMES: u32 = 150;
+
+/// Frames between two things that the pointer does.
+const POINTER_FRAMES: u32 = 5;
 
 /// Blank pictures to allow before giving up.
 const MAX_BLANKS: u32 = 10;
@@ -29,7 +33,15 @@ const MAX_BLANKS: u32 = 10;
 pub struct ScreenshotPlugin {
     pub path: Option<PathBuf>,
     pub size: UVec2,
+    /// Where to click first, in turn.
+    pub clicks: Vec<Vec2>,
+    /// Where the pointer is in the picture.
+    pub point: Option<Vec2>,
 }
+
+/// What the pointer still does, the next one last.
+#[derive(Resource)]
+struct Pointer(Vec<(Vec2, PointerAction)>);
 
 #[derive(Resource)]
 struct Target {
@@ -62,8 +74,43 @@ impl Plugin for ScreenshotPlugin {
             path: self.path.clone(),
             image,
         })
+        .insert_resource(Pointer(steps(&self.clicks, self.point)))
         .add_systems(PostStartup, aim_camera)
-        .add_systems(Update, capture.run_if(loaded));
+        .add_systems(Update, (capture, use_pointer).run_if(loaded.or_else(stays)));
+    }
+}
+
+const MOVE: PointerAction = PointerAction::Move { delta: Vec2::ZERO };
+
+fn steps(clicks: &[Vec2], point: Option<Vec2>) -> Vec<(Vec2, PointerAction)> {
+    let left = PointerButton::Primary;
+    let click = [
+        MOVE,
+        PointerAction::Press(left),
+        PointerAction::Release(left),
+    ];
+    let clicks = clicks.iter();
+    let steps = clicks.flat_map(|&at| click.map(|action| (at, action)));
+    let mut steps: Vec<_> = steps.chain(point.map(|at| (at, MOVE))).collect();
+    steps.reverse();
+    steps
+}
+
+/// Does one thing every few frames, so that what a click opens is there for the next one.
+fn use_pointer(
+    mut pointer: ResMut<Pointer>,
+    mut inputs: MessageWriter<PointerInput>,
+    target: Res<Target>,
+    mut frame: Local<u32>,
+) {
+    *frame += 1;
+    if !frame.is_multiple_of(POINTER_FRAMES) {
+        return;
+    }
+    if let Some((position, action)) = pointer.0.pop() {
+        let target = NormalizedRenderTarget::Image(target.image.clone().into());
+        let location = Location { target, position };
+        inputs.write(PointerInput::new(PointerId::Mouse, location, action));
     }
 }
 
@@ -133,6 +180,18 @@ fn is_blank(pixels: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clicks_in_turn_and_then_points() {
+        let (a, b, c) = (Vec2::X, Vec2::Y, Vec2::ONE);
+        let mut steps = steps(&[a, b], Some(c));
+        steps.reverse();
+        assert_eq!(steps.len(), 7);
+        assert_eq!([steps[0].0, steps[3].0, steps[6].0], [a, b, c]);
+        assert!(matches!(steps[4].1, PointerAction::Press(_)));
+        // They have to be done before the picture is taken.
+        const { assert!(WARM_UP_FRAMES / POINTER_FRAMES > 20) };
+    }
 
     #[test]
     fn spots_a_blank_picture() {

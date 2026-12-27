@@ -16,15 +16,15 @@ use cairnhold_sim::{BattalionId, BuildingId, PlayerId, Rally, Sim, Stance};
 
 use crate::{
     Match,
-    buildings::{BuildingsPlugin, Choice, IdleButton},
+    buildings::{BuildingsPlugin, IdleButton},
     camera::{CameraPlugin, Goal},
     ending::{self, EndingPlugin},
-    hud::{HudPlugin, SMALLEST, Solid, Tip},
+    hud::{HudPlugin, Measure, Middle, Name, SMALLEST, Solid, TipBox},
     loading::{Loading, MakeWorld},
     look::LookPlugin,
-    menu::MenuPlugin,
+    menu::{self, MenuPlugin},
     minimap::{MinimapPlugin, Surface},
-    powers::{Aiming, PowerButton, PowersPlugin, Toggle},
+    powers::{Act, Aiming, PowerButton, PowersPlugin, Toggle},
     selection::{PLAYER, Selection, SelectionPlugin},
     settings::{Settings, SettingsPlugin},
     soldiers::Drawn,
@@ -241,36 +241,152 @@ fn everything_fits_in_small_and_large_windows() {
             for (i, &(_, panel)) in panels.iter().enumerate() {
                 assert!(inside(window, panel), "{case}: {panel:?} is cut off");
                 for &(_, other) in &panels[..i] {
-                    assert!(
-                        panel.intersect(other).is_empty(),
-                        "{case}: {panel:?}, {other:?}"
-                    );
+                    // Parts of the frame touch, and are rounded to whole pixels.
+                    let shared = panel.inflate(-0.5).intersect(other.inflate(-0.5));
+                    assert!(shared.is_empty(), "{case}: {panel:?}, {other:?}");
                 }
             }
             for (text, place) in game.places::<Text>() {
                 let world = game.0.world();
                 let words = &world.get::<Text>(text).unwrap().0;
-                let holder = panels.iter().any(|&(_, panel)| inside(panel, place));
-                let button = game_button(world, text);
-                assert!(holder || button.is_some(), "{case}: {words:?} sticks out");
-                if let Some(button) = button {
-                    assert!(
-                        inside(button.inflate(0.5), place),
-                        "{case}: {words:?} is too long"
-                    );
-                }
+                let holder = holder(world, text).unwrap_or(window);
+                assert!(
+                    inside(holder.inflate(0.5), place),
+                    "{case}: {words:?} at {place:?} sticks out of {holder:?}"
+                );
             }
         }
     }
 }
 
-/// The button that a text is directly on.
-fn game_button(world: &World, text: Entity) -> Option<Rect> {
-    let parent = world.get::<ChildOf>(text)?.parent();
-    world.get::<Button>(parent)?;
-    let size = world.get::<ComputedNode>(parent)?.size();
-    let place = world.get::<UiGlobalTransform>(parent)?;
-    Some(Rect::from_center_size(place.translation, size))
+/// Checks that the words on each button are inside it, and the buttons in the window.
+fn check_buttons<A: Component>(game: &mut Game, case: &str) {
+    let window = Rect::from_corners(Vec2::ZERO, game.window().1).inflate(0.5);
+    let buttons = game.places::<A>();
+    assert!(!buttons.is_empty(), "{case}: no buttons");
+    for (text, place) in game.places::<Text>() {
+        let world = game.0.world();
+        let parent = world.get::<ChildOf>(text).map(ChildOf::parent);
+        if let Some((_, button)) = buttons.iter().find(|(b, _)| Some(*b) == parent) {
+            let words = &world.get::<Text>(text).unwrap().0;
+            let fits = button.inflate(0.5).union(place) == button.inflate(0.5);
+            assert!(fits, "{case}: {words:?} at {place:?} in {button:?}");
+            assert_eq!(window.union(*button), window, "{case}: {words:?}");
+        }
+    }
+}
+
+#[test]
+fn the_settings_screen_fits_and_works_with_clicks() {
+    for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
+        let mut game = Game::new(crate::first_match(), size);
+        let toggles = game.places::<menu::Action>();
+        assert_eq!(toggles.len(), 1, "closed at first");
+        game.click(toggles[0].1.center(), MouseButton::Left);
+        check_buttons::<menu::Action>(&mut game, &format!("{size}"));
+        let find = |game: &mut Game, wanted: menu::Action| {
+            let all = game.places::<menu::Action>();
+            let world = game.0.world();
+            let found = all
+                .iter()
+                .find(|(button, _)| world.get::<menu::Action>(*button) == Some(&wanted));
+            found.unwrap().1.center()
+        };
+        let limit = find(&mut game, menu::Action::Choose(menu::Item::FrameLimit, 1));
+        game.click(limit, MouseButton::Left);
+        assert_eq!(game.0.world().resource::<Settings>().frame_limit, 60);
+        assert!(game.0.world().resource::<Time<Virtual>>().is_paused());
+    }
+}
+
+#[test]
+fn a_bar_empties_from_the_right() {
+    let (mut sim, own) = busy_match();
+    let enemy = sim.data().battalions["bridgeward"].clone();
+    let at = sim.battalion(own[0]).unwrap().position();
+    let north = cairnhold_sim::Vec2::from_ints(0, 1);
+    sim.spawn(PlayerId(1), &enemy, at + north, north);
+    let is_hurt = |sim: &Sim| {
+        let (left, full) = crate::hud::health(sim.battalion(own[0]).unwrap());
+        left < full * 0.9
+    };
+    for _ in 0..60 * 20 {
+        if is_hurt(&sim) {
+            break;
+        }
+        sim.step();
+    }
+    assert!(is_hurt(&sim));
+    let mut game = Game::new(sim, SMALLEST);
+    game.select(&own[..1], None);
+    let mut hurt = 0;
+    for (filled, place) in game.places::<Measure>() {
+        let world = game.0.world();
+        if world.get::<Text>(filled).is_some() {
+            continue;
+        }
+        let bar = world.get::<ChildOf>(filled).unwrap().parent();
+        let size = world.get::<ComputedNode>(bar).unwrap().size();
+        let middle = world.get::<UiGlobalTransform>(bar).unwrap().translation;
+        let bar = Rect::from_center_size(middle, size);
+        assert!(
+            (place.min.x - bar.min.x).abs() < 1.5,
+            "{place:?} in {bar:?}"
+        );
+        hurt += u32::from(place.max.x < bar.max.x - 3.0);
+    }
+    assert!(hurt > 0, "no bar shows it");
+}
+
+#[test]
+fn what_a_building_is_for_fits_beside_its_picture() {
+    use cairnhold_sim::{Faction, Place};
+    let mut sides = [Faction::Valemark, Faction::HollowCourt];
+    for _ in 0..2 {
+        let mut sim = Sim::skirmish_in(Place::Valley, 0, sides);
+        sides.reverse();
+        sim.grant(PLAYER, 50_000);
+        let own = sim.buildings().iter().find(|b| b.owner() == PLAYER);
+        let near = own.unwrap().position();
+        let mut own = vec![own.unwrap().id()];
+        for kind in sim.data().clone().buildings.keys() {
+            if let Some(site) = sim.nearest_site(PLAYER, kind, near, 0) {
+                own.extend(sim.found(PLAYER, kind, site));
+            }
+        }
+        assert!(own.len() > 5, "{own:?}");
+        let mut game = Game::new(sim, SMALLEST);
+        for building in own {
+            game.select(&[], Some(building));
+            let name = game.sim().building(building).unwrap().stats().name.clone();
+            let (_, middle) = game.places::<Middle>()[0];
+            let middle = middle.inflate(0.5);
+            for (text, place) in game.places::<Text>() {
+                let words = &game.0.world().get::<Text>(text).unwrap().0;
+                let fits = !middle.contains(place.center()) || middle.union(place) == middle;
+                assert!(fits, "{name}: {words:?} at {place:?} in {middle:?}");
+            }
+        }
+    }
+}
+
+/// The nearest part around a text that it must stay in.
+fn holder(world: &World, text: Entity) -> Option<Rect> {
+    let mut part = text;
+    loop {
+        part = world.get::<ChildOf>(part)?.parent();
+        let place = world.entity(part);
+        if place.contains::<Button>()
+            || place.contains::<Solid>()
+            || place.contains::<TipBox>()
+            || place.contains::<Middle>()
+            || place.contains::<Name>()
+        {
+            let size = place.get::<ComputedNode>()?.size();
+            let middle = place.get::<UiGlobalTransform>()?.translation;
+            return Some(Rect::from_center_size(middle, size));
+        }
+    }
 }
 
 #[test]
@@ -376,30 +492,21 @@ fn a_building_goes_where_it_is_put() {
     let mut game = Game::new(crate::first_match(), SMALLEST);
     let builders = idle(&game);
     game.select(&builders, None);
-    let world = game.0.world_mut();
-    let mut choices = world.query::<(Entity, &Choice)>();
-    let found = choices
-        .iter(world)
-        .find(|(_, choice)| choice.0 == "millstead");
-    let choice = found.unwrap().0;
-    let buttons = game.places::<Button>();
-    let (_, button) = buttons
-        .iter()
-        .find(|(entity, _)| *entity == choice)
-        .unwrap();
+    let button = game.button(&Action::Build("millstead".into()));
 
-    game.point(button.center());
+    assert!(game.places::<TipBox>().is_empty(), "nothing to say yet");
+    game.point(button);
+    assert_eq!(game.places::<TipBox>().len(), 1);
     let world = game.0.world_mut();
-    let mut tips = world.query::<(&Tip, &Text)>();
-    let shown = tips
-        .iter(world)
-        .any(|(_, text)| text.0.starts_with("Earns up to"));
+    let mut texts = world.query::<&Text>();
+    let mut texts = texts.iter(world);
+    let shown = texts.any(|text| text.0.starts_with("Earns up to"));
     assert!(shown, "says what it is for");
 
     let count = |game: &Game| game.sim().buildings().len();
     let before = count(&game);
-    game.click(button.center(), MouseButton::Left);
-    assert_eq!(count(&game), before, "not under the list");
+    game.click(button, MouseButton::Left);
+    assert_eq!(count(&game), before, "not under the button");
     // The first open place, going along the middle of the window.
     for x in 0..12 {
         game.click(Vec2::new(300.0 + x as f32 * 40.0, 300.0), MouseButton::Left);
@@ -419,16 +526,8 @@ fn a_wall_goes_up_along_a_drag() {
     let mut game = Game::new(crate::first_match(), SMALLEST);
     let builders = idle(&game);
     game.select(&builders, None);
-    let world = game.0.world_mut();
-    let mut choices = world.query::<(Entity, &Choice)>();
-    let found = choices.iter(world).find(|(_, choice)| choice.0 == "wall");
-    let choice = found.unwrap().0;
-    let buttons = game.places::<Button>();
-    let (_, button) = buttons
-        .iter()
-        .find(|(entity, _)| *entity == choice)
-        .unwrap();
-    game.click(button.center(), MouseButton::Left);
+    let button = game.button(&Action::Build("wall".into()));
+    game.click(button, MouseButton::Left);
 
     let money = game.sim().money(PLAYER);
     let (from, to) = (Vec2::new(420.0, 330.0), Vec2::new(600.0, 260.0));
@@ -498,18 +597,25 @@ fn a_power_is_chosen_aimed_and_used() {
     let (_, toggle) = game.places::<Toggle>()[0];
     game.click(toggle.center(), MouseButton::Left);
     let springs = power(&mut game, "clear_springs").unwrap();
+    // A click tells about it. Points are spent with the button beside that.
     game.click(springs, MouseButton::Left);
+    assert!(!game.sim().has_power(PLAYER, "clear_springs"));
+    let (_, act) = game.places::<Act>()[0];
+    game.click(act.center(), MouseButton::Left);
     assert!(game.sim().has_power(PLAYER, "clear_springs"));
     assert_eq!(game.sim().points(PLAYER), 0);
-    // Another click aims it. A right click gives up.
+    // Another click aims it, which closes the panel. A right click gives up.
     let aims = |game: &Game| game.0.world().resource::<Aiming>().0.is_some();
     game.click(springs, MouseButton::Left);
     assert!(aims(&game));
+    assert!(game.places::<Act>().is_empty(), "still open");
     let ground = Vec2::new(640.0, 300.0);
     game.click(ground, MouseButton::Right);
     assert!(!aims(&game));
     let ready = |game: &Game| game.sim().power_ready_in(PLAYER, "clear_springs");
     assert_eq!(ready(&game), cairnhold_sim::Fx::ZERO);
+    // It is at hand without the panel.
+    let springs = power(&mut game, "clear_springs").unwrap();
     game.click(springs, MouseButton::Left);
     game.click(ground, MouseButton::Left);
     assert!(ready(&game) > cairnhold_sim::Fx::ZERO);
@@ -610,6 +716,7 @@ fn a_match_ends_with_a_summary() {
         let window = Rect::from_corners(Vec2::ZERO, SMALLEST);
         let buttons = game.places::<ending::Action>();
         assert_eq!(buttons.len(), 2);
+        check_buttons::<ending::Action>(&mut game, word);
         for (_, place) in &buttons {
             assert_eq!(window.union(*place), window, "{place:?} is cut off");
         }

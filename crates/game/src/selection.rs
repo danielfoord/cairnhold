@@ -122,10 +122,6 @@ impl Plugin for SelectionPlugin {
 }
 
 impl Selection {
-    pub fn is_empty(&self) -> bool {
-        self.chosen.is_empty() && self.building.is_none()
-    }
-
     #[cfg(test)]
     pub fn of(battalions: impl IntoIterator<Item = BattalionId>) -> Self {
         Self {
@@ -198,12 +194,26 @@ impl Selection {
         }
     }
 
-    fn save_group(&mut self, number: usize) {
+    /// Selects only this battalion.
+    pub fn only(&mut self, battalion: BattalionId) {
+        self.building = None;
+        self.chosen = [battalion].into();
+    }
+
+    /// The saved groups with their numbers, as they are on the keyboard.
+    pub fn groups(&self) -> impl Iterator<Item = (usize, &BTreeSet<BattalionId>)> {
+        let numbers = (1..10).chain([0]);
+        numbers
+            .map(|number| (number, &self.groups[number]))
+            .filter(|(_, group)| !group.is_empty())
+    }
+
+    pub fn save_group(&mut self, number: usize) {
         self.groups[number] = self.chosen.clone();
     }
 
     /// Selects a group. An empty group changes nothing.
-    fn recall_group(&mut self, number: usize) {
+    pub fn recall_group(&mut self, number: usize) {
         if !self.groups[number].is_empty() {
             self.building = None;
             self.chosen = self.groups[number].clone();

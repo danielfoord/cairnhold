@@ -4,10 +4,11 @@ use bevy::{prelude::*, ui_widgets::Activate};
 use cairnhold_sim::{Ending, Player, PlayerId, Sim, TICKS_PER_SECOND};
 
 use crate::{
-    Match,
+    Match, Terms,
     buildings::{GOLD, WARNING},
+    hud::number,
     loading::loaded,
-    look::{FAINT, Skin, TEXT, TITLE, button_look, label, label_in},
+    look::{BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, button_of, label, label_in},
     selection::PLAYER,
 };
 
@@ -38,7 +39,7 @@ pub fn goes_on(current: Res<Match>) -> bool {
 
 fn title(ending: Ending) -> (&'static str, Color) {
     match ending {
-        Ending::Won(PLAYER) => ("Victory", GOLD),
+        Ending::Won(PLAYER) => ("Victory", HEADING),
         Ending::Won(_) => ("Defeat", WARNING),
         Ending::Draw => ("Nobody is left", TEXT),
     }
@@ -46,41 +47,31 @@ fn title(ending: Ending) -> (&'static str, Color) {
 
 fn length(sim: &Sim) -> String {
     let seconds = sim.tick() / u64::from(TICKS_PER_SECOND);
-    format!("after {}:{:02}", seconds / 60, seconds % 60)
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// The lines of the table, under their headings.
-fn lines(player: &Player) -> [(&'static str, [(&'static str, u32); 3]); 3] {
+/// The lines of the table.
+fn lines(player: &Player) -> [(&'static str, u32); 9] {
     let tally = player.tally();
     [
-        (
-            "Army",
-            [
-                ("Battalions trained", tally.trained),
-                ("Enemy soldiers killed", tally.killed),
-                ("Soldiers lost", tally.fallen),
-            ],
-        ),
-        (
-            "Buildings",
-            [
-                ("Built", tally.built),
-                ("Enemy ones destroyed", tally.razed),
-                ("Lost", tally.lost),
-            ],
-        ),
-        (
-            "Economy",
-            [
-                ("Money earned", tally.earned),
-                ("Money spent", tally.spent),
-                ("Money left", player.money),
-            ],
-        ),
+        ("Battalions trained", tally.trained),
+        ("Enemy soldiers killed", tally.killed),
+        ("Soldiers lost", tally.fallen),
+        ("Buildings built", tally.built),
+        ("Enemy buildings destroyed", tally.razed),
+        ("Buildings lost", tally.lost),
+        ("Money earned", tally.earned),
+        ("Money spent", tally.spent),
+        ("Money left", player.money),
     ]
 }
 
-fn show(mut commands: Commands, current: Res<Match>, mut shown: Local<bool>) {
+fn show(
+    mut commands: Commands,
+    current: Res<Match>,
+    terms: Option<Res<Terms>>,
+    mut shown: Local<bool>,
+) {
     let sim = &current.0;
     let Some(ending) = sim.ending().filter(|_| !*shown) else {
         return;
@@ -100,60 +91,101 @@ fn show(mut commands: Commands, current: Res<Match>, mut shown: Local<bool>) {
             justify_content: JustifyContent::Center,
             ..default()
         },
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        BackgroundColor(Color::srgba(0.043, 0.055, 0.043, 0.56)),
         GlobalZIndex(25),
     );
     let panel = (
         Node {
-            width: px(560),
+            width: px(700),
+            margin: UiRect::top(px(90)),
             flex_direction: FlexDirection::Column,
-            row_gap: px(5),
-            padding: UiRect::axes(px(42), px(34)),
+            row_gap: px(8),
+            padding: UiRect::axes(px(52), px(38)),
             ..default()
         },
         Skin::Slab,
     );
-    let row = |panel: &mut ChildSpawnerCommands, cells: [(&str, Color); 3]| {
-        panel.spawn(Node::default()).with_children(|row| {
-            for (place, (text, color)) in cells.into_iter().enumerate() {
-                let (width, across) = match place {
-                    0 => (percent(50), JustifyContent::Start),
-                    _ => (percent(25), JustifyContent::End),
-                };
-                let cell = Node {
-                    width,
-                    justify_content: across,
-                    ..default()
-                };
-                row.spawn(cell).with_child(label(text, 15.0, color));
-            }
-        });
+    // It stands on the frame's upper edge.
+    let crown = Node {
+        position_type: PositionType::Absolute,
+        width: px(336),
+        height: px(160),
+        left: px(182),
+        top: px(-122),
+        ..default()
+    };
+    let cell = |place: usize| Node {
+        width: if place == 0 { percent(50) } else { percent(25) },
+        justify_content: if place == 0 {
+            JustifyContent::Start
+        } else {
+            JustifyContent::End
+        },
+        ..default()
     };
     let (word, color) = title(ending);
+    let mut about = length(sim);
+    if let Some(terms) = terms {
+        about = format!("{}, {about}", terms.words());
+    }
     commands.spawn(screen).with_children(|screen| {
         screen.spawn(panel).with_children(|panel| {
-            panel.spawn(label_in(TITLE, word, 44.0, color));
-            panel.spawn(label(&length(sim), 15.0, FAINT));
-            let (ours, theirs) = (lines(ours), lines(theirs));
-            for ((heading, ours), (_, theirs)) in ours.into_iter().zip(theirs) {
-                row(panel, [(heading, GOLD), ("You", FAINT), ("Enemy", FAINT)]);
-                for ((name, own), (_, other)) in ours.into_iter().zip(theirs) {
-                    let (own, other) = (own.to_string(), other.to_string());
-                    row(panel, [(name, TEXT), (&own, TEXT), (&other, TEXT)]);
+            panel.spawn((crown, Picture::frame("crown")));
+            let middle = Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                ..default()
+            };
+            panel.spawn(middle).with_children(|middle| {
+                middle.spawn(label_in(TITLE, word, 54.0, color));
+                middle.spawn(label(&about, 19.0, FAINT));
+            });
+            let headings = Node {
+                border: UiRect::bottom(px(1)),
+                padding: UiRect::bottom(px(3)),
+                ..default()
+            };
+            let line = BorderColor::all(Color::srgb(0.49, 0.40, 0.22));
+            panel.spawn((headings, line)).with_children(|row| {
+                for (place, text) in ["", "You", "Enemy"].into_iter().enumerate() {
+                    row.spawn(cell(place))
+                        .with_child(label_in(BOLD, text, 18.0, GOLD));
                 }
+            });
+            for ((name, own), (_, other)) in lines(ours).into_iter().zip(lines(theirs)) {
+                panel.spawn(Node::default()).with_children(|row| {
+                    row.spawn(cell(0)).with_child(label(name, 18.0, TEXT));
+                    for (place, amount) in [(1, own), (2, other)] {
+                        row.spawn(cell(place)).with_child(label_in(
+                            BOLD,
+                            &number(amount),
+                            18.0,
+                            TEXT,
+                        ));
+                    }
+                });
             }
             let buttons = Node {
-                column_gap: px(10),
-                margin: UiRect::top(px(12)),
+                column_gap: px(12),
+                margin: UiRect::top(px(8)),
                 ..default()
             };
             panel.spawn(buttons).with_children(|row| {
-                for (action, text) in [(Action::Look, "Look at the field"), (Action::Quit, "Quit")]
-                {
+                for (action, skin, text) in [
+                    (Action::Look, Skin::Main, "Look at the field"),
+                    (Action::Quit, Skin::Stone, "Quit"),
+                ] {
+                    let button = Node {
+                        width: percent(50),
+                        height: px(54),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    };
                     row.spawn((
                         action,
-                        button_look(percent(50), JustifyContent::Center),
-                        children![label(text, 15.0, TEXT)],
+                        button_of(skin, button),
+                        children![label(text, 21.0, TEXT)],
                     ));
                 }
             });

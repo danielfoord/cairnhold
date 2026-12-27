@@ -3,6 +3,7 @@
 
 use bevy::{
     asset::uuid_handle,
+    image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     picking::hover::Hovered,
     prelude::*,
     sprite::{BorderRect, SliceScaleMode, TextureSlicer},
@@ -11,7 +12,9 @@ use bevy::{
     ui_widgets::Button,
 };
 
-use crate::loading::Awaited;
+use cairnhold_sim::Faction;
+
+use crate::{loading::Awaited, mipmaps};
 
 /// For titles and names, 20 pixels or larger.
 pub const TITLE: Handle<Font> = uuid_handle!("0c9a4b1e-7a53-4b43-9f6e-3f0f1a6b5d01");
@@ -25,14 +28,26 @@ pub const HEADING: Color = Color::srgb(1.0, 0.85, 0.54);
 
 pub struct LookPlugin;
 
+/// The side whose frames the interface has. The Valemark's if left out.
+#[derive(Resource)]
+pub struct Style(pub Faction);
+
+/// What the names of a side's own pictures end with.
+fn ending(style: Option<&Style>) -> &'static str {
+    match style {
+        Some(Style(Faction::HollowCourt)) => "-court",
+        _ => "",
+    }
+}
+
 /// What a part of the interface is made of. It stretches to any size, but its corners
 /// don't.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Skin {
     /// The frame of a whole screen.
     Slab,
-    /// The same with a thinner edge, for panels around the match.
-    Panel,
+    /// Behind what is said about the thing under the pointer.
+    Tip,
     Stone,
     /// The button of the choice that is made.
     Chosen,
@@ -42,28 +57,24 @@ pub enum Skin {
 
 impl Skin {
     #[cfg(test)]
-    const ALL: [Self; 5] = [
-        Self::Slab,
-        Self::Panel,
-        Self::Stone,
-        Self::Chosen,
-        Self::Main,
-    ];
+    const ALL: [Self; 5] = [Self::Slab, Self::Tip, Self::Stone, Self::Chosen, Self::Main];
 
     /// The picture's name, how many of its pixels a corner takes, and how large the
     /// corner is shown.
     fn picture(self) -> (&'static str, f32, f32) {
         match self {
             Self::Slab => ("slab", 88.0, 32.0),
-            Self::Panel => ("slab", 88.0, 18.0),
+            Self::Tip => ("tip", 60.0, 24.0),
             Self::Stone => ("stone-dark", 32.0, 9.0),
             Self::Chosen => ("stone-teal", 32.0, 9.0),
             Self::Main => ("stone-fire", 32.0, 9.0),
         }
     }
 
-    fn path(self) -> String {
-        format!("interface/{}.png", self.picture().0)
+    fn path(self, style: Option<&Style>) -> String {
+        let own = matches!(self, Self::Slab | Self::Tip);
+        let side = if own { ending(style) } else { "" };
+        format!("interface/{}{side}.png", self.picture().0)
     }
 }
 
@@ -88,7 +99,10 @@ impl Plugin for LookPlugin {
             let added = fonts.insert(&handle, Font::from_bytes(data.to_vec()));
             debug_assert!(added.is_ok(), "these handles always have room");
         }
-        app.add_observer(dress).add_systems(Update, light_buttons);
+        app.init_resource::<Unread>()
+            .add_observer(dress)
+            .add_observer(hang)
+            .add_systems(Update, (light_buttons, light_pictures, add_sizes));
     }
 }
 
@@ -97,6 +111,7 @@ fn dress(
     added: On<Insert<Skin>>,
     skins: Query<&Skin>,
     assets: Res<AssetServer>,
+    style: Option<Res<Style>>,
     mut awaited: Option<ResMut<Awaited>>,
     mut commands: Commands,
 ) {
@@ -104,7 +119,7 @@ fn dress(
         return;
     };
     let (_, corner, shown) = skin.picture();
-    let image: Handle<Image> = assets.load(skin.path());
+    let image: Handle<Image> = assets.load(skin.path(style.as_deref()));
     if let Some(awaited) = &mut awaited {
         let file = image.clone().untyped();
         if !awaited.0.contains(&file) {
@@ -122,6 +137,265 @@ fn dress(
         visual_box: VisualBox::BorderBox,
         ..default()
     });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// Each side has its own.
+    Frame,
+    Icon,
+    Logo,
+}
+
+/// A picture that fills its node.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct Picture {
+    name: String,
+    kind: Kind,
+    /// Multiplies its colours.
+    shade: Color,
+}
+
+impl Picture {
+    pub fn logo() -> Self {
+        Self {
+            name: "logo".into(),
+            kind: Kind::Logo,
+            shade: Color::WHITE,
+        }
+    }
+
+    pub fn frame(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            kind: Kind::Frame,
+            shade: Color::WHITE,
+        }
+    }
+
+    /// The small picture of a unit, a building, an order or a power.
+    pub fn icon(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            kind: Kind::Icon,
+            shade: Color::WHITE,
+        }
+    }
+
+    fn path(&self, style: Option<&Style>) -> String {
+        let name = &self.name;
+        match self.kind {
+            Kind::Frame => format!("interface/{name}{}.png", ending(style)),
+            Kind::Icon => format!("interface/icons/{name}.jpg"),
+            Kind::Logo => format!("interface/{name}.png"),
+        }
+    }
+
+    /// For what can't be used now.
+    pub fn dimmed(self) -> Self {
+        Self {
+            shade: Color::srgb(0.42, 0.44, 0.46),
+            ..self
+        }
+    }
+}
+
+/// Pictures that have no smaller sizes yet.
+#[derive(Resource, Default)]
+struct Unread(Vec<Handle<Image>>);
+
+/// Every icon, kept from the start so that none appears late.
+#[derive(Resource)]
+struct Icons(#[expect(dead_code, reason = "only keeps them")] Vec<Handle<Image>>);
+
+/// Reads the icons for all of these before the match shows.
+pub fn keep_icons<'a>(
+    names: impl Iterator<Item = &'a str>,
+    assets: &AssetServer,
+    awaited: &mut Awaited,
+    commands: &mut Commands,
+) {
+    let icons: Vec<Handle<Image>> = names
+        .map(|name| assets.load(Picture::icon(name).path(None)))
+        .collect();
+    awaited
+        .0
+        .extend(icons.iter().map(|icon| icon.clone().untyped()));
+    commands.queue({
+        let icons = icons.clone();
+        move |world: &mut World| world.resource_mut::<Unread>().0.extend(icons)
+    });
+    commands.insert_resource(Icons(icons));
+}
+
+/// Shows the picture on whatever gets one.
+fn hang(
+    added: On<Insert<Picture>>,
+    pictures: Query<&Picture>,
+    assets: Res<AssetServer>,
+    style: Option<Res<Style>>,
+    mut awaited: Option<ResMut<Awaited>>,
+    mut unread: ResMut<Unread>,
+    mut commands: Commands,
+) {
+    let Ok(picture) = pictures.get(added.entity) else {
+        return;
+    };
+    let path = picture.path(style.as_deref());
+    let is_new = assets.get_handle::<Image>(&path).is_none();
+    let image: Handle<Image> = assets.load(path);
+    if is_new {
+        unread.0.push(image.clone());
+        if let Some(awaited) = &mut awaited {
+            awaited.0.push(image.clone().untyped());
+        }
+    }
+    commands.entity(added.entity).insert(ImageNode {
+        image,
+        color: picture.shade,
+        image_mode: NodeImageMode::Stretch,
+        visual_box: VisualBox::BorderBox,
+        ..default()
+    });
+}
+
+/// Pictures are larger than they show, except in the largest windows. Smaller sizes keep
+/// their edges smooth.
+fn add_sizes(mut unread: ResMut<Unread>, mut images: ResMut<Assets<Image>>) {
+    unread.0.retain(|handle| {
+        let Some(mut image) = images.get_mut(handle) else {
+            return true;
+        };
+        mipmaps::add(&mut image, 1);
+        // The size nearest to the shown one, as a mix of two is blurred.
+        image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            mipmap_filter: ImageFilterMode::Nearest,
+            ..ImageSamplerDescriptor::linear()
+        });
+        false
+    });
+}
+
+/// The colours of a bar: its upper edge, its upper half and its lower half.
+pub type Metal = [Color; 3];
+pub const HEALTHY: Metal = [
+    Color::srgb(0.71, 0.93, 0.37),
+    Color::srgb(0.37, 0.68, 0.13),
+    Color::srgb(0.27, 0.54, 0.08),
+];
+pub const HURT: Metal = [
+    Color::srgb(1.0, 0.84, 0.40),
+    Color::srgb(0.85, 0.60, 0.11),
+    Color::srgb(0.67, 0.45, 0.06),
+];
+pub const LEARNED: Metal = [
+    Color::srgb(0.83, 0.66, 1.0),
+    Color::srgb(0.54, 0.33, 0.85),
+    Color::srgb(0.42, 0.22, 0.71),
+];
+pub const WORK: Metal = [
+    Color::srgb(1.0, 0.82, 0.54),
+    Color::srgb(0.91, 0.53, 0.18),
+    Color::srgb(0.72, 0.37, 0.07),
+];
+
+/// How a bar of this metal is lit.
+pub fn metal([edge, upper, lower]: Metal) -> BackgroundGradient {
+    LinearGradient::to_bottom(vec![
+        ColorStop::percent(edge, 0.0),
+        ColorStop::percent(upper, 48.0),
+        ColorStop::percent(lower, 52.0),
+        ColorStop::percent(upper, 100.0),
+    ])
+    .into()
+}
+
+/// A bar that `filled` keeps as wide as it should be.
+pub fn gauge(
+    parent: &mut ChildSpawnerCommands,
+    filled: impl Bundle,
+    look: Metal,
+    place: Node,
+) -> Entity {
+    let mut bar = parent.spawn((
+        Node {
+            overflow: Overflow::clip(),
+            ..place
+        },
+        BackgroundColor(Color::srgb(0.035, 0.042, 0.044)),
+        Outline::new(px(1), Val::ZERO, Color::BLACK),
+    ));
+    bar.with_child((
+        filled,
+        Node {
+            // From the left, wherever the bar has its text.
+            position_type: PositionType::Absolute,
+            left: px(0),
+            height: percent(100),
+            border: UiRect::right(px(1)),
+            ..default()
+        },
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.6)),
+        metal(look),
+    ));
+    bar.id()
+}
+
+/// The lit edge that lies over a small picture.
+pub fn rim() -> impl Bundle {
+    (
+        cover(),
+        BorderColor {
+            top: Color::srgba(1.0, 1.0, 1.0, 0.36),
+            ..BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.13))
+        },
+        BackgroundGradient::from(LinearGradient::to_bottom(vec![
+            ColorStop::percent(Color::NONE, 68.0),
+            ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.55), 100.0),
+        ])),
+        Shine,
+        BackgroundColor(Color::NONE),
+        Pickable::IGNORE,
+    )
+}
+
+/// All of the node that it is in.
+pub fn cover() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        border: UiRect::all(px(1)),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    }
+}
+
+/// A square on its corner with a number in it.
+pub fn diamond(parent: &mut ChildSpawnerCommands, place: Node, light: Color, number: impl Bundle) {
+    let dark = light.darker(0.35);
+    parent
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..place
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|place| {
+            place.spawn((
+                cover(),
+                UiTransform::from_rotation(Rot2::degrees(45.0)),
+                BackgroundGradient::from(LinearGradient::to_right(vec![
+                    ColorStop::auto(light),
+                    ColorStop::auto(dark),
+                ])),
+                Outline::new(px(2), Val::ZERO, Color::srgb(0.85, 0.66, 0.29)),
+            ));
+            place.spawn(number);
+        });
 }
 
 /// How bright a button is.
@@ -156,6 +430,37 @@ fn light_buttons(
     }
 }
 
+/// The light over a picture on a button.
+#[derive(Component)]
+struct Shine;
+
+fn shine(hovered: bool, pressed: bool, disabled: bool) -> Color {
+    if disabled {
+        Color::NONE
+    } else if pressed {
+        Color::srgba(0.0, 0.0, 0.0, 0.35)
+    } else if hovered {
+        Color::srgba(1.0, 0.95, 0.8, 0.12)
+    } else {
+        Color::NONE
+    }
+}
+
+fn light_pictures(
+    buttons: Query<(&Hovered, Has<Pressed>, Has<InteractionDisabled>), With<Button>>,
+    mut rims: Query<(&ChildOf, &mut BackgroundColor), With<Shine>>,
+) {
+    for (parent, mut color) in &mut rims {
+        let Ok((hovered, pressed, disabled)) = buttons.get(parent.parent()) else {
+            continue;
+        };
+        let wanted = shine(hovered.get(), pressed, disabled);
+        if color.0 != wanted {
+            color.0 = wanted;
+        }
+    }
+}
+
 pub fn label(text: &str, size: f32, color: Color) -> impl Bundle {
     label_in(Handle::default(), text, size, color)
 }
@@ -182,23 +487,18 @@ pub fn label_in(font: Handle<Font>, text: &str, size: f32, color: Color) -> impl
     )
 }
 
-/// A button without what is on it.
-pub fn button_look(width: Val, across: JustifyContent) -> impl Bundle {
-    button_in(Node {
-        width,
-        height: px(30),
-        padding: UiRect::horizontal(px(10)),
-        align_items: AlignItems::Center,
-        justify_content: across,
-        ..default()
-    })
+/// A button that is a picture. Its `rim` lights up under the pointer.
+pub fn picture_button(node: Node) -> impl Bundle {
+    (
+        Button,
+        Hovered::default(),
+        node,
+        BackgroundColor(Color::BLACK),
+        Outline::new(px(1), Val::ZERO, Color::BLACK),
+    )
 }
 
 /// A button of any shape.
-pub fn button_in(node: Node) -> impl Bundle {
-    button_of(Skin::Stone, node)
-}
-
 pub fn button_of(skin: Skin, node: Node) -> impl Bundle {
     (
         Button,
@@ -220,17 +520,31 @@ mod tests {
         [16, 20].map(|at| u32::from_be_bytes(file[at..at + 4].try_into().unwrap()))
     }
 
+    fn asset(path: &str) -> Vec<u8> {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/");
+        std::fs::read(format!("{folder}{path}")).unwrap_or_else(|error| panic!("{path}: {error}"))
+    }
+
     #[test]
     fn every_skin_has_a_picture_with_room_for_its_corners() {
         for skin in Skin::ALL {
-            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/");
-            let file = std::fs::read(format!("{folder}{}", skin.path()));
-            let size = size_of(&file.unwrap_or_else(|error| panic!("{skin:?}: {error}")));
-            let corners = skin.picture().1 as u32 * 2;
-            assert!(
-                size.iter().all(|&side| side > corners),
-                "{skin:?}: {size:?}"
-            );
+            for side in [Faction::Valemark, Faction::HollowCourt] {
+                let size = size_of(&asset(&skin.path(Some(&Style(side)))));
+                let corners = skin.picture().1 as u32 * 2;
+                assert!(
+                    size.iter().all(|&side| side > corners),
+                    "{skin:?}: {size:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn both_sides_have_frames_of_the_same_shape() {
+        for name in ["core", "map", "purse", "clock", "crown"] {
+            let size = |side| size_of(&asset(&Picture::frame(name).path(Some(&Style(side)))));
+            let sizes = [Faction::Valemark, Faction::HollowCourt].map(size);
+            assert_eq!(sizes[0], sizes[1], "{name}");
         }
     }
 
@@ -249,12 +563,39 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_lights_up_under_the_pointer() {
+        let mut app = App::new();
+        app.add_systems(Update, light_pictures);
+        let world = app.world_mut();
+        let button = world.spawn(picture_button(Node::default())).id();
+        let rim = world.spawn((rim(), ChildOf(button))).id();
+        let color = |app: &App| app.world().get::<BackgroundColor>(rim).unwrap().0;
+        app.update();
+        assert_eq!(color(&app), Color::NONE);
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.update();
+        let hovered = color(&app);
+        assert!(hovered.alpha() > 0.0);
+        app.world_mut().entity_mut(button).insert(Pressed);
+        app.update();
+        assert_ne!(color(&app), hovered);
+        app.world_mut()
+            .entity_mut(button)
+            .insert(InteractionDisabled);
+        app.update();
+        assert_eq!(color(&app), Color::NONE);
+    }
+
+    #[test]
     fn a_disabled_button_looks_like_one() {
         let mut app = App::new();
         app.add_systems(Update, light_buttons);
         let button = app
             .world_mut()
-            .spawn((button_in(Node::default()), ImageNode::default()))
+            .spawn((
+                button_of(Skin::Stone, Node::default()),
+                ImageNode::default(),
+            ))
             .id();
         let color = |app: &App| app.world().get::<ImageNode>(button).unwrap().color;
         app.update();

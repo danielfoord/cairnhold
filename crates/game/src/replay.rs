@@ -7,7 +7,10 @@ use std::{
 };
 
 use bevy::{
-    ecs::schedule::ScheduleLabel, prelude::*, ui::RelativeCursorPosition, ui_widgets::Activate,
+    ecs::{schedule::ScheduleLabel, system::SystemParam},
+    prelude::*,
+    ui::ComputedUiTargetCamera,
+    ui_widgets::Activate,
 };
 use cairnhold_ai::Ai;
 use cairnhold_sim::{PlayerId, Sim, TICKS_PER_SECOND};
@@ -57,6 +60,8 @@ pub struct Watching {
     speed: usize,
     eyes: usize,
     is_paused: bool,
+    /// Where on the line the pointer has the knob, from 0 to 1.
+    held: Option<f32>,
     /// The tick to go to.
     to: Option<u64>,
     /// How the match was at some ticks.
@@ -104,13 +109,16 @@ impl Plugin for ReplayPlugin {
     fn build(&self, app: &mut App) {
         app.init_schedule(Redraw)
             .add_observer(act)
+            .add_observer(hold)
+            .add_observer(drag)
+            .add_observer(let_go)
+            .add_observer(end_drag)
             .add_systems(MakeWorld, setup)
             .add_systems(FixedUpdate, remember.after(step_match).run_if(loaded))
             .add_systems(
                 Update,
                 (
                     press_keys.run_if(resource_exists::<Menu>.and_then(closed)),
-                    use_line,
                     seek,
                     show,
                 )
@@ -134,6 +142,7 @@ impl Watching {
             speed: 0,
             eyes: 0,
             is_paused: false,
+            held: None,
             to: None,
             copies: [(0, start)].into(),
         }
@@ -158,6 +167,12 @@ impl Watching {
     fn before(&self, to: u64, now: u64) -> Option<&Copy> {
         let (tick, copy) = self.copies.range(..=to).next_back()?;
         (to < now || *tick > now).then_some(copy)
+    }
+
+    fn go_to_held(&mut self) {
+        if let Some(at) = self.held.take() {
+            self.to = Some((at * self.about.ticks as f32) as u64);
+        }
     }
 
     /// Goes on, or stops. At the end it starts again.
@@ -246,32 +261,61 @@ fn press_keys(
     }
 }
 
-/// Goes to where the line is clicked. While the button is held, only the knob moves.
-fn use_line(
-    line: Option<Single<&RelativeCursorPosition, With<Line>>>,
-    buttons: Option<Res<ButtonInput<MouseButton>>>,
-    menu: Res<Menu>,
-    mut knob: Query<&mut Node, With<Knob>>,
-    mut watching: ResMut<Watching>,
-    mut held: Local<bool>,
-) {
-    let (Some(line), Some(buttons)) = (line, buttons) else {
-        return;
-    };
-    if buttons.just_pressed(MouseButton::Left) {
-        *held = line.cursor_over && !menu.is_open();
+/// Where on the line a pointer is, from 0 to 1.
+#[derive(SystemParam)]
+struct Place<'w, 's> {
+    line: Query<
+        'w,
+        's,
+        (
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            &'static ComputedUiTargetCamera,
+        ),
+        With<Line>,
+    >,
+    cameras: Query<'w, 's, &'static Camera>,
+}
+
+impl Place<'_, '_> {
+    fn of(&self, on: Entity, pointer: &Pointer) -> Option<f32> {
+        let (node, transform, camera) = self.line.get(on).ok()?;
+        let scale = self.cameras.get(camera.get()?).ok()?;
+        let at = pointer.position * scale.target_scaling_factor().unwrap_or(1.0);
+        let at = node.normalize_point(*transform, at)?;
+        // The middle is 0. The ends are easier to hit than their one pixel.
+        Some((at.x * 1.01 + 0.5).clamp(0.0, 1.0))
     }
-    // The middle of the line is 0. Its ends are easier to hit than their one pixel.
-    let Some(at) = line.normalized.filter(|_| *held) else {
-        return;
-    };
-    let share = (at.x * 1.01 + 0.5).clamp(0.0, 1.0);
-    for mut knob in &mut knob {
-        knob.left = percent(share * 100.0);
+}
+
+/// While the button is held on the line, only the knob moves.
+fn hold(press: On<PointerPress>, place: Place, watching: Option<ResMut<Watching>>) {
+    if press.button == PointerButton::Primary
+        && let (Some(at), Some(mut watching)) = (place.of(press.entity, &press.pointer), watching)
+    {
+        watching.held = Some(at);
     }
-    if !buttons.pressed(MouseButton::Left) {
-        *held = false;
-        watching.to = Some((share * watching.about.ticks as f32) as u64);
+}
+
+fn drag(drag: On<PointerDrag>, place: Place, watching: Option<ResMut<Watching>>) {
+    if let (Some(at), Some(mut watching)) = (place.of(drag.entity, &drag.pointer), watching)
+        && watching.held.is_some()
+    {
+        watching.held = Some(at);
+    }
+}
+
+/// Goes to where the button is let go.
+fn let_go(_: On<PointerRelease>, watching: Option<ResMut<Watching>>) {
+    if let Some(mut watching) = watching {
+        watching.go_to_held();
+    }
+}
+
+/// The same after a drag, which can end where there is nothing to let go on.
+fn end_drag(_: On<PointerDragEnd>, watching: Option<ResMut<Watching>>) {
+    if let Some(mut watching) = watching {
+        watching.go_to_held();
     }
 }
 
@@ -430,42 +474,41 @@ fn add_line(bar: &mut ChildSpawnerCommands, marks: &[(f32, Option<&'static str>)
         height: px(height),
         ..default()
     };
-    bar.spawn((Line, RelativeCursorPosition::default(), line))
-        .with_children(|line| {
-            let groove = Node {
-                border: UiRect::all(px(1)),
-                ..part(0.0, 28.0, percent(100), 10.0)
-            };
-            line.spawn((
-                groove,
-                BackgroundColor(Color::srgb(0.043, 0.055, 0.043)),
-                BorderColor::all(Color::srgb(0.49, 0.40, 0.22)),
-            ));
-            let watched = part(0.0, 29.0, px(0), 8.0);
-            line.spawn((Watched, watched, BackgroundColor(FIRE)));
-            for (at, words) in marks {
-                line.spawn((part(*at, 24.0, px(3), 17.0), BackgroundColor(MARK)));
-                if let Some(words) = words {
-                    let (left, right) = span(*at, words);
-                    let room = Node {
-                        justify_content: JustifyContent::Center,
-                        ..part(left, 0.0, percent((right - left) * 100.0), 22.0)
-                    };
-                    line.spawn(room).with_child(label(words, 17.0, TEXT));
-                }
+    bar.spawn((Line, line)).with_children(|line| {
+        let groove = Node {
+            border: UiRect::all(px(1)),
+            ..part(0.0, 28.0, percent(100), 10.0)
+        };
+        line.spawn((
+            groove,
+            BackgroundColor(Color::srgb(0.043, 0.055, 0.043)),
+            BorderColor::all(Color::srgb(0.49, 0.40, 0.22)),
+        ));
+        let watched = part(0.0, 29.0, px(0), 8.0);
+        line.spawn((Watched, watched, BackgroundColor(FIRE)));
+        for (at, words) in marks {
+            line.spawn((part(*at, 24.0, px(3), 17.0), BackgroundColor(MARK)));
+            if let Some(words) = words {
+                let (left, right) = span(*at, words);
+                let room = Node {
+                    justify_content: JustifyContent::Center,
+                    ..part(left, 0.0, percent((right - left) * 100.0), 22.0)
+                };
+                line.spawn(room).with_child(label(words, 17.0, TEXT));
             }
-            let knob = Node {
-                margin: UiRect::left(px(-8)),
-                border: UiRect::all(px(2)),
-                ..part(0.0, 22.0, px(16), 22.0)
-            };
-            line.spawn((
-                Knob,
-                knob,
-                BackgroundColor(MARK),
-                BorderColor::all(Color::srgb(0.10, 0.11, 0.10)),
-            ));
-        });
+        }
+        let knob = Node {
+            margin: UiRect::left(px(-8)),
+            border: UiRect::all(px(2)),
+            ..part(0.0, 22.0, px(16), 22.0)
+        };
+        line.spawn((
+            Knob,
+            knob,
+            BackgroundColor(MARK),
+            BorderColor::all(Color::srgb(0.10, 0.11, 0.10)),
+        ));
+    });
 }
 
 fn add_controls(bar: &mut ChildSpawnerCommands, watching: &Watching) {
@@ -543,22 +586,23 @@ fn show(
     watching: Res<Watching>,
     current: Res<Match>,
     buttons: Query<(Entity, &Action, &Skin)>,
-    held: Option<Res<ButtonInput<MouseButton>>>,
     mut parts: Query<(&mut Node, Has<Knob>), Or<(With<Knob>, With<Watched>)>>,
     mut texts: Query<(&mut Text, Has<Now>), Or<(With<Now>, With<PlayWord>)>>,
     mut commands: Commands,
 ) {
     let tick = current.0.tick();
-    let share = percent(100.0 * tick as f32 / watching.about.ticks.max(1) as f32);
-    let is_held = held.is_some_and(|buttons| buttons.pressed(MouseButton::Left));
+    let watched = tick as f32 / watching.about.ticks.max(1) as f32;
+    // The knob is where the pointer has it, and then where the match will be.
+    let knob = match (watching.held, watching.to) {
+        (Some(at), _) => at,
+        (None, Some(to)) => to as f32 / watching.about.ticks.max(1) as f32,
+        (None, None) => watched,
+    };
     for (mut node, is_knob) in &mut parts {
         if is_knob {
-            // It is where the pointer has it.
-            if !is_held && watching.to.is_none() && node.left != share {
-                node.left = share;
-            }
-        } else if node.width != share {
-            node.width = share;
+            node.left = percent(knob * 100.0);
+        } else {
+            node.width = percent(watched * 100.0);
         }
     }
     let word = if watching.is_over(&current.0) {

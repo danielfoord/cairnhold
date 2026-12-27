@@ -1206,19 +1206,21 @@ fn a_match_that_ends_can_be_watched_again() {
         assert!(time(&game).is_paused());
 
         // Along the line: to near the end, back to the middle, and on from there.
+        // A drag may end over the field.
         let (_, line) = game.places::<replay::Line>()[0];
-        let go = |game: &mut Game, share: f32| {
-            let at = Vec2::new(line.min.x + line.width() * share, line.max.y - 8.0);
-            game.click(at, MouseButton::Left);
+        let go = |game: &mut Game, from: f32, share: f32| {
+            let [from, to] = [from, share].map(|share| line.min.x + line.width() * share);
+            let y = line.max.y - 8.0;
+            let end = if from == to { y } else { size.y * 0.4 };
+            game.drag(Vec2::new(from, y), Vec2::new(to, end), MouseButton::Left);
             while game.0.world().resource::<Watching>().is_seeking() {
                 game.0.update();
             }
             game.wait();
             game.sim().tick()
         };
-        // First far on, then back.
-        for share in [0.9, 0.25] {
-            let (there, wanted) = (go(&mut game, share), share * end.0 as f32);
+        for (from, share) in [(0.9, 0.9), (0.6, 0.5), (0.25, 0.25)] {
+            let (there, wanted) = (go(&mut game, from, share), share * end.0 as f32);
             assert!(
                 (there as f32 - wanted).abs() < 25.0,
                 "{there}, not {wanted}"
@@ -1233,7 +1235,7 @@ fn a_match_that_ends_can_be_watched_again() {
         assert_eq!(game.sim().state_hash(), half.1, "it goes as it went");
         let redrawn = game.0.world().resource::<Redrawn>().0;
         assert!(redrawn >= 5, "after each jump and look: {redrawn}");
-        go(&mut game, 0.998);
+        go(&mut game, 0.998, 0.998);
         assert_eq!((game.sim().tick(), game.sim().state_hash()), end);
         assert!(words(&mut game).contains(&"Again".into()));
         assert!(

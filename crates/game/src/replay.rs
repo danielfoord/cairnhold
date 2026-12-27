@@ -139,7 +139,6 @@ impl Watching {
         }
     }
 
-    #[cfg(test)]
     pub fn is_seeking(&self) -> bool {
         self.to.is_some()
     }

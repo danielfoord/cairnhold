@@ -21,6 +21,7 @@ use bevy::{
 use crate::{
     loading::{at_title, loaded, stays},
     pages,
+    replay::Watching,
 };
 
 /// Frames to wait first, so that shaders are compiled and the scene is drawn.
@@ -131,8 +132,15 @@ fn aim_camera(mut commands: Commands, cameras: Query<Entity, With<Camera3d>>, ta
     }
 }
 
-fn capture(mut commands: Commands, mut frame: Local<u32>, target: Res<Target>) {
-    if target.path.is_none() {
+fn capture(
+    mut commands: Commands,
+    mut frame: Local<u32>,
+    target: Res<Target>,
+    pointer: Res<Pointer>,
+    watching: Option<Res<Watching>>,
+) {
+    let is_seeking = watching.is_some_and(|watching| watching.is_seeking());
+    if target.path.is_none() || !pointer.0.is_empty() || is_seeking {
         return;
     }
     *frame += 1;

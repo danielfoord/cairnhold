@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use cairnhold_sim::{BattalionId, BattalionStats, Cell, Faction, Visibility};
+use cairnhold_sim::{
+    Battalion, BattalionId, BattalionStats, Cell, Effect, Faction, Fx, Visibility,
+};
 
 use crate::{
     Match,
@@ -118,9 +120,8 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 11] = [
+const LOOKS: [Look; 10] = [
     (Faction::Valemark, Role::Hero),
-    (Faction::HollowCourt, Role::Hero),
     (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
@@ -139,6 +140,7 @@ fn modelled(look: Look) -> Option<Kind> {
         (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
         (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
+        (Faction::HollowCourt, Role::Hero) => Some(Kind::Regent),
         _ => None,
     }
 }
@@ -146,7 +148,9 @@ fn modelled(look: Look) -> Option<Kind> {
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (_, Role::Rider | Role::Builder) => unreachable!("they come from model files"),
+        (_, Role::Rider | Role::Builder) | (Faction::HollowCourt, Role::Hero) => {
+            unreachable!("they come from model files")
+        }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
         (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
@@ -195,6 +199,8 @@ pub struct Drawn {
     pub struck: f32,
     /// Seconds until their next one, if an enemy is in reach.
     pub next_blow: Option<f32>,
+    /// The ability that a hero used last, and how many seconds ago.
+    pub used: Option<(Effect, f32)>,
     /// Metres per second.
     pub speed: f32,
     size: f32,
@@ -218,6 +224,7 @@ impl Drawn {
             crouch: 0.0,
             struck,
             next_blow,
+            used: None,
             speed: 0.0,
             size: 1.0,
         }
@@ -243,6 +250,17 @@ fn make_figures(
     commands.insert_resource(figures);
 }
 
+/// The ability that a hero used last, and how many seconds ago. `None` once it is ready
+/// again.
+fn last_used(battalion: &Battalion) -> Option<(Effect, f32)> {
+    let used = battalion.abilities().filter_map(|ability| {
+        let left = battalion.ready_in(&ability.name);
+        let ago = (ability.reload - left).to_f32();
+        (left > Fx::ZERO).then_some((ability.does, ago))
+    });
+    used.min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
 /// Takes over the positions after each tick. Adds new soldiers and removes lost ones.
 fn follow_match(
     mut commands: Commands,
@@ -266,6 +284,7 @@ fn follow_match(
         if modelled(look).is_none() && figures.of(look, gear, false).is_none() {
             figures.make(&mut meshes, look, gear);
         }
+        let used = last_used(battalion);
         for soldier in battalion.soldiers() {
             // Someone who is fighting faces their enemy.
             let facing = soldier.foe.unwrap_or(facing);
@@ -278,13 +297,15 @@ fn follow_match(
                 battalion.id(),
                 (look, gear),
                 (soldier.just_struck(), next_blow, soldier.is_down()),
+                used,
             );
             soldiers.insert(soldier.id, about);
         }
     }
     for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, _, (_, gear), (struck, next_blow, down))) => {
+            Some((at, rest, _, (_, gear), (struck, next_blow, down), used)) => {
+                drawn.used = used;
                 drawn.down = down;
                 drawn.gear = gear;
                 drawn.next_blow = next_blow;
@@ -310,7 +331,7 @@ fn follow_match(
             }
         }
     }
-    for (id, (at, rest, battalion, (look, gear), _)) in soldiers {
+    for (id, (at, rest, battalion, (look, gear), _, used)) in soldiers {
         // Different for each soldier, so they don't look stamped out.
         let vary = (id.wrapping_mul(2_654_435_769) >> 16) as f32 / 65_536.0;
         let mut soldier = commands.spawn((
@@ -330,13 +351,14 @@ fn follow_match(
                 crouch: 0.0,
                 struck: LUNGE,
                 next_blow: None,
+                used,
                 speed: 0.0,
-                size: if look.1 == Role::Giant {
-                    GIANT
-                } else if look.1 == Role::Hero {
-                    HERO
-                } else {
-                    0.95 + 0.1 * vary
+                size: match look.1 {
+                    Role::Giant => GIANT,
+                    // Their models are as large as they should be.
+                    Role::Hero if modelled(look).is_some() => 1.0,
+                    Role::Hero => HERO,
+                    _ => 0.95 + 0.1 * vary,
                 },
             },
         ));
@@ -1080,49 +1102,6 @@ fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mes
         }
         return f.build();
     }
-    if role == Role::Hero {
-        // A mantle of roots down to the ground, bones across the chest, and a second,
-        // wider pair of antlers over the first.
-        for i in 0..11 {
-            let angle = 0.15 + i as f32 / 10.0 * (TAU / 2.0 - 0.3);
-            let (x, z) = (angle.cos(), angle.sin());
-            let sway = phase.map_or(0.0, |phase| (phase + i as f32).sin() * 0.03);
-            let color = if i % 3 == 0 { bright_moss } else { root * 1.6 };
-            let low = at(x * 0.48, 0.16, z * 0.52 + sway);
-            f.limb(at(x * 0.30, 1.42, z * 0.24), low, [0.085, 0.030], color);
-        }
-        for i in 0..3 {
-            let y = 1.30 - i as f32 * 0.10;
-            f.limb(
-                at(-0.17, y, -0.20),
-                at(0.17, y, -0.20),
-                [0.024, 0.024],
-                bone,
-            );
-        }
-        f.blob(at(0.0, 1.10, -0.24), Vec3::splat(0.060), none, amber);
-        for side in [-1.0, 1.0] {
-            let points = [
-                (0.06, 0.08, 0.06),
-                (0.34, 0.22, 0.16),
-                (0.58, 0.50, 0.14),
-                (0.60, 0.86, 0.00),
-            ]
-            .map(|(x, y, z)| head + Vec3::new(x * side, y, z));
-            for (i, pair) in points.windows(2).enumerate() {
-                let thick = 0.042 - 0.010 * i as f32;
-                f.limb(pair[0], pair[1], [thick, thick - 0.010], bone * 1.1);
-            }
-            for (from, x, y, z) in [
-                (1, 0.06, 0.34, -0.10),
-                (2, 0.22, 0.20, 0.06),
-                (2, -0.10, 0.30, -0.10),
-            ] {
-                let tip = points[from] + Vec3::new(x * side, y, z);
-                f.limb(points[from], tip, [0.026, 0.004], bone * 1.2);
-            }
-        }
-    }
     // Long arms. The right one drags a knotted club.
     let swing = phase.map_or(0.0, |phase| phase.sin() * 0.22);
     for side in [-1.0, 1.0] {
@@ -1201,6 +1180,10 @@ pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
 
 #[cfg(test)]
 mod tests {
+    use cairnhold_sim::{
+        Attack, Command, DamageType, PlayerId, Sim, TICKS_PER_SECOND, Vec2 as SimVec2,
+    };
+
     use super::*;
 
     #[test]
@@ -1209,6 +1192,47 @@ mod tests {
         assert!((turned - TAU).abs() < 1e-4, "{turned}");
         let turned = turn_towards(0.1, TAU - 0.1, 0.5);
         assert!(turned.abs() < 1e-4, "{turned}");
+    }
+
+    #[test]
+    fn sees_when_a_hero_uses_an_ability() {
+        let mut sim = Sim::new(0);
+        let us = PlayerId(0);
+        sim.join(us, Faction::HollowCourt);
+        let mut stats = sim.data().battalions["antler_regent"].clone();
+        let all = stats.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
+        all.for_each(|ability| ability.level = 1);
+        let (at, ahead) = (SimVec2::from_ints(100, 100), SimVec2::from_ints(0, 1));
+        let hero = sim.spawn(us, &stats, at, ahead);
+        let last = |sim: &Sim| last_used(sim.battalion(hero).unwrap());
+        assert_eq!(last(&sim), None);
+        for (name, seconds) in [("Raise Barrow", 2), ("Call the Buried", 1)] {
+            // Someone has to have fallen for the second to bring anyone.
+            let foe = sim.data().battalions["bridgeward"].clone();
+            for _ in 0..2 {
+                let foes = sim.spawn(PlayerId(1), &foe, at, ahead);
+                for slot in 0..foe.soldiers as usize {
+                    let damage = Fx::from_int(100_000);
+                    let kind = DamageType::Siege;
+                    sim.hurt(foes, slot, Attack { damage, kind });
+                }
+            }
+            sim.step();
+            let ability = name.into();
+            sim.order(us, Command::UseAbility { hero, ability });
+            sim.step();
+            let (effect, ago) = last(&sim).expect(name);
+            let shown = match name {
+                "Raise Barrow" => matches!(effect, Effect::Raise { .. }),
+                _ => matches!(effect, Effect::Call { .. }),
+            };
+            assert!(shown && ago < 0.1, "{name}: {effect:?} {ago} s ago");
+            for _ in 0..seconds * TICKS_PER_SECOND {
+                sim.step();
+            }
+            let (_, ago) = last(&sim).unwrap();
+            assert!((ago - seconds as f32).abs() < 0.1, "{name}: {ago} s ago");
+        }
     }
 
     #[test]

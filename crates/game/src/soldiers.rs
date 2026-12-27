@@ -120,12 +120,11 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 10] = [
+const LOOKS: [Look; 9] = [
     (Faction::Valemark, Role::Hero),
     (Faction::Valemark, Role::Foot),
     (Faction::Valemark, Role::Pike),
     (Faction::Valemark, Role::Shooter),
-    (Faction::HollowCourt, Role::Foot),
     (Faction::HollowCourt, Role::Pike),
     (Faction::HollowCourt, Role::Shooter),
     (Faction::Valemark, Role::Crew),
@@ -141,6 +140,7 @@ fn modelled(look: Look) -> Option<Kind> {
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
         (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
         (Faction::HollowCourt, Role::Hero) => Some(Kind::Regent),
+        (Faction::HollowCourt, Role::Foot) => Some(Kind::Mossbound),
         _ => None,
     }
 }
@@ -148,7 +148,7 @@ fn modelled(look: Look) -> Option<Kind> {
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (_, Role::Rider | Role::Builder) | (Faction::HollowCourt, Role::Hero) => {
+        (_, Role::Rider | Role::Builder) | (Faction::HollowCourt, Role::Hero | Role::Foot) => {
             unreachable!("they come from model files")
         }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
@@ -363,7 +363,7 @@ fn follow_match(
             },
         ));
         if let Some(kind) = modelled(look) {
-            soldier.insert(actors.body(kind));
+            soldier.insert(actors.body(kind, id));
         } else if let Some(figure) = figures.of(look, gear, true) {
             soldier.insert((
                 Mesh3d(figure.standing.clone()),
@@ -403,7 +403,8 @@ fn animate(
         drawn.struck += seconds;
         transform.rotation = Quat::from_rotation_y(-drawn.turn);
         transform.scale = Vec3::splat(drawn.size);
-        let crouch = if drawn.down { 1.0 } else { 0.0 };
+        let gets_up = modelled(drawn.look).is_some_and(Kind::gets_up);
+        let crouch = if drawn.down && !gets_up { 1.0 } else { 0.0 };
         drawn.crouch += (crouch - drawn.crouch) * (1.0 - (-9.0 * seconds).exp());
         transform.scale.y *= 1.0 - 0.32 * drawn.crouch;
         transform.rotate_local_x(-0.30 * drawn.crouch);
@@ -935,9 +936,8 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
     f.build()
 }
 
-/// The Hollow Court on foot: bone and root under moss, with antlers. Footmen have a
-/// club, brutes a thorny back and a stake as long as a pike, and slingers a basket of
-/// burrs.
+/// The Hollow Court on foot: bone and root under moss, with antlers. Brutes have a
+/// thorny back and a stake as long as a pike, and slingers a basket of burrs.
 fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
     let slinger = role == Role::Shooter;
     let bone = Vec3::new(0.520, 0.460, 0.330);
@@ -1067,71 +1067,37 @@ fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mes
         }
         return f.build();
     }
-    if role == Role::Pike {
-        // Thorns stand out of the moss, all along the back.
-        for i in 0..11 {
-            let (across, down) = ((i * 4 % 11) as f32 / 10.0 - 0.5, (i % 4) as f32 / 3.0);
-            let from = at(across * 0.50, 1.46 - down * 0.32, 0.10 + down * 0.10);
-            let out = Vec3::new(across * 0.55, 0.42 - down * 0.30, 0.34 + down * 0.10);
-            f.limb(from, from + out, [0.042, 0.003], root * 2.0);
-        }
-        // Both hands on a stake of twisted briar, point up and forward.
-        let sway = phase.map_or(0.0, |phase| phase.sin() * 0.04);
-        let along = Vec3::new(-0.04, 0.80, -0.60).normalize();
-        let low = at(0.26, 0.86, -0.14 + sway);
-        let hands = [(1.0, low), (-1.0, low + along * 0.52)];
-        for (side, hand) in hands {
-            let elbow = at(0.40 * side, 1.02, -0.02);
-            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.085, 0.060], root);
-            f.limb(elbow, hand, [0.060, 0.044], bone);
-            f.blob(hand, Vec3::splat(0.060), none, root);
-        }
-        let (end, tip) = (low - along * 0.70, low + along * 2.35);
-        f.limb(end, tip, [0.040, 0.034], root * 1.7);
-        if gear.weapon {
-            f.limb(tip, tip + along * 0.62, [0.092, 0.002], FLINT);
-            f.blob(tip, Vec3::splat(0.085), none, bone);
-        } else {
-            f.limb(tip, tip + along * 0.42, [0.052, 0.002], bone * 1.1);
-        }
-        for i in 0..9 {
-            let from = low + along * (0.80 + i as f32 * 0.17);
-            let angle = i as f32 * 2.4;
-            let out = Vec3::new(angle.cos(), 0.35, angle.sin()) * 0.15;
-            f.limb(from, from + out, [0.024, 0.002], root * 2.2);
-        }
-        return f.build();
+    // Thorns stand out of the moss, all along the back.
+    for i in 0..11 {
+        let (across, down) = ((i * 4 % 11) as f32 / 10.0 - 0.5, (i % 4) as f32 / 3.0);
+        let from = at(across * 0.50, 1.46 - down * 0.32, 0.10 + down * 0.10);
+        let out = Vec3::new(across * 0.55, 0.42 - down * 0.30, 0.34 + down * 0.10);
+        f.limb(from, from + out, [0.042, 0.003], root * 2.0);
     }
-    // Long arms. The right one drags a knotted club.
-    let swing = phase.map_or(0.0, |phase| phase.sin() * 0.22);
-    for side in [-1.0, 1.0] {
-        let elbow = at(0.37 * side, 1.02, -0.02 + swing * side * 0.5);
-        let hand = at(0.36 * side, 0.70, -0.20 + swing * side);
-        f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.075, 0.050], root);
-        f.limb(elbow, hand, [0.050, 0.036], bone);
-        f.blob(hand, Vec3::splat(0.052), none, root);
-        if side > 0.0 {
-            let end = hand + Vec3::new(0.05, 0.42, -0.46);
-            f.limb(
-                hand - Vec3::new(0.02, 0.14, -0.15),
-                end,
-                [0.030, 0.075],
-                root * 1.5,
-            );
-            f.blob(end, Vec3::new(0.125, 0.135, 0.125), none, root * 1.3);
-            for (x, y, z) in [
-                (0.13, 0.07, -0.04),
-                (-0.12, 0.09, -0.06),
-                (0.02, 0.07, -0.16),
-            ] {
-                let out = Vec3::new(x, y, z);
-                if gear.weapon {
-                    f.limb(end, end + out * 1.9, [0.062, 0.003], FLINT);
-                } else {
-                    f.limb(end, end + out, [0.040, 0.004], bone);
-                }
-            }
-        }
+    // Both hands on a stake of twisted briar, point up and forward.
+    let sway = phase.map_or(0.0, |phase| phase.sin() * 0.04);
+    let along = Vec3::new(-0.04, 0.80, -0.60).normalize();
+    let low = at(0.26, 0.86, -0.14 + sway);
+    let hands = [(1.0, low), (-1.0, low + along * 0.52)];
+    for (side, hand) in hands {
+        let elbow = at(0.40 * side, 1.02, -0.02);
+        f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.085, 0.060], root);
+        f.limb(elbow, hand, [0.060, 0.044], bone);
+        f.blob(hand, Vec3::splat(0.060), none, root);
+    }
+    let (end, tip) = (low - along * 0.70, low + along * 2.35);
+    f.limb(end, tip, [0.040, 0.034], root * 1.7);
+    if gear.weapon {
+        f.limb(tip, tip + along * 0.62, [0.092, 0.002], FLINT);
+        f.blob(tip, Vec3::splat(0.085), none, bone);
+    } else {
+        f.limb(tip, tip + along * 0.42, [0.052, 0.002], bone * 1.1);
+    }
+    for i in 0..9 {
+        let from = low + along * (0.80 + i as f32 * 0.17);
+        let angle = i as f32 * 2.4;
+        let out = Vec3::new(angle.cos(), 0.35, angle.sin()) * 0.15;
+        f.limb(from, from + out, [0.024, 0.002], root * 2.2);
     }
     f.build()
 }

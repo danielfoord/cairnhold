@@ -189,7 +189,7 @@ def arms(horn, steel, base, solid):
         p = finer(smooth(crumple(start, rest, solid, .019, held, steps=110, rounds=14, stiff=.2, weight=8., grip=.6), True, 4))
         out = outward(p, True, p.mean(1, keepdims=True))
         sheet(base[s], p[::2, ::2], out[::2, ::2], .0012, True, back=False)
-        scales(horn[s], p, out, wide=.034, step=.034, long=.074, lift=.0085, others=[(steel[s], .03)], seed=11 + s)
+        scales(horn[s], p, out, wide=.039, step=.036, long=.071, lift=.0062, others=[(steel[s], .03)], seed=11 + s)
 
 
 def mantle(horn, steel, base, solid):
@@ -204,15 +204,15 @@ def mantle(horn, steel, base, solid):
     rest = np.stack(np.broadcast_arrays(np.cos(turn)[None] * r, np.sin(turn)[None] * r, -long * t), -1) * [1, 1, .72]
     held = np.zeros((rows, columns))
     held[:2] = 1
-    p = drape(start, rest, held, solid, .022 + .006 * t, steps=200, rounds=16, stiff=.10, weight=12., grip=.25)
-    p = smooth(outside(finer(smooth(p, True, 3)), solid, .024, 2), True, 5)
+    p = drape(start, rest, held, solid, .019 + .004 * t, steps=200, rounds=16, stiff=.10, weight=12., grip=.25)
+    p = smooth(outside(finer(smooth(p, True, 3)), solid, .020, 2), True, 9)
     near = 1 - ramp(lengths(p)[1], .010, .060)
     for _ in range(3):
-        p = p + slope(neck, p) * ((.0275 - neck(p)) * near)[..., None]
+        p = p + slope(neck, p) * ((.0300 - neck(p)) * near)[..., None]
     p = smooth(p, True, 3)
     out = outward(smooth(p, True, 4), True, at(0, -.02, 1.38))
     sheet(base, p[::2, ::2], out[::2, ::2], .0012, True, back=False)
-    scales(horn, p, out, wide=.035, step=.034, long=.076, lift=.0080, arch=.0034, first=.004, seed=21, others=[(steel, .03)])
+    scales(horn, p, out, wide=.041, step=.037, long=.073, lift=.0058, arch=.0044, first=.004, seed=21, others=[(steel, .03)])
     say("mantle")
 
 
@@ -225,7 +225,7 @@ def collar(part, cord):
     turn = np.linspace(np.pi / 2 + .05, np.pi / 2 + TAU - .05, 170)
     middle = at(-.008, -.020)
     rows = []
-    for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0240), (1.556, .0250), (1.515, .0240), (1.475, .0230)):
+    for z, off in ((1.465, .0090), (1.500, .0110), (1.535, .0125), (1.560, .0140), (1.572, .0160), (1.577, .0200), (1.571, .0240), (1.556, .0250), (1.515, .0225), (1.475, .0190)):
         front = np.clip(np.sin(turn), 0, 1)
         rows.append(around(neck, middle, z - .036 * front, turn, off + .004 * front))
     p = finer(np.array(rows), False, 2)
@@ -275,11 +275,13 @@ def cape(part, cowl, brass, cord, solid):
                 held[i, column - s * k] = 1
         pins[s] = pin
     start = np.where(held[..., None] > 0, start, outside(start, solid, .040, 2))
-    p = drape(start, rest, held, solid, .038, closed=False, steps=280, rounds=18, stiff=.07, weight=9., grip=.30)
+    p = drape(start, rest, held, solid, .042, closed=False, steps=280, rounds=18, stiff=.07, weight=9., grip=.30)
     p = finer(smooth(p, False, 1), False)
-    p = rumple(p, False, .30, .055, .0045, ramp(np.linspace(0, 1, len(p)), .1, .5)[:, None], lean=.2, seed=6)
-    p = rumple(p, False, .10, .030, .0010, .6, lean=1.4, seed=16)  # Wax makes it crease.
-    p = behind_shield(outside(smooth(p, False, 1), solid, .037), .012)
+    for _ in range(40):  # Its weight pulls out what lies across it, and leaves the folds that go down.
+        p[3:-1] = p[3:-1] * .4 + (p[2:-2] + p[4:]) * .3
+    p = rumple(p, False, .40, .050, .0050, ramp(np.linspace(0, 1, len(p)), .15, .6)[:, None], lean=.1, seed=6)
+    p = rumple(p, False, .16, .026, .0009, .6, lean=.8, seed=16)  # Wax makes it crease.
+    p = behind_shield(outside(smooth(p, False, 1), solid, .041), .012)
     x, y = lengths(p)
     edge = np.minimum(np.minimum(x, x[:, -1:] - x), y[-1:] - y)
     flow = np.stack([x.mean(0)[None].repeat(len(p), 0), y, edge], -1)

@@ -29,10 +29,10 @@ def read(m, v, u, closed):
 def leaf(b):
     """Half the width of a scale, from its root at 0 to its tip at 1."""
     root = .86 + .14 * np.clip(b / .25, 0, 1) ** .8
-    return root * np.where(b > .28, 1 - np.clip((b - .28) / .72, 0, 1) ** 1.45, 1.) + .010
+    return root * np.where(b > .28, 1 - np.clip((b - .28) / .72, 0, 1) ** 1.60, 1.) + .010
 
 
-def scales(part, p, out, wide=.037, step=.040, long=.088, closed=True, off=0., lift=.0100, arch=.0040, thick=.0018, first=0., rows=None,
+def scales(part, p, out, wide=.043, step=.040, long=.080, closed=True, off=0., lift=.0070, arch=.0050, thick=.0022, first=0., rows=None,
            keep=None, others=None, seed=2, across=11, down=15):
     """Rows of scales, each half a scale round from the one above. `rows` limits how many there
     are, counted from the top or, below 0, from the end. `keep` says for metres down and turns
@@ -64,10 +64,10 @@ def scales(part, p, out, wide=.037, step=.040, long=.088, closed=True, off=0., l
     half = leaf(b)
     # Where every point of every scale is: across, down and how high.
     a = s * half * (room * .565)[:, None, None]
-    d = np.broadcast_to(b, (down, across)) * (long * own.uniform(.93, 1.05, count))[:, None, None]
-    tilt = own.normal(size=count)[:, None, None] * .045
+    d = np.broadcast_to(b, (down, across)) * (long * own.uniform(.97, 1.03, count))[:, None, None]
+    tilt = own.normal(size=count)[:, None, None] * .022
     a, d = a + tilt * d, d - tilt * a
-    high = off + lift * own.uniform(.80, 1.25, count)[:, None, None] * (b - .18 * b ** 3) + arch * (1 - s ** 2) * np.sqrt(np.clip(half, 0, 1)) + .0026 * np.exp(-(s * half / .11) ** 2) * (1 - b * .4)
+    high = off + lift * own.uniform(.85, 1.20, count)[:, None, None] * (b - .18 * b ** 3) + arch * (1 - s ** 2) * np.sqrt(np.clip(half, 0, 1)) + .0022 * np.exp(-(s * half / .10) ** 2) * (1 - b * .3)
     high = np.broadcast_to(high, a.shape)
     v = np.interp((far[:, None, None] + d).ravel(), fall, line)
     u = ((turn[:, None, None] + a / around[:, None, None]) * (columns if closed else columns - 1)).ravel()

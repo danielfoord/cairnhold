@@ -74,10 +74,10 @@ def make_coat():
     import cloak
     solid = cloak.solid_body()
     under = cloak.skirts(part("Skirt", "Skirt"), [cloud("WaderRight"), cloud("WaderLeft")])
-    cloak.coat(part("Scales", "Horn"), part("ScalesSteel", "Steel"), part("ScalesBrass", "Brass"), part("ScalesBase", "ScaleBase"), under)
+    cloak.coat(part("Scales", "Scale"), part("ScalesSteel", "Steel"), part("ScalesBrass", "Brass"), part("ScalesBase", "ScaleBase"), under)
     cloak.sleeves(pair("Sleeve", "Sleeve"), solid)
-    cloak.arms(pair("ArmScales", "Horn"), pair("ArmScalesSteel", "Steel"), pair("ArmScalesBase", "ScaleBase"), solid)
-    cloak.mantle(part("ShoulderScales", "Horn"), part("ShoulderScalesSteel", "Steel"), part("ShoulderScalesBase", "ScaleBase"), solid)
+    cloak.arms(pair("ArmScales", "Scale"), pair("ArmScalesSteel", "Steel"), pair("ArmScalesBase", "ScaleBase"), solid)
+    cloak.mantle(part("ShoulderScales", "Scale"), part("ShoulderScalesSteel", "Steel"), part("ShoulderScalesBase", "ScaleBase"), solid)
     cloak.collar(part("Collar", "Collar"), part("CollarLace", "Cord"))
     cloak.bracers(pair("Bracer", "Bracer"), pair("BracerLace", "Cord"), pair("BracerBrass", "Brass"))
 
@@ -96,12 +96,6 @@ def make_shield():
     import leafshield
     leafshield.build(*(part("Shield" + n, m) for n, m in (("Back", "Boards"), ("Brass", "Brass"), ("Iron", "Iron"), ("Leather", "Leather"), ("Pad", "PaleLeather"), ("Loop", "Cord"))))
     leafshield.face(part("ShieldFace", None, {"Look " + name: "Leaf " + name for name in "ABCD"}))
-
-
-def make_strap():
-    import leafshield
-    for where, over in (("Cape", ("Cape", "CapeCollar", "Scales", "ShoulderScales")), ("Ford Plate", ("Breastplate", "Scales", "ShoulderScales"))):
-        leafshield.strap(part("ShieldStrap" + where.split()[-1], "Leather", where), part("ShieldStrapBrass" + where.split()[-1], "Brass", where), [cloud(*over)])
 
 
 def make_pike():
@@ -127,6 +121,12 @@ def make_plates():
     fordplate.body(part("Breastplate", "Plate", where), part("BreastplateTrim", "Brass", where), part("BreastplateStraps", "Leather", where))
     fordplate.shoulders(pair("ShoulderPlate", "Plate", where), pair("ShoulderPlateTrim", "Brass", where))
     fordplate.thighs(pair("ThighPlate", "Plate", where), pair("ThighPlateTrim", "Brass", where), pair("ThighPlateStraps", "Leather", where), cloud("Skirt", "Scales", "ScalesBrass"))
+
+
+def make_strap():
+    import leafshield
+    for where, over in (("Cape", ("Cape", "CapeCollar", "Scales", "ShoulderScales")), ("Ford Plate", ("Breastplate", "Scales", "ShoulderScales"))):
+        leafshield.strap(part("ShieldStrap" + where.split()[-1], "Leather", where), part("ShieldStrapBrass" + where.split()[-1], "Brass", where), [cloud(*over)])
 
 
 def make_heads():

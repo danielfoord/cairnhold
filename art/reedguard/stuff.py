@@ -1,4 +1,4 @@
-"""What the Reedguard is made of: horn, waxed cloth and linen that have been in the river many
+"""What the Reedguard is made of: painted steel, waxed cloth and linen that have been in the river many
 times. Some recipes are the Bridgeward's `matter.py` as they are, others started from them."""
 
 import random
@@ -68,30 +68,34 @@ def woven(name, tones, thread, level, hem=None, line=None, wide=.058, wax=False,
     return s.m
 
 
-def horn(name, *stops):
-    """Scales of horn, boiled and pressed: no two have the same colour. `k` is that colour, and
-    `flow` is where on the scale it is: across, down, and a number of its own."""
+def scale(name, low, high):
+    """Leaf-shaped scales of steel, painted ivory. The paint has gone from their edges, tips and
+    ribs. `k` is the tone of each, and `flow` is where on it a point is: across, down, and a
+    number of its own."""
     s = Shader(name)
     x, y, own = split(s, "flow")
     pos, k = s.geometry("Position"), s.attr("k")
-    grain = s.noise(s.node("CombineXYZ", {0: x, 1: s.math("MULTIPLY", y, .22), 2: s.math("MULTIPLY", own, 40.)}).outputs[0], 7, 6, rough=.62)
-    broad, fine = s.noise(pos, 13, 5), s.noise(pos, 150, 5)
-    c = s.ramp(s.math("ADD", k, s.math("MULTIPLY", s.math("SUBTRACT", grain, .5), .55)), *stops)
-    c = s.mix(s.ramp(grain, (.56, 0.), (.74, .55)), c, tuple(v * .52 for v in stops[1][1]))
-    c = s.mix(s.math("MULTIPLY", s.ramp(y, (.15, 1.), (.62, 0.)), .85), c, tuple(v * .30 for v in stops[0][1]))  # Shaded by the row above.
-    tip = s.ramp(s.math("ADD", y, s.math("MULTIPLY", s.math("SUBTRACT", fine, .5), .10)), (.86, 0.), (.97, .5))
-    c = s.mix(tip, c, tuple(min(v * 1.12, 1.) for v in stops[-1][1]))
-    stem = s.ramp(s.math("ABSOLUTE", x), (.03, .60), (.13, 0.))
-    c = s.mix(stem, c, tuple(v * .75 for v in stops[1][1]))
-    rim = s.ramp(s.geometry("Pointiness"), (.52, 0.), (.62, .60))
-    c = s.mix(rim, c, (.700, .640, .510))
-    crack = s.math("MULTIPLY", s.math("LESS_THAN", s.math("ABSOLUTE", s.math("SUBTRACT", x, s.math("ADD", s.math("MULTIPLY", s.math("SUBTRACT", own, .5), 1.3), s.math("MULTIPLY", s.math("SUBTRACT", s.noise(pos, 90, 3), .5), .5)))), .030),
-                   s.math("MULTIPLY", s.math("GREATER_THAN", own, .83), s.math("GREATER_THAN", y, .45)))
-    c = s.mix(crack, c, (.050, .035, .020))
-    c = s.mix(s.ramp(broad, (.52, 0.), (.72, .35)), c, (.150, .115, .070))
-    c = s.mix(s.ramp(s.cavity(.014), (.15, .88), (.85, 0.)), c, (.040, .030, .018))
-    s.set(Base_Color=c, Roughness=s.ramp(fine, (.3, .30), (.7, .50)), Specular_IOR_Level=.5, Subsurface_Weight=.06, Subsurface_Radius=(1., .7, .4), Subsurface_Scale=.004, Coat_Weight=.10, Coat_Roughness=.25)
-    s.bump(s.math("SUBTRACT", s.math("ADD", s.math("MULTIPLY", grain, .8), s.math("MULTIPLY", fine, .25)), s.math("MULTIPLY", crack, 2.)), .0009)
+    moved = s.node("CombineXYZ", {0: x, 1: s.math("MULTIPLY", y, 1.9), 2: s.math("MULTIPLY", own, 60.)}).outputs[0]
+    broad, fine, worn = s.noise(pos, 13, 5), s.noise(pos, 190, 5), s.noise(moved, 2.6, 7, rough=.70)
+    c = s.mix(s.ramp(k, (.10, 0.), (.90, 1.)), low, high)
+    c = s.mix(s.ramp(worn, (.45, 0.), (.72, .45)), c, tuple(v * .62 for v in low))
+    down = s.math("MAXIMUM", s.math("DIVIDE", s.math("SUBTRACT", y, .28), .72), 0.)
+    half = s.math("SUBTRACT", 1.01, s.math("POWER", down, 1.60))  # As `scales.leaf`.
+    edge = s.math("SUBTRACT", half, s.math("ABSOLUTE", x))
+    bite = s.math("MULTIPLY", s.math("SUBTRACT", worn, .42), .42)
+    rim = s.ramp(s.math("SUBTRACT", edge, bite), (.055, 1.), (.095, 0.))
+    rib = s.math("MULTIPLY", s.ramp(s.math("ABSOLUTE", x), (.022, 1.), (.050, 0.)), s.ramp(worn, (.44, 0.), (.52, .9)))
+    chip = s.ramp(s.math("ADD", worn, s.math("MULTIPLY", s.math("SUBTRACT", own, .5), .10)), (.655, 0.), (.675, 1.))
+    bare = s.math("MAXIMUM", s.math("MAXIMUM", rim, rib), chip)
+    rust = s.ramp(s.math("SUBTRACT", edge, bite), (.10, .55), (.24, 0.))
+    c = s.mix(rust, c, (.300, .205, .115), "MULTIPLY")
+    metal = s.mix(fine, (.130, .115, .095), (.420, .400, .360))
+    c = s.mix(bare, c, metal)
+    c = s.mix(s.math("MULTIPLY", s.ramp(y, (.25, 1.), (.62, 0.)), .72), c, (.060, .044, .026))  # Shaded by the row above.
+    c = s.mix(s.ramp(broad, (.55, 0.), (.75, .40)), c, (.170, .130, .080))
+    c = s.mix(s.ramp(s.cavity(.012), (.15, .92), (.85, 0.)), c, (.030, .022, .013))
+    s.set(Base_Color=c, Metallic=s.math("MULTIPLY", bare, .85), Roughness=s.mix(bare, s.mix(worn, (.34,) * 3, (.54,) * 3), (.42,) * 3), Specular_IOR_Level=.45)
+    s.bump(s.math("SUBTRACT", s.math("ADD", s.math("MULTIPLY", worn, .35), s.math("MULTIPLY", fine, .10)), s.math("MULTIPLY", bare, .9)), .0008)
     return s.m
 
 
@@ -250,7 +254,6 @@ def flat(name, low, high, rough=.8, scale=40):
 
 LINEN = ((.330, .285, .200), (.520, .465, .350))
 HIDE = ((.036, .021, .012), (.092, .052, .028))
-HORN = ((0., (.150, .098, .048)), (.28, (.310, .235, .135)), (.60, (.500, .420, .285)), (1., (.660, .595, .460)))
 MAKE = {
     **matter.MAKE,
     "Skirt": lambda: woven("Skirt", IVORY, (.700, .655, .550), .660, TEAL, (.560, .500, .375), wide=.062, seed=1.),
@@ -260,7 +263,7 @@ MAKE = {
     "Cowl": lambda: woven("Cowl", ((.0030, .040, .043), (.0070, .080, .082)), (.060, .200, .190), None, wax=True, seed=4.),
     "TealCloth": lambda: woven("TealCloth", TEAL, (.050, .170, .155), None, seed=6.),
     "Linen": lambda: muddy_wraps(),
-    "Horn": lambda: horn("Horn", *HORN),
+    "Scale": lambda: scale("Scale", (.400, .340, .235), (.600, .535, .405)),
     "ScaleBase": lambda: flat("ScaleBase", (.030, .022, .014), (.070, .050, .030)),
     "EnamelIvory": lambda: enamel("EnamelIvory", ((.480, .420, .300), (.680, .615, .475))),
     "Wader": lambda: leather("Wader", *HIDE, .560, (.36, .62)),

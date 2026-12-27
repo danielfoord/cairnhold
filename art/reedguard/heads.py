@@ -20,7 +20,7 @@ LOOKS = {
               frown=1.0, squint=.8, mouth=-.0010, uneven=1.2, hair=.020,
               scars=[[(.0290, .0360), (.0335, .0260), (.0350, .0170)], [(.0400, -.0170), (.0420, -.0280), (.0400, -.0400)]]),
     # A woman of forty-five, with her hair tied behind.
-    "B": dict(jaw=-.0062, cheek=.0040, hollow=-.0006, brow=-.0030, age=.46, chin=-.0044, seed=31, beard=None, neck=.84, slim=.105, rouge=.95,
+    "B": dict(jaw=-.0062, cheek=.0040, hollow=-.0010, brow=-.0032, age=.28, chin=-.0044, seed=31, beard=None, neck=.84, slim=.105, rouge=.95,
               nose=dict(bridge=-.0022, tip=-.0014, long=-.0034, wide=.90, hump=.0008, bent=-.0004), lips=(1.75, 1.70, .0240),
               eyes=dict(open=.0050, low=.0047, tilt=.0014), brows=(.62, 400),
               frown=.22, squint=.25, mouth=.0005, uneven=.55, hair=.050, bun=True, scars=[[(-.0180, -.0480), (-.0205, -.0560), (-.0215, -.0650)]]),
@@ -69,8 +69,7 @@ class Veteran(faces.Face):
         swell(.0300, -.0190, .0115, .0052, .0010 * age, -.18)
         swell(.0330, -.0265, .0130, .0050, -.0010 * age, -.35)
         swell(.0290, -.0800, .0050, .0110, .0011 * age)
-        wrinkle([(.0262, -.0705), (.0288, -.0800), (.0282, -.0905)], .0012 * age, .0017)
-        wrinkle([(.0520, -.0250), (.0545, -.0420), (.0500, -.0600)], .0004 * age, .0026)
+        wrinkle([(.0262, -.0705), (.0288, -.0800), (.0282, -.0905)], .0012 * max(age - .2, 0), .0017)
         if age > .7 and self.kind != "full":
             for x in (.0040, .0105, .0165):
                 wrinkle([(x, -.0535), (x * 1.06, -.0590)], .0004 * age, .0009)

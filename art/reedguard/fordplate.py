@@ -5,7 +5,7 @@ import numpy as np
 
 import stance as S
 from cloth import Drum, finer, smooth
-from kit import TAU, egg, noise, settle, slope, smax, spline, unit
+from kit import carve, egg, noise, settle, slope, smax, spline, unit
 from shapes import buckle, dome, outward, plate, ramp, ribbon, rivets, sheet, table
 from stance import at
 
@@ -89,31 +89,46 @@ def shoulders(plates, trims):
             q = np.stack([(p - c) @ out, (p - c) @ ahead, (p - c) @ up], -1)
             return q, np.degrees(np.arctan2(q[..., 0], q[..., 2]))
 
-        # Where each starts, where it ends at its sides, and how much farther its point goes.
-        for i, (first, last, point, off, wide) in enumerate(((-58, 32, 30, .0200, .138), (24, 68, 28, .0330, .132), (58, 98, 26, .0450, .122))):
+        # Where each ends at its sides, how much farther its point goes, and how wide it is. Each
+        # starts under the one above it, comes in below its edge, and spreads out again.
+        leaves = ((26, 34, .140), (62, 32, .134), (94, 28, .124))
+        side = lambda q, wide: np.clip(np.abs(q[..., 1]) / wide, 0, 1)
+        ends = lambda i, q: leaves[i][0] + leaves[i][1] * (1 - side(q, leaves[i][2]) ** 1.3)
+
+        def high(i, q, a):
+            end = ends(i, q)
+            flare = .0260 * np.clip((a - end + 30) / 30, 0, 1.2) ** 2
+            if i == 0:
+                return .0250 + flare
+            over = ends(i - 1, q)
+            return high(i - 1, q, np.minimum(a, over)) - .0068 - .0170 * ramp(a, over, over + 18) + flare
+
+        for i, (_, _, wide) in enumerate(leaves):
+            first = -58 if i == 0 else leaves[i - 1][0] - 14
+
             def surface(p):
                 q, a = place(p)
-                y = np.abs(q[..., 1]) / wide
-                end = last + point * (1 - np.clip(y, 0, 1) ** 1.25)
-                flare = .0300 * np.clip((a - end + 38) / 38, 0, 1.3) ** 2.2
-                rib = .0062 * np.exp(-np.abs(q[..., 1]) / .011) * ramp(a, first, first + 30)
-                side = .0022 * np.abs(np.cos(np.clip(y, 0, 1) * np.pi * 2.5)) ** .8 * ramp(a, first + 6, first + 24)
-                return (egg(q, (0, 0, 0), size + off) - flare - rib - side + dents(p, .5)) * .93
+                y = side(q, wide)
+                rib = .0060 * np.exp(-np.abs(q[..., 1]) / .012) * ramp(a, first, first + 30)
+                flute = .0026 * np.abs(np.cos(y * np.pi * 2.5)) ** .8 * ramp(a, first + 6, first + 24)
+                return (egg(q, (0, 0, 0), size) - high(i, q, a) - rib - flute + dents(p, .35)) * .90
+
+            def low_edge(p):
+                q, a = place(p)
+                far = np.maximum(np.linalg.norm(q[..., [0, 2]], axis=-1), .06) * np.pi / 180
+                d = smax((a - ends(i, q)) * far * .80, np.abs(q[..., 1]) - wide, .018)
+                return smax(d, (.142 if s == 1 else .126) - s * p[..., 0], .010) if i == 0 else d
 
             def edge(p):
                 q, a = place(p)
-                y = np.abs(q[..., 1]) / wide
-                end = last + point * (1 - np.clip(y, 0, 1) ** 1.25)
-                far = np.linalg.norm(q[..., [0, 2]], axis=-1)
-                d = smax((a - end) * np.pi / 180 * np.maximum(far, .06) * .78, (first - a) * np.pi / 180 * np.maximum(far, .06), .004)
-                d = smax(d, np.abs(q[..., 1]) - wide, .020)
-                return smax(d, (.140 if s == 1 else .122) - s * p[..., 0], .010) if i == 0 else d
+                far = np.maximum(np.linalg.norm(q[..., [0, 2]], axis=-1), .06) * np.pi / 180
+                return smax(low_edge(p), (first - a) * far, .004)
 
-            plate(steel, brass, c - .215, c + .215, .0026, surface, edge, .0034, .0044)
-            for y in (-.082, .082):
-                a = np.radians(first + 14 if i else 8)
-                q = c + out * np.sin(a) * .13 + up * np.cos(a) * .13 + ahead * y
-                rivets(brass, [q], surface, .0016, .0048)
+            plate(steel, None, c - .235, c + .235, .0026, surface, edge, .0036)
+            shown = lambda p: (first + (12 if i else 0) - place(p)[1]) * .002
+            carve(c - .235, c + .235, .0024, lambda p: smax(np.hypot(surface(p), low_edge(p)) - .0046, shown(p), .002), brass)
+            a = np.radians(leaves[i][0] - 16)
+            rivets(brass, [c + out * np.sin(a) * .15 + up * np.cos(a) * .15 + ahead * y for y in (-.088, .088)], surface, .0018, .0050)
 
 
 THIGHS = [(1, 58, .335, .088), (1, 2, .300, .080), (-1, 122, .335, .088), (-1, 180, .300, .080)]  # Side, direction, length, half the width.

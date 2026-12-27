@@ -34,9 +34,9 @@ class Grip(Fist):
         # Veins on the back, from the wrist to between the knuckles.
         m = self.more
         self.veins = [spline(np.array(p) + [0, m, 0], 14) for p in (
-            [(-.075, .0315, .006), (-.050, .0345, .012), (-.022, .0375, .018), (.004, .0375, .0200)],
-            [(-.050, .0345, .012), (-.030, .0365, .003), (-.006, .0385, -.0008)],
-            [(-.070, .0305, -.010), (-.045, .0335, -.012), (-.018, .0360, -.0190), (.002, .0350, -.0215)])]
+            [(-.075, .0290, .010), (-.050, .0325, .015), (-.022, .0362, .0195), (.004, .0368, .0205)],
+            [(-.040, .0338, .0165), (-.024, .0362, .006), (-.004, .0378, -.0006)],
+            [(-.070, .0285, -.012), (-.045, .0318, -.0135), (-.018, .0346, -.0195), (.002, .0342, -.0215)])]
 
     def __call__(self, q):
         held = np.hypot(q[..., 0], q[..., 1])
@@ -74,13 +74,13 @@ class Grip(Fist):
             one = one + .0006 * np.exp(-(((q - t[2]) @ way - shift) / .0007) ** 2) * (q[..., 1] < t[2][1])
         d = smin(d, one, .0050)
         for points, _ in self.bones:  # Tendons.
-            d = smin(d, rod(s, (-.060, .0305 + self.more, points[0, 2] * .35 + .001), points[0] + (-.004, .0068, 0), .0016, .0026), .0045)
+            d = smin(d, rod(s, (-.044, .0318 + self.more, points[0, 2] * .55 + .001), points[0] + (-.004, .0066, 0), .0012, .0024), .0060)
         for line in self.veins:
             vein = None
             for a, b in zip(line[:-1:2], line[2::2]):
-                one = rod(s, a, b, .0017, .0017)
+                one = rod(s, a, b, .0012, .0012)
                 vein = one if vein is None else np.minimum(vein, one)
-            d = smin(d, vein, .0032)
+            d = smin(d, vein, .0050)
         return smax(d, -(held - self.r - .0004), .0012)
 
 

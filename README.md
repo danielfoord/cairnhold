@@ -128,13 +128,13 @@ The keys are those at first. Settings, Controls changes them.
 
 ## Models
 
-The Bridgeward, the Fordlance, the Fordwright, the Antler Regent, the Mossbound, the
-Rootstag and the Rootwright come from high-detail Blender models of two to three and a
-half million triangles, also used for promotional pictures.
-Those files are the source of truth. They aren't here, because they are over GitHub's
-size limit: ask the repository owner for them. `build.py` in each one's folder in `art`
-made its first version, with no outside assets, and `render.py` takes its pictures. What
-the scripts share is in `art` itself.
+The Bridgeward, the Reedguard, the Fordlance, the Fordwright, the Antler Regent, the
+Mossbound, the Rootstag and the Rootwright come from high-detail Blender models of two
+to three and a half million triangles, also used for promotional pictures. Those files
+are the source of truth. They aren't here, because they are over GitHub's size limit:
+ask the repository owner for them. `build.py` in each one's folder in `art` made its
+first version, with no outside assets, and `render.py` takes its pictures. What the
+scripts share is in `art` itself.
 
 Each `rig.py` has a skeleton and its animations, for any level of detail. The game plays
 walks, runs and gallops by the metres covered, and starts a blow early enough to land

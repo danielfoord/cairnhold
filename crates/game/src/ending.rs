@@ -1,7 +1,7 @@
 //! What came of the match, and what both sides did in it.
 
 use bevy::{prelude::*, ui_widgets::Activate};
-use cairnhold_sim::{Ending, Player, PlayerId, Sim, TICKS_PER_SECOND};
+use cairnhold_sim::{Ending, Player, PlayerId};
 
 use crate::{
     Match,
@@ -11,6 +11,7 @@ use crate::{
     look::{BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, button_of, label, label_in},
     matches::{self, PerMatch, Terms},
     menu::{Menu, Page},
+    records::clock,
     selection::PLAYER,
 };
 
@@ -47,11 +48,6 @@ fn title(ending: Ending) -> (&'static str, Color) {
         Ending::Won(_) => ("Defeat", WARNING),
         Ending::Draw => ("Nobody is left", TEXT),
     }
-}
-
-fn length(sim: &Sim) -> String {
-    let seconds = sim.tick() / u64::from(TICKS_PER_SECOND);
-    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 /// The lines of the table.
@@ -129,7 +125,7 @@ fn show(
         ..default()
     };
     let (word, color) = title(ending);
-    let mut about = length(sim);
+    let mut about = clock(sim.tick());
     if let Some(terms) = terms {
         about = format!("{}, {about}", terms.words());
     }

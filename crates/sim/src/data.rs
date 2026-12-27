@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Armour, Attack, BuildingStats, Effect, Fx, Gain, HeroStats, Power, Rank, Rules, Upgrade,
     powers, veterans,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum Faction {
     Valemark,
     HollowCourt,

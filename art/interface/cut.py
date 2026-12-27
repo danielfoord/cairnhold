@@ -18,6 +18,7 @@ CORNERS = {
     "stone-dark": ("hud-btn-dark", 32, 64),
     "stone-teal": ("hud-btn-teal", 32, 64),
     "stone-fire": ("hud-btn-fire", 32, 64),
+    "stone-red": ("hud-btn-red", 32, 64),
     "tip": ("hud-tip", 60, 64),
     "tip-court": ("hud-tip-court", 60, 64),
 }

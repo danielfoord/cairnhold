@@ -181,6 +181,11 @@ impl Settings {
 
 /// Where the settings are kept.
 fn file() -> Option<PathBuf> {
+    Some(folder()?.join("settings.ron"))
+}
+
+/// The game's own folder on this computer.
+pub fn folder() -> Option<PathBuf> {
     let from = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let folder = if cfg!(target_os = "macos") {
         from("HOME")?.join("Library/Application Support")
@@ -189,7 +194,7 @@ fn file() -> Option<PathBuf> {
     } else {
         from("XDG_CONFIG_HOME").or_else(|| Some(from("HOME")?.join(".config")))?
     };
-    Some(folder.join("Cairnhold/settings.ron"))
+    Some(folder.join("Cairnhold"))
 }
 
 /// Shown only when the grass setting is at least this.

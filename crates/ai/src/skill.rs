@@ -1,9 +1,13 @@
 //! How well a computer player plays. All levels follow the same rules and get the same
 //! money, health and damage: they only decide differently.
 
+use serde::{Deserialize, Serialize};
+
 use crate::economy::Goal;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum Skill {
     Easy,
     #[default]

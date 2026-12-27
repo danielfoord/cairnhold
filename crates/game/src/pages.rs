@@ -2,10 +2,11 @@
 
 use bevy::{asset::LoadState, picking::hover::Hovered, prelude::*, ui_widgets::Activate};
 use cairnhold_ai::Skill;
-use cairnhold_sim::{Faction, Place, TICKS_PER_SECOND};
+use cairnhold_sim::{Faction, Place};
 
 use crate::{
-    Match,
+    Match, library,
+    library::Library,
     loading::Loading,
     look::{
         BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, button_of, cover, label, label_in,
@@ -13,6 +14,8 @@ use crate::{
     },
     matches::{self, Lasting, Terms, place_name, side_name},
     menu::{self, Menu, Page},
+    records::{Entry, clock},
+    saving::Keeper,
 };
 
 /// The width and height that the pages are laid out for.
@@ -46,7 +49,7 @@ pub struct Plan(pub Terms);
 
 /// The whole of a page.
 #[derive(Component)]
-struct Root;
+pub struct Root;
 
 /// Hidden until the picture behind it has been read, so that nothing pops up.
 #[derive(Component)]
@@ -147,11 +150,14 @@ fn act(
     }
 }
 
-fn show(
+pub fn show(
     menu: Res<Menu>,
     plan: Res<Plan>,
     terms: Option<Res<Terms>>,
     current: Res<Match>,
+    loading: Res<Loading>,
+    keeper: Keeper,
+    mut library: ResMut<Library>,
     roots: Query<Entity, With<Root>>,
     mut shown: Local<Page>,
     mut commands: Commands,
@@ -159,21 +165,51 @@ fn show(
     if *shown == menu.page() {
         return;
     }
-    *shown = menu.page();
+    let before = std::mem::replace(&mut *shown, menu.page());
     for root in &roots {
         commands.entity(root).despawn();
     }
     match menu.page() {
         Page::None => {}
-        Page::Title => page(&mut commands, "title", 3960.0 / 1620.0, false, add_title),
+        Page::Title => {
+            let last = keeper.shelf().autosave();
+            page(&mut commands, "title", 3960.0 / 1620.0, false, |page| {
+                add_title(page, last.as_ref());
+            });
+        }
         Page::NewMatch => page(&mut commands, "hall", 16.0 / 9.0, true, |page| {
             add_new_match(page, &plan.0);
         }),
+        Page::Load => {
+            library.open(keeper.shelf());
+            let back = if *loading == Loading::Title {
+                Page::Title
+            } else {
+                Page::Pause
+            };
+            page(&mut commands, "hall", 16.0 / 9.0, true, |page| {
+                library::add_list(page, back);
+            });
+        }
+        Page::Save => {
+            library.open(keeper.shelf());
+            let name = keeper.name();
+            over_match(&mut commands, 660.0, |panel| {
+                library::add_save(panel, &library, &name);
+            });
+        }
         Page::Pause => {
-            let seconds = current.0.tick() / u64::from(TICKS_PER_SECOND);
-            let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+            let time = clock(current.0.tick());
             let about = terms.map_or(time.clone(), |terms| format!("{}, {time}", terms.words()));
-            add_pause(&mut commands, &about);
+            let saved = library.saved.take().filter(|_| before == Page::Save);
+            let after = match (saved, keeper.can_save()) {
+                (Some(name), _) => format!("Saved as {name}."),
+                (None, true) => "It is saved for Continue when you leave.".into(),
+                (None, false) => "The match ends when you leave.".into(),
+            };
+            over_match(&mut commands, 440.0, |panel| {
+                add_pause(panel, &about, keeper.can_save(), &after);
+            });
         }
     }
 }
@@ -244,11 +280,11 @@ fn mark_choices(
     for (button, action, skin) in &choices {
         let wanted = skin_of(*action, &plan.0);
         if *skin != Skin::Main && *skin != wanted {
-            commands.entity(button).insert(wanted);
+            commands.entity(button).try_insert(wanted);
         }
     }
     for (glow, side) in &glows {
-        commands.entity(glow).insert(light(side.0, &plan.0));
+        commands.entity(glow).try_insert(light(side.0, &plan.0));
     }
     for (mark, mut shown) in &mut marks {
         shown.set_if_neq(shown_if(mark.0.is_chosen(&plan.0)));
@@ -324,7 +360,7 @@ fn page(
 }
 
 /// Where something is on a page.
-fn at(left: f32, top: f32, width: f32, height: f32) -> Node {
+pub fn at(left: f32, top: f32, width: f32, height: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,
         left: px(left),
@@ -335,7 +371,7 @@ fn at(left: f32, top: f32, width: f32, height: f32) -> Node {
     }
 }
 
-fn add_button(
+pub fn add_button(
     parent: &mut ChildSpawnerCommands,
     action: impl Bundle,
     skin: Skin,
@@ -361,11 +397,12 @@ fn add_button(
     ));
 }
 
-const WHOLE: (Val, f32, f32) = (Val::Percent(100.0), 54.0, 21.0);
+pub const WHOLE: (Val, f32, f32) = (Val::Percent(100.0), 54.0, 21.0);
 
-fn add_title(page: &mut ChildSpawnerCommands) {
+/// With the match that was left last, if there is one to go on with.
+fn add_title(page: &mut ChildSpawnerCommands, last: Option<&Entry>) {
     page.spawn((at(549.0, 22.0, 342.0, 240.0), Picture::logo()));
-    let (width, height) = (424.0, 296.0);
+    let (width, height) = (424.0, if last.is_some() { 430.0 } else { 367.0 });
     page.spawn(at((DESIGN.x - width) / 2.0, 300.0, width, height))
         .with_children(|frame| {
             // Half of it is of each side.
@@ -386,8 +423,15 @@ fn add_title(page: &mut ChildSpawnerCommands) {
             };
             frame.spawn(list).with_children(|list| {
                 let new = Action::Go(Page::NewMatch);
-                let larger = (percent(100), 70.0, 24.0);
-                add_button(list, new, Skin::Main, "New match", larger);
+                if let Some(last) = last {
+                    library::add_continue(list, last);
+                    add_button(list, new, Skin::Stone, "New match", WHOLE);
+                } else {
+                    let larger = (percent(100), 70.0, 24.0);
+                    add_button(list, new, Skin::Main, "New match", larger);
+                }
+                let load = Action::Go(Page::Load);
+                add_button(list, load, Skin::Stone, "Load match", WHOLE);
                 let settings = menu::Action::Settings;
                 add_button(list, settings, Skin::Stone, "Settings", WHOLE);
                 add_button(list, Action::Quit, Skin::Stone, "Quit", WHOLE);
@@ -404,7 +448,7 @@ fn add_title(page: &mut ChildSpawnerCommands) {
 }
 
 /// A page's name, and the button that goes back.
-fn add_head(page: &mut ChildSpawnerCommands, title: &str, back: Action) {
+pub fn add_head(page: &mut ChildSpawnerCommands, title: &str, back: Action) {
     let head = Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::SpaceBetween,
@@ -667,7 +711,8 @@ fn add_rule(
         });
 }
 
-fn add_pause(commands: &mut Commands, about: &str) {
+/// A panel over the match, which is dimmed.
+fn over_match(commands: &mut Commands, width: f32, add: impl FnOnce(&mut ChildSpawnerCommands)) {
     let screen = Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -677,7 +722,7 @@ fn add_pause(commands: &mut Commands, about: &str) {
         ..default()
     };
     let panel = Node {
-        width: px(440),
+        width: px(width),
         margin: UiRect::top(px(90)),
         padding: UiRect::axes(px(46), px(42)),
         flex_direction: FlexDirection::Column,
@@ -686,37 +731,48 @@ fn add_pause(commands: &mut Commands, about: &str) {
         ..default()
     };
     // It stands on the frame's upper edge.
-    let crown = at(52.0, -122.0, 336.0, 160.0);
+    let crown = at((width - 336.0) / 2.0, -122.0, 336.0, 160.0);
     let shade = BackgroundColor(NEARLY_BLACK.with_alpha(0.72));
     commands
         .spawn((Root, screen, shade, GlobalZIndex(28)))
         .with_children(|screen| {
             screen.spawn((panel, Skin::Slab)).with_children(|panel| {
                 panel.spawn((crown, Picture::frame("crown")));
-                panel.spawn(label_in(TITLE, "Paused", 48.0, HEADING));
-                panel.spawn(label(about, 19.0, FAINT));
-                let resume = Action::Go(Page::None);
-                add_button(panel, resume, Skin::Main, "Resume", WHOLE);
-                let settings = menu::Action::Settings;
-                add_button(panel, settings, Skin::Stone, "Settings", WHOLE);
-                let line = Node {
-                    width: percent(100),
-                    height: px(2),
-                    margin: UiRect::vertical(px(4)),
-                    ..default()
-                };
-                let gold = Color::srgb(0.79, 0.60, 0.27);
-                let fades = LinearGradient::to_right(vec![
-                    ColorStop::auto(gold.with_alpha(0.0)),
-                    ColorStop::auto(gold),
-                    ColorStop::auto(gold.with_alpha(0.0)),
-                ]);
-                panel.spawn((line, BackgroundGradient::from(fades)));
-                let leave = Action::Go(Page::Title);
-                add_button(panel, leave, Skin::Stone, "Leave match", WHOLE);
-                panel.spawn(label("The match ends when you leave.", 17.0, FAINT));
+                add(panel);
             });
         });
+}
+
+/// `after` says what comes of the match.
+fn add_pause(panel: &mut ChildSpawnerCommands, about: &str, can_save: bool, after: &str) {
+    panel.spawn(label_in(TITLE, "Paused", 48.0, HEADING));
+    panel.spawn(label(about, 19.0, FAINT));
+    let resume = Action::Go(Page::None);
+    add_button(panel, resume, Skin::Main, "Resume", WHOLE);
+    if can_save {
+        let save = Action::Go(Page::Save);
+        add_button(panel, save, Skin::Stone, "Save match", WHOLE);
+    }
+    let load = Action::Go(Page::Load);
+    add_button(panel, load, Skin::Stone, "Load match", WHOLE);
+    let settings = menu::Action::Settings;
+    add_button(panel, settings, Skin::Stone, "Settings", WHOLE);
+    let line = Node {
+        width: percent(100),
+        height: px(2),
+        margin: UiRect::vertical(px(4)),
+        ..default()
+    };
+    let gold = Color::srgb(0.79, 0.60, 0.27);
+    let fades = LinearGradient::to_right(vec![
+        ColorStop::auto(gold.with_alpha(0.0)),
+        ColorStop::auto(gold),
+        ColorStop::auto(gold.with_alpha(0.0)),
+    ]);
+    panel.spawn((line, BackgroundGradient::from(fades)));
+    let leave = Action::Go(Page::Title);
+    add_button(panel, leave, Skin::Stone, "Leave match", WHOLE);
+    panel.spawn(label(after, 17.0, FAINT));
 }
 
 #[cfg(test)]

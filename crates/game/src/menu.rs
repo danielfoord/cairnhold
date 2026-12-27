@@ -29,7 +29,10 @@ pub enum Page {
     None,
     Title,
     NewMatch,
+    /// What was saved. It has no match behind it at the title screen only.
+    Load,
     Pause,
+    Save,
 }
 
 #[derive(Resource)]
@@ -267,7 +270,10 @@ fn press_keys(
     if !escape && !keys.just_pressed(KeyCode::F10) {
         return;
     }
-    let in_match = loading.is_none_or(|loading| *loading == Loading::Done);
+    let in_match = loading
+        .as_ref()
+        .is_none_or(|loading| **loading == Loading::Done);
+    let at_title = loading.is_some_and(|loading| *loading == Loading::Title);
     // Escape first ends whatever the player is doing.
     let is_busy = selection.is_some_and(|selection| !selection.is_empty())
         || placing.is_some_and(|placing| placing.kind().is_some())
@@ -275,8 +281,10 @@ fn press_keys(
     match menu.page {
         _ if menu.settings => menu.toggle_settings(&settings),
         Page::Pause => menu.go(Page::None),
-        Page::NewMatch if escape => menu.go(Page::Title),
-        Page::Title | Page::NewMatch => return,
+        Page::Save => menu.go(Page::Pause),
+        Page::Load if !at_title => menu.go(Page::Pause),
+        Page::NewMatch | Page::Load if escape => menu.go(Page::Title),
+        Page::Title | Page::NewMatch | Page::Load => return,
         Page::None if !in_match || escape && is_busy => return,
         Page::None => menu.go(Page::Pause),
     }
@@ -324,7 +332,7 @@ fn mark_choices(
         if let Action::Choose(item, place) = *action {
             let wanted = skin(item, place, &settings);
             if *current != wanted {
-                commands.entity(button).insert(wanted);
+                commands.entity(button).try_insert(wanted);
             }
         }
     }

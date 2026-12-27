@@ -88,6 +88,10 @@ disk. Later builds take seconds.
 - Move: right click. Drag to choose which way to face.
 - Menu: F10, Escape when nothing is selected, or the button in the corner. The match waits,
   and the settings are there
+- Saves: in the same menu. The game also saves by itself each minute, and when you leave or
+  close it. Continue on the title screen goes on from there. A save holds your orders, and
+  loading one plays the match again up to that point, so it only works in the version that
+  made it. Saves are in `saves`, beside the settings
 - Attack-move: right click with Alt, to fight whatever is on the way
 - Stances: Z to hold, X to defend, C to pursue
 - V changes between blades and bows, for those who carry both
@@ -158,8 +162,8 @@ task run -- --screenshot town.png --interface --size 3840x2160 --town
 ```
 
 `--point 881,725` leaves the pointer over a button, `--click` presses one first, and
-`--title`, `--settings`, `--loading` and `--ending` show those screens. `--side court` plays the Hollow
-Court.
+`--title`, `--settings`, `--loading` and `--ending` show those screens. `--records
+FOLDER` keeps saves elsewhere. `--side court` plays the Hollow Court.
 
 The logo, colours, fonts and crests are in the [brand guide](art/brand/README.md).
 

@@ -1,8 +1,10 @@
 //! Where matches are played, and what is where in each.
 
+use serde::{Deserialize, Serialize};
+
 use crate::{CELL_SIZE, Fx, Vec2};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Place {
     /// Hills either side of a river with two fords.
     #[default]

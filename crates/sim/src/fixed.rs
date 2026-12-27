@@ -4,7 +4,7 @@
 use std::fmt;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const FRACTION_BITS: u32 = 16;
 
@@ -44,6 +44,14 @@ impl Fx {
     /// For drawing and messages only: never feed the result back into the simulation.
     pub fn to_f32(self) -> f32 {
         self.0 as f32 / Self::ONE.0 as f32
+    }
+}
+
+/// Written as a decimal number. It is read again as the same one, as a float has more than
+/// enough digits for any that can be read.
+impl Serialize for Fx {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.0 as f64 / Self::ONE.0 as f64)
     }
 }
 
@@ -113,7 +121,7 @@ impl fmt::Debug for Fx {
 }
 
 /// A point or direction on the ground.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Vec2 {
     pub x: Fx,
     pub y: Fx,

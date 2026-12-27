@@ -9,6 +9,7 @@ mod ending;
 mod engines;
 mod fog;
 mod hud;
+mod library;
 mod loading;
 mod look;
 mod matches;
@@ -25,6 +26,8 @@ mod pages;
 mod play_tests;
 mod powers;
 mod projectiles;
+mod records;
+mod saving;
 mod scenery;
 mod screenshot;
 mod selection;
@@ -51,6 +54,7 @@ use ending::EndingPlugin;
 use engines::EnginesPlugin;
 use fog::FogPlugin;
 use hud::{HudPlugin, SMALLEST};
+use library::LibraryPlugin;
 use loading::{LoadingPlugin, loaded};
 use look::{LookPlugin, Style};
 use matches::{Lasting, MatchesPlugin, Terms};
@@ -61,6 +65,8 @@ use options::{Options, View};
 use pages::PagesPlugin;
 use powers::PowersPlugin;
 use projectiles::ProjectilesPlugin;
+use records::{Feed, Shelf, Tape};
+use saving::SavingPlugin;
 use scenery::{SHADOWS_ONLY, SceneryPlugin};
 use screenshot::ScreenshotPlugin;
 use selection::{PLAYER, SelectionPlugin};
@@ -155,6 +161,10 @@ fn main() -> AppExit {
     } else {
         vec![Ai::new(PlayerId(1), options.level.unwrap_or_default())]
     };
+    let mut tape = Tape::new(0);
+    let is_recorded = !is_scene && !title && !options.ending;
+    let folder = if windowless { None } else { settings::folder() };
+    app.insert_resource(Shelf(options.records.or(folder)));
     app.insert_resource(ClearColor(HAZE))
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
         .insert_resource(Match(if title {
@@ -195,7 +205,7 @@ fn main() -> AppExit {
                 if sim.ending().is_some() {
                     break;
                 }
-                cairnhold_ai::step(&mut sim, &mut opponents);
+                records::step(&mut sim, &mut opponents, &mut tape, None);
             }
             if options.ending && sim.ending().is_none() {
                 sim.order(PlayerId(1), Command::Surrender);
@@ -217,6 +227,7 @@ fn main() -> AppExit {
                     title,
                 },
                 MatchesPlugin,
+                SavingPlugin,
                 LookPlugin,
             ),
             SettingsPlugin { settings },
@@ -256,11 +267,14 @@ fn main() -> AppExit {
                 // Graphics for one run only aren't kept.
                 save: options.quality.is_none() && !windowless,
             },
-            PagesPlugin,
+            (PagesPlugin, LibraryPlugin),
             HudPlugin,
             EndingPlugin,
             MinimapPlugin,
         ));
+    }
+    if is_recorded {
+        app.insert_resource(tape);
     }
     if options.bench {
         app.add_plugins(BenchPlugin);
@@ -399,8 +413,17 @@ fn start_fight(sim: &mut Sim) {
     }
 }
 
-fn step_match(mut current: ResMut<Match>, mut opponents: ResMut<Opponents>) {
-    cairnhold_ai::step(&mut current.0, &mut opponents.0);
+fn step_match(
+    mut current: ResMut<Match>,
+    mut opponents: ResMut<Opponents>,
+    tape: Option<ResMut<Tape>>,
+    mut feed: Option<ResMut<Feed>>,
+) {
+    let (sim, opponents) = (&mut current.0, &mut opponents.0);
+    match tape {
+        Some(mut tape) => records::step(sim, opponents, &mut tape, feed.as_deref_mut()),
+        None => cairnhold_ai::step(sim, opponents),
+    }
 }
 
 fn spawn_light(mut commands: Commands) {

@@ -1,10 +1,12 @@
 //! Rules that a match can have on top of the usual ones.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Sim;
 
 /// Which of them a match has. Usually it has none. Everyone in a match, and everyone who
 /// watches it again, needs the same.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HouseRules {
     /// Battalions who lose too many or are surprised run away for a while.
     pub morale: bool,

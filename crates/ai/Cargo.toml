@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 cairnhold-sim.workspace = true
+serde.workspace = true

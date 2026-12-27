@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::economy::{Claim, Income};
 use crate::path::FlowField;
@@ -22,7 +22,7 @@ const SLOPE: Fx = Fx::ONE;
 /// Metres from the edge of the map within which nobody can build.
 const EDGE: i32 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BuildingId(pub u32);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -122,7 +122,7 @@ fn small_claim() -> Fx {
 }
 
 /// A place for a building.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Site {
     /// The south-west cell.
     pub corner: Cell,

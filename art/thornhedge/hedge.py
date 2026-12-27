@@ -3,7 +3,7 @@
 import numpy as np
 
 from kit import TAU, noise, rng, settle, spline, unit
-from shapes import at, pick
+from shapes import at, pick, rope
 
 
 # --- Many of one thing -----------------------------------------------------
@@ -89,12 +89,36 @@ class Core:
         return self.at(t, self.c) + out * (self.at(t, self.r[:, None])[:, 0] + off)[:, None], out
 
 
-def bundle(part, core, n, r, turn, lift=.15, ends=(0, 1), stray=.10, k=(0., .35), first=0., bulge=0.):
+def taut(cord, parts, middle, axis, r, turns=2.1, climb=.024, near=.012, **how):
+    """A cord pulled tight around parts: it touches only what stands out most, as a real one does. `middle` is where, and
+    `axis` is what it goes around."""
+    middle, c = np.array(middle, float), unit(np.array(axis, float))
+    a = unit(np.cross(c, np.eye(3)[np.argmin(np.abs(c))]))
+    b = np.cross(c, a)
+    p = np.vstack([v for part in parts for v in part.v]) - middle
+    p = p[np.abs(p @ c) < near + climb / 2]
+    p = np.stack([p @ a, p @ b], 1)
+    ways = np.linspace(0, TAU, 180, endpoint=False)
+    d = np.stack([np.cos(ways), np.sin(ways)], 1)
+    ring = p[np.unique((p @ d.T).argmax(0))]  # The corners of the outline.
+    ring = ring[np.argsort(np.arctan2(*(ring - ring.mean(0)).T[::-1]))]
+    ring = np.vstack([ring, ring[:1]])
+    long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
+    s = np.linspace(0, turns, int(turns * 64))
+    q = np.stack([np.interp(s % 1 * long[-1], long, ring[:, j]) for j in (0, 1)], 1)
+    for _ in range(3):  # It doesn't turn sharp corners.
+        q[1:-1] = (q[:-2] + 2 * q[1:-1] + q[2:]) / 4
+    t = unit(np.gradient(q, axis=0))
+    q += np.stack([t[:, 1], -t[:, 0]], 1) * r * .85
+    rope(cord, middle + q[:, :1] * a + q[:, 1:] * b + c * ((s / turns - .5) * climb)[:, None], r, **how)
+
+
+def bundle(part, core, n, r, turn, lift=.15, ends=(0, 1), stray=.10, k=(0., .35), first=0., bulge=0., uneven=(.58, 1.30)):
     """Stems side by side along a limb, twisted a little, like a bound faggot. Gives back their lines."""
     lines = []
     for i in range(n):
         t = np.linspace(ends[0] + pick(0, .05), ends[1] - pick(0, .05), 14)
-        thick = r * pick(.58, 1.30)
+        thick = r * pick(*uneven)
         sway = noise(np.c_[t * 2.2, 0 * t, 0 * t] + rng.random(3) * 40, 1) - .5
         th = first + i * TAU / n + rng.normal() * stray + turn * (t - .5) + sway * .9 * stray * 4
         p, out = core.on(t, th, thick * (lift + .7 * sway) + bulge * np.sin(np.pi * t))

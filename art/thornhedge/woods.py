@@ -116,13 +116,14 @@ def charred():
 
 
 def flint():
-    """Dark grey glass from the chalk. Only the thinnest edge lets light through. `k` is 0 at the edge and 1 inside."""
+    """Dark grey glass from the chalk, light enough to tell from bark at a distance, and paler where the edge is thin. `k` is
+    0 at the edge and 1 inside."""
     s = Shader("DarkFlint")
     pos, k = s.geometry("Position"), s.attr("k")
     cloud = s.noise(pos, 20, 6)
-    c = s.ramp(cloud, (.34, (.024, .027, .031)), (.52, (.042, .046, .051)), (.72, (.085, .088, .092)))
-    c = s.mix(s.ramp(k, (.0, .60), (.14, 0.)), c, (.210, .200, .180))
-    s.set(Base_Color=c, Roughness=s.ramp(cloud, (.3, .20), (.7, .36)), IOR=1.55, Coat_Weight=.25, Coat_Roughness=.12)
+    c = s.ramp(cloud, (.34, (.042, .045, .050)), (.52, (.072, .076, .082)), (.72, (.128, .131, .136)))
+    c = s.mix(s.ramp(k, (.0, .75), (.17, 0.)), c, (.340, .328, .300))
+    s.set(Base_Color=c, Roughness=s.ramp(cloud, (.3, .26), (.7, .42)), IOR=1.55, Coat_Weight=.20, Coat_Roughness=.16)
     s.bump(s.noise(pos, 70, 3), .0014)
     return s.m
 

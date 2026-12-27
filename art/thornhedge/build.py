@@ -29,7 +29,7 @@ import stuff  # noqa: E402
 import trunk  # noqa: E402
 import woods  # noqa: E402
 from hedge import berries, prickles, spine, sprays  # noqa: E402
-from kit import Part, noise, rng, say, settle, unit  # noqa: E402
+from kit import Part, noise, rng, say, settle, slope, unit  # noqa: E402
 from looks import LOOKS  # noqa: E402
 from shapes import SIDES, at, begin, skin  # noqa: E402
 from stance import stance  # noqa: E402
@@ -99,8 +99,8 @@ for side, s in SIDES.items():
     begin(510 + s)
     bark.shoulder(share("BarkShoulder" + side, "Chest", "ironbark", "Ironbark"), s)
     bark.hip(share("BarkHip" + side, "Hips", "ironbark", "Ironbark"), s)
-    bark.forearm(share("BarkForearm" + side, "Forearm" + side, "ironbark", "Ironbark"), share("BarkForearmCord" + side, "Forearm" + side, "bast", "Ironbark"))
-    bark.shin(share("BarkShin" + side, "Shin" + side, "ironbark", "Ironbark"), share("BarkShinCord" + side, "Shin" + side, "bast", "Ironbark"))
+    bark.forearm(share("BarkForearm" + side, "Forearm" + side, "ironbark", "Ironbark"), share("BarkForearmCord" + side, "Forearm" + side, "bast", "Ironbark"), SHARED["Forearm" + side][1])
+    bark.shin(share("BarkShin" + side, "Shin" + side, "ironbark", "Ironbark"), share("BarkShinCord" + side, "Shin" + side, "bast", "Ironbark"), SHARED["Shin" + side][1])
 say("ironbark")
 
 # --- What each look has of its own ------------------------------------------
@@ -162,10 +162,14 @@ for look_name in wanted:
         bones.long_bone(put("Bones"), settle(trunk.body, at(*a), .06, 12), settle(trunk.body, at(*b), .06, 12), r)
     if "antler" in look:
         bones.cast_antler(put("Antler"), *look["antler"])
-    for p, way, up in look.get("shoes", ()):
+    for p, up in look.get("shoes", ()):
         p = settle(trunk.body, at(*p), .085, 12)
-        bones.horseshoe(put("Shoes"), p, way, up)
-        spine(put("BackThorns"), p - unit(at(*way)) * .06 + at(0, 0, .058), at(*way) + at(0, 0, .5), .12, .0085, bend=.1)
+        away = slope(trunk.body, p[None])[0]  # Flat against the trunk.
+        q = SKIN[0] - p
+        high = q @ away
+        p = p + away * max(0, high[(np.linalg.norm(q - high[:, None] * away, axis=1) < .070) & (np.abs(high) < .12)].max() - .002)  # On top of the stems there.
+        bones.horseshoe(put("Shoes"), p, away, up)
+        spine(put("BackThorns"), p - away * .06 + at(0, 0, .058), away + at(0, 0, .5), .12, .0085, bend=.1)
     if held:
         prickles(put("BlossomThorns"), held, 24, .018, .045)
     begin(seed + 300)

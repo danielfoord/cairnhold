@@ -36,7 +36,7 @@ def weave(part):
         q = np.stack([np.sin(a) * .4, np.cos(a) * .4, p[..., 2] * .22], -1)
         return body(p) + .020 * groove(q, 14, 3) + .008 * groove(q + 5, 34, 3) - .020 * (noise(p, 7) - .5)
 
-    carve((-.72, -.56, -.26), (.72, .46, .92), .0110, rough, part, k=.05)
+    carve((-.72, -.56, -.26), (.72, .46, .92), .0125, rough, part, k=.05)
     lines = []
     n = 17
     for i in range(n):  # The stakes, from the waist up over the shoulders.
@@ -114,11 +114,16 @@ def fan(n, tilt=0., long=(.34, .74), r=(.024, .038), side=(.26, .42)):
 
 def stubs(part, cut, spots):
     """Where the hedge was laid: a stem cut through aslant with one blow, orange inside. Each: where, which way, how long,
-    how thick."""
+    how thick. It is longer where other stems would lie over its face."""
+    hedge = np.vstack(part.v)
     for p, way, long, r in spots:
         way = unit(at(*way))
         p = settle(body, at(*p) * BIG, .03, 12)
         side = unit(np.cross(way, rng.normal(size=3)))
+        q = hedge - p
+        up = q @ way
+        over = up[(np.linalg.norm(q - up[:, None] * way, axis=1) < r * 1.5) & (up < .20)]
+        long = float(np.clip(np.r_[0, over].max() + r * .5, long, long + .10))
         end = p + way * long + side * long * .10
         part.tube([p - way * .08, p, p + way * long * .5 + side * long * .06, end - way * r * .75], r * np.array([.9, 1.1, 1., 1.02, 1.]), sides=22, step=.005, ridge=.12, k=.1)
         face = unit(way + side * pick(.5, .9))  # Aslant.

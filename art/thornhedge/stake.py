@@ -3,7 +3,7 @@ and the right hand is at the origin."""
 
 import numpy as np
 
-from hedge import prickles, spine
+from hedge import prickles, spine, taut
 from kit import TAU, carve, noise, rng, unit
 from shapes import around, at, ball, pick, rope
 
@@ -28,7 +28,7 @@ def shaft(wood, prickle, cord):
         d = at(np.cos(a), np.sin(a), -.5)
         spine(prickle, at(0, .012, BUTT + .01) + d * .03, d, pick(.08, .12), .0165, bend=.2)
     for low, high in ((-.115, -.100), (.105, .120), (.86, .885)):
-        rope(cord, around((0, 0, (low + high) / 2), (0, 0, 1), .049, 2.4, 60, high - low + .016), .0050, step=.006, frays=20)
+        taut(cord, [wood], (0, 0, (low + high) / 2), (0, 0, 1), .0050, 2.4, high - low + .012, step=.006, frays=20)
 
 
 def hardened(point, cord):

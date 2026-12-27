@@ -8,12 +8,14 @@ from shapes import around, at, groove, pick
 from stance import ANKLE, FORE, GRIP, SHIN, STAKE, THIGH, UPPER
 
 
-def limb(wood, prickle, points, radii, n, r, turn, count, long=(.03, .09), wraps=4, wrap=.0100, inner=0, bulge=0., lift=.15):
-    """A core, stems around it, briars around those, and thorns. No thorns on the side of the body: `inner` is that along x."""
+def limb(wood, prickle, points, radii, n, r, turn, count, long=(.03, .09), wraps=4, wrap=.0100, inner=0, bulge=0., lift=.15, uneven=(.58, 1.30), over=0):
+    """A core, stems around it, briars around those, and thorns. No thorns on the side of the body: `inner` is that along x.
+    `over` stems were laid across the others."""
     core = Core(points, radii)
     c = core.c
     wood.tube(c[::4], np.interp(np.linspace(0, 1, 9), np.linspace(0, 1, len(core.r)), core.r) * .96, sides=40, step=.012, ridge=.05, k=.05)
-    lines = bundle(wood, core, n, r, turn, lift, first=pick(0, 6), bulge=bulge)
+    lines = bundle(wood, core, n, r, turn, lift, first=pick(0, 6), bulge=bulge, uneven=uneven)
+    lines += briars(wood, core, over, r * .52, -turn * 2.4, ends=(.06, .94), k=(0., .4), base=r * .90, lift=.7)
     young = briars(wood, core, wraps, wrap, -turn * 4.2, base=r * .95)
     keep = (lambda p, w: w[:, 0] * inner < .45) if inner else None
     prickles(prickle, lines, count, *long, keep=keep)
@@ -22,8 +24,8 @@ def limb(wood, prickle, points, radii, n, r, turn, count, long=(.03, .09), wraps
 
 
 def upper_arm(wood, prickle, s):
-    limb(wood, prickle, [(-s * .045, -.005, .085), (s * .012, -.004, .015), (s * .022, -.004, -.090), (s * .008, .0, -.250), (0, 0, -UPPER - .045)], [.110, .158, .158, .122, .100], 11, .036, .85, 54,
-         inner=-s)
+    limb(wood, prickle, [(-s * .045, -.005, .085), (s * .012, -.004, .015), (s * .022, -.004, -.090), (s * .008, .0, -.250), (0, 0, -UPPER - .045)], [.110, .158, .158, .122, .100], 12, .036, .85, 54,
+         inner=-s, uneven=(.42, 1.42), over=3)
     for a, z, long, w in ((.05, -.02, .27, .75), (-.75, -.07, .22, .45), (.45, -.13, .17, .5)):  # Great ones on the shoulder.
         d = unit(at(s * np.cos(a), np.sin(a), w))
         spine(prickle, at(s * (.155 + .030) * np.cos(a), .185 * np.sin(a), z), d, long * pick(.9, 1.15), .0205, bend=.12, spurs=1)
@@ -31,7 +33,7 @@ def upper_arm(wood, prickle, s):
 
 def forearm(wood, prickle, s):
     limb(wood, prickle, [(0, .004, .060), (0, -.004, -.030), (s * .010, .004, -.130), (s * .006, .008, -.250), (0, .0, -FORE + .055), (0, 0, -FORE - .020)], [.092, .140, .168, .150, .102, .078],
-         13, .037, 1.05, 74, long=(.03, .10))
+         14, .037, 1.05, 74, long=(.03, .10), uneven=(.45, 1.38), over=2)
     for y, z, w, long in ((-.13, -.01, (0, -.85, .50), .25), (-.165, -.10, (s * .30, -.95, .30), .20), (-.160, -.19, (s * .2, -.95, .25), .155)):  # A row at the elbow, that points back.
         spine(prickle, at(s * w[0] * .1, y, z), at(*w), long * pick(.9, 1.1), .0215 * (long / .25) ** .5, bend=.10, spurs=1)
 

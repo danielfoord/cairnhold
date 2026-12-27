@@ -376,6 +376,20 @@ Ours alone:
 - When a wall falls, those on it lose half of a soldier's full health and are down for
   2 seconds.
 
+## The camera
+
+From `gamedata.ini`, the same in 1.00 and 1.06:
+
+- It is 12 m to 30 m above the ground it looks at (`DefaultCameraMinHeight` 120,
+  `DefaultCameraMaxHeight` 300).
+- It looks down 37.5 degrees from the horizon at every zoom (`DefaultCameraPitchAngle`).
+  A comment there measures the angle from straight down instead. We follow the code that EA
+  published for the engine's earlier game, which measures it from the horizon.
+- A match starts zoomed all the way out, and the lens sees 50 degrees across a 4:3 screen.
+  Both are from that code too, as the files don't say. Wider screens see more at the sides.
+
+Ours alone: how fast it zooms, turns and scrolls.
+
 ## The end of a match
 
 A player is out when their last fortress and hall that trains battalions has fallen, or

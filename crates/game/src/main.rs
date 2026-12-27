@@ -197,7 +197,7 @@ fn main() -> AppExit {
                 start: options.view.or(options.bench.then_some(View {
                     east: 188.0,
                     north: 156.0,
-                    distance: 62.0,
+                    distance: 49.0,
                     turn: 0.0,
                 })),
             },

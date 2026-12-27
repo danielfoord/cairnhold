@@ -51,38 +51,34 @@ def hardened(point, cord):
 
 
 def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
-    """A flint blade, struck to shape: each blow took a shallow scoop out of it, and ridges stand between them. After the
-    Mossbound's. `k` is 0 at the edge and 1 inside."""
+    """A flint blade, struck to shape: long flakes came off from both edges and met along the middle, and a row of small
+    ones made the edge sharp. Sharp ridges stand between them. `k` is 0 at the edge and 1 inside."""
     way = unit(np.array(way, float))
     edge = unit(np.array(edge, float) - way * (np.array(edge, float) @ way))
     m, foot = np.stack([np.cross(way, edge), edge, way]), np.array(foot, float)
     outline = lambda t: wide * np.interp(t, [0, .06, .16, .28, .45, .65, .82, .93, 1], [.50, .74, .96, 1., .90, .67, .40, .19, .02])
-    scoops = []
-    n = int(9 + long * 26)
-    for face in (-1, 1):
-        for i in range(n):  # Wide flakes from both edges that meet at a ridge along the middle.
-            t, s = (i + rng.random()) / n * .93, (1 if i % 2 else -1) * pick(.30, .78)
-            half, big = outline(t), pick(.050, .085) * (long / .5) ** .5
-            here = thick * (1 - abs(s) ** 1.6) * (1 - .55 * t)
-            scoops.append((face * (here + big - pick(.22, .42) * thick * (1 - .7 * t)), s * half, t * long, big))
-        for i in range(n * 2):  # Small ones along the edges, that made it sharp.
-            t, s = (i + rng.random()) / n / 2 * .95, (1 if i % 2 else -1) * pick(.80, .98)
-            half, big = outline(t), pick(.014, .028)
-            here = thick * (1 - abs(s) ** 1.6) * (1 - .55 * t)
-            scoops.append((face * (here + big - pick(.0012, .0028)), s * half, t * long, big))
+    shift = rng.random(4)
+
+    def flakes(z, y, of, size, lean, stray):
+        """How deep a row of flakes goes: 1 in the middle of each, and 0 on the ridges between them."""
+        n = noise(np.stack([z / size * .55, 0 * z + of * 1.7, 0 * z], -1) + seed * 3, 1) - .5
+        u = (z + lean * np.abs(y)) / size + shift[of] + stray * n
+        return 1 - (2 * (u - np.floor(u)) - 1) ** 2, np.floor(u)
 
     def shape(p):
         q = (p - foot) @ m.T
         x, y, z = q[..., 0], q[..., 1], q[..., 2]
         t = np.clip(z / long, 0, 1)
-        half = outline(t) * (1 + .10 * (noise(np.stack([z, 0 * z, np.sign(y)], -1) + seed * 7, 60) - .5) + .10 * (noise(np.stack([z, 0 * z, np.sign(y)], -1) + seed * 5, 21) - .5))
-        across = np.abs(y) / half
-        d = np.abs(x) - thick * (1 - np.clip(across, 0, 1.3) ** 1.6) * (1 - .55 * t)
-        d = np.maximum(d * .75, (np.abs(y) - half) * .8)
-        for sx, sy, sz, big in scoops:
-            d = np.maximum(d, big - np.sqrt((x - sx) ** 2 + (y - sy) ** 2 + ((z - sz) * .8) ** 2))
-        core = np.maximum(np.abs(x) - .0022 * np.clip(1.25 - across, 0, 1) * (1.2 - t), (np.abs(y) - half * .97) * .8)
-        return np.maximum(np.maximum(np.minimum(d, core), -z), z - long)
+        of = (x > 0) * 2 + (y > 0)
+        big, which = flakes(z, y, of, .050 * (long / .6) ** .5, -.45, 1.6)
+        small, _ = flakes(z, y, of, .015, -.2, 1.2)
+        half = outline(t) * (1.02 - .07 * small - .05 * big)
+        across = np.clip(np.abs(y) / half, 0, 1.3)
+        full = thick * (1 - across ** 1.35) * (1 - .55 * t)
+        uneven = .24 + .26 * noise(np.stack([which * .37, of * 1.3, 0 * t], -1) + seed, 3)  # Some went in deeper.
+        height = full - thick * (1 - .6 * t) * (uneven * big * np.clip(across * 2.4, .15, 1) + .16 * small * np.clip((across - .55) * 3, 0, 1))
+        d = np.maximum((np.abs(x) - np.maximum(height, .0016 * np.clip(1.4 - across, 0, 1))) * .7, (np.abs(y) - half) * .8)
+        return np.maximum(np.maximum(d, -z), z - long)
 
     points = foot + np.array([[a, b, c] for a in (-thick, thick) for b in (-wide * 1.2, wide * 1.2) for c in (0, long)]) @ m
 
@@ -90,7 +86,7 @@ def knapped(blade, foot, way, edge, long, wide, thick, seed=0):
         q = (p - foot) @ m.T
         return np.clip((1 - np.abs(q[:, 1]) / outline(np.clip(q[:, 2] / long, 0, 1))) * 1.6, 0, 1)
 
-    carve(points.min(0) - .004, points.max(0) + .004, .0022, shape, blade, k=tone)
+    carve(points.min(0) - .004, points.max(0) + .004, .0024, shape, blade, k=tone)
 
 
 def flint(blade, wood, pitch, cord):

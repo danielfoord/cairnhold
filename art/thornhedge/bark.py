@@ -6,7 +6,7 @@ from kit import TAU, carve, noise, rng, smax, unit
 from shapes import SIDES, around, at, groove, pick, rope
 
 
-def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07, hollow=0., voxel=.0066):
+def slab(part, foot, way, out, long, wide, bend, thick=.034, taper=.85, jag=.07, hollow=0., voxel=.0072):
     """A piece of thick bark: it runs from `foot` along `way`, its outside looks `out`, and it bends around with a radius
     of `bend`. `wide` is half its width, and `hollow` curls its end outwards. After the Mossbound's."""
     way = unit(np.array(way, float))

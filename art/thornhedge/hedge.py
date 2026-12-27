@@ -142,7 +142,7 @@ def lay(part, shape, points, r, beats=0., phase=0., lift=.35, over=.9, k=(0., .3
     line = spline(points, n)
     t = np.linspace(0, 1, n)
     line = settle(shape, line, r * (lift + over * np.sin(phase + beats * np.pi * t) * (beats > 0)), 12)
-    part.tube(line, r * np.array(taper) * rng.uniform(.92, 1.08, len(taper)), sides=sides, step=.006 + r * .08, ridge=.17, wobble=.020, k=pick(*k))
+    part.tube(line, r * np.array(taper) * rng.uniform(.92, 1.08, len(taper)), sides=sides, step=.007 + r * .08, ridge=.17, wobble=.020, k=pick(*k))
     c = np.gradient(line, axis=0)
     e = .004
     out = unit(np.stack([shape(line + d) - shape(line - d) for d in np.eye(3) * e], -1))
@@ -168,7 +168,7 @@ def petals(cup, turn=0.):
         f.append(np.stack([a, a + 1, a + 4, a + 3], -1).reshape(-1, 4) + count)
         k.append(np.repeat([.50, .84, 1., 1.], 3))
         count += 12
-    for j in range(7):
+    for j in range(6):
         th = j * 2.39996
         lean = .20 + .34 * ((j * 7) % 9) / 9
         d = unit(at(np.cos(th) * lean, np.sin(th) * lean, .60))

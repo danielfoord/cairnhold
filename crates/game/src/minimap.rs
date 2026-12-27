@@ -13,6 +13,7 @@ use crate::{
     camera::Goal,
     fog::{cells, darkness},
     hud::Solid,
+    keys::{Deed, Wanted},
     loading::{MakeWorld, loaded},
     look::Picture,
     menu::closed,
@@ -353,7 +354,7 @@ fn place(map: &Map, on_map: Vec2) -> Vec2 {
 
 fn use_map(
     buttons: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    wanted: Wanted,
     surface: Single<&RelativeCursorPosition, With<Surface>>,
     selection: Res<Selection>,
     mut goal: ResMut<Goal>,
@@ -373,7 +374,7 @@ fn use_map(
             at: point(at.x, at.y),
             facing: None,
         };
-        let fighting = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+        let fighting = wanted.is(Deed::AttackMove);
         if let Some(command) = selection.go(to, fighting) {
             current.0.order(PLAYER, command);
         }

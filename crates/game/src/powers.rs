@@ -17,6 +17,7 @@ use crate::{
     builder::Builder,
     buildings::{GOLD, Placing},
     hud::{About, Interface, Solid, Tip},
+    keys::{Deed, Keys, Wanted},
     loading::{MakeWorld, loaded},
     look::{
         BOLD, FAINT, HEADING, Picture, Skin, TEXT, TITLE, WORK, button_of, cover, diamond, gauge,
@@ -198,10 +199,10 @@ fn setup(mut commands: Commands, current: Res<Match>, menu: Option<Res<Menu>>) {
 }
 
 fn about_bar() -> About {
-    About(Tip::new(
-        "Powers",
-        "What your side has earned by fighting. Key: P.",
-    ))
+    About(Tip {
+        key: Some(Deed::Powers),
+        ..Tip::new("Powers", "What your side has earned by fighting.")
+    })
 }
 
 /// The panel says more than the bar's tip, and is in its way.
@@ -254,8 +255,8 @@ fn about(power: &Power) -> String {
     }
 }
 
-fn toggle_by_key(keys: Res<ButtonInput<KeyCode>>, menu: Res<Menu>, mut open: ResMut<Open>) {
-    if keys.just_pressed(KeyCode::KeyP) && !menu.is_open() {
+fn toggle_by_key(wanted: Wanted, menu: Res<Menu>, mut open: ResMut<Open>) {
+    if wanted.just(Deed::Powers) && !menu.is_open() {
         open.0 = !open.0;
     }
 }
@@ -745,7 +746,7 @@ fn show_at_hand(
                         training::about(order),
                         picture_button(node),
                     ))
-                    .with_children(|button| training::draw(button, order));
+                    .with_children(|button| training::draw(button, order, &Keys::default()));
                 }
             });
     } else {
@@ -756,7 +757,7 @@ fn show_at_hand(
                     .entity(entity)
                     .insert(training::about(order))
                     .despawn_children()
-                    .with_children(|button| training::draw(button, order));
+                    .with_children(|button| training::draw(button, order, &Keys::default()));
             }
         }
     }

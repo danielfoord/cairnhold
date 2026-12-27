@@ -13,6 +13,7 @@ use cairnhold_sim::{Map, Sim};
 
 use crate::{
     HAZE, Match,
+    keys::{Deed, Wanted},
     loading::loaded,
     matches::{Lasting, SetUp},
     menu::{Menu, closed},
@@ -225,6 +226,7 @@ fn steer(
     mut goal: ResMut<Goal>,
     current: Res<Match>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
+    wanted: Wanted,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
@@ -234,18 +236,11 @@ fn steer(
     let (Some(keys), Some(buttons), Some(window)) = (keys, buttons, window) else {
         return;
     };
-    let axis = |more: [KeyCode; 2], less: [KeyCode; 2]| {
-        f32::from(keys.any_pressed(more)) - f32::from(keys.any_pressed(less))
-    };
+    // The arrows always move the view.
+    let is = |deed, arrow| f32::from(wanted.is(deed) || keys.pressed(arrow));
     let mut push = Vec2::new(
-        axis(
-            [KeyCode::KeyD, KeyCode::ArrowRight],
-            [KeyCode::KeyA, KeyCode::ArrowLeft],
-        ),
-        axis(
-            [KeyCode::KeyW, KeyCode::ArrowUp],
-            [KeyCode::KeyS, KeyCode::ArrowDown],
-        ),
+        is(Deed::MoveRight, KeyCode::ArrowRight) - is(Deed::MoveLeft, KeyCode::ArrowLeft),
+        is(Deed::MoveAway, KeyCode::ArrowUp) - is(Deed::MoveBack, KeyCode::ArrowDown),
     );
     if window.focused
         && let Some(pointer) = window.cursor_position()
@@ -256,7 +251,8 @@ fn steer(
     let seconds = seconds(&time);
     // Faster from higher up, so the ground crosses the screen at a steady rate.
     next = next.panned(push.clamp_length_max(1.0) * next.distance * 0.9 * seconds);
-    next.turn += axis([KeyCode::KeyE; 2], [KeyCode::KeyQ; 2]) * 1.8 * seconds;
+    let turn = f32::from(wanted.is(Deed::TurnRight)) - f32::from(wanted.is(Deed::TurnLeft));
+    next.turn += turn * 1.8 * seconds;
     if buttons.pressed(MouseButton::Middle) {
         next.turn += motion.delta.x * 0.005;
     }

@@ -406,6 +406,100 @@ fn the_settings_screen_fits_and_works_with_clicks() {
 }
 
 #[test]
+fn another_key_can_be_chosen_for_everything() {
+    use crate::keys::Deed;
+    for size in [SMALLEST, Vec2::new(3440.0, 1440.0)] {
+        let mut game = Game::new(crate::first_match(), size);
+        let own = game.sim().battalions()[0].id();
+        game.press(&pages::Action::Go(Page::Pause));
+        game.press(&menu::Action::Settings);
+        assert!(
+            !words(&mut game).contains(&"Hold".into()),
+            "not on this tab"
+        );
+        game.press(&menu::Action::Show(menu::Tab::Controls));
+        check_buttons::<menu::Action>(&mut game, &format!("{size}"));
+        assert!(
+            !words(&mut game).contains(&"Preset".into()),
+            "nor these here"
+        );
+
+        let key = |game: &Game, deed| {
+            let settings = game.0.world().resource::<Settings>();
+            settings.keys.name(deed)
+        };
+        // Even keys that otherwise press buttons or close the settings.
+        let new = [
+            KeyCode::Space,
+            KeyCode::Enter,
+            KeyCode::Escape,
+            KeyCode::KeyK,
+        ];
+        for (new, name) in new.into_iter().zip(["Space", "Enter", "Escape", "K"]) {
+            game.press(&menu::Action::Ask(Deed::Hold));
+            assert!(words(&mut game).contains(&"Press a key".into()));
+            check_buttons::<menu::Action>(&mut game, "asking");
+            game.hit(new);
+            assert_eq!(key(&game, Deed::Hold), name);
+            assert!(!words(&mut game).contains(&"Press a key".into()), "{name}");
+            let is_shared = words(&mut game).contains(&"Also: Clear selection".into());
+            assert_eq!(is_shared, name == "Escape");
+        }
+        // A click elsewhere gives up.
+        game.press(&menu::Action::Ask(Deed::Hold));
+        game.click(Vec2::ONE, MouseButton::Left);
+        game.hit(KeyCode::KeyJ);
+        assert_eq!(key(&game, Deed::Hold), "K");
+        // The widest words there are.
+        for deed in Deed::all() {
+            game.press(&menu::Action::Ask(deed));
+            game.hit(KeyCode::Backspace);
+        }
+        check_buttons::<menu::Action>(&mut game, "all the same");
+        game.press(&menu::Action::PutBack);
+        assert!(Deed::all().all(|deed| key(&game, deed) != "Backspace"));
+
+        for (deed, new) in [
+            (Deed::Hold, KeyCode::KeyK),
+            (Deed::Menu, KeyCode::F2),
+            (Deed::Clear, KeyCode::Delete),
+            (Deed::MoveAway, KeyCode::KeyI),
+        ] {
+            game.press(&menu::Action::Ask(deed));
+            game.hit(new);
+        }
+        game.hit(KeyCode::Escape);
+        game.hit(KeyCode::Escape);
+        assert_eq!(game.page(), Page::None);
+        let says = |game: &mut Game, part: &str| words(game).iter().any(|w| w.contains(part));
+        assert!(says(&mut game, "I A S D or the window's edges"), "at once");
+
+        // They do in the match what the settings say, and the old ones nothing.
+        let stance = |game: &Game| game.sim().battalion(own).unwrap().stance();
+        game.select(&[own], None);
+        let before = stance(&game);
+        assert_ne!(before, cairnhold_sim::Stance::Hold);
+        for (key, wanted) in [
+            (KeyCode::KeyZ, before),
+            (KeyCode::KeyK, cairnhold_sim::Stance::Hold),
+        ] {
+            game.hit(key);
+            game.wait();
+            game.0.world_mut().resource_mut::<Match>().0.step();
+            assert_eq!(stance(&game), wanted);
+        }
+        let marks = words(&mut game);
+        assert!(marks.contains(&"K".into()) && !marks.contains(&"Z".into()));
+        game.hit(KeyCode::F10);
+        assert_eq!(game.page(), Page::None);
+        game.hit(KeyCode::Delete);
+        assert!(game.0.world().resource::<Selection>().is_empty());
+        game.hit(KeyCode::F2);
+        assert_eq!(game.page(), Page::Pause);
+    }
+}
+
+#[test]
 fn a_bar_empties_from_the_right() {
     let (mut sim, own) = busy_match();
     let enemy = sim.data().battalions["bridgeward"].clone();

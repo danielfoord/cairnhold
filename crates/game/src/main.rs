@@ -9,6 +9,7 @@ mod ending;
 mod engines;
 mod fog;
 mod hud;
+mod keys;
 mod library;
 mod loading;
 mod look;

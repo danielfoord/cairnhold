@@ -10,7 +10,8 @@ use crate::{
     Match,
     builder::Builder,
     buildings::{GOLD, Placing, WARNING, height_of},
-    hud::{About, Tip},
+    hud::{About, Tip, keys_of},
+    keys::Keys,
     loading::MakeWorld,
     look::{BOLD, Picture, cover, label_in, picture_button, rim},
     matches::PerMatch,
@@ -20,6 +21,7 @@ use crate::{
     powers::{Aim, Aiming},
     replay::watching,
     selection::{MarkLook, PLAYER, Selection},
+    settings::Settings,
     terrain::drawn_height,
 };
 
@@ -130,6 +132,7 @@ fn show_orders(
     current: Res<Match>,
     selection: Res<Selection>,
     placing: Option<Res<Placing>>,
+    settings: Option<Res<Settings>>,
     cells: Query<(Entity, &Cell)>,
     mut shown: PerMatch<[Option<Order>; MOST]>,
 ) {
@@ -139,9 +142,13 @@ fn show_orders(
     let shown = shown.get();
     let placing = placing.as_ref().and_then(|placing| placing.kind());
     let mut now = orders(&current.0, &selection, placing).into_iter();
+    let has_new_keys = settings
+        .as_ref()
+        .is_some_and(|settings| settings.is_changed());
+    let keys = keys_of(settings.as_deref());
     let now: [Option<Order>; MOST] = std::array::from_fn(|_| now.next());
     for (entity, &Cell(place)) in &cells {
-        if now[place] == shown[place] {
+        if now[place] == shown[place] && !has_new_keys {
             continue;
         }
         let mut cell = commands.entity(entity);
@@ -154,7 +161,7 @@ fn show_orders(
             cell.insert(action.clone());
         }
         cell.insert((about(order), Visibility::Inherited))
-            .with_children(|cell| draw(cell, order));
+            .with_children(|cell| draw(cell, order, &keys));
     }
     *shown = now;
 }
@@ -170,11 +177,12 @@ pub fn about(order: &Order) -> About {
         },
         text: order.about.clone(),
         why: order.state.words(),
+        key: order.key,
     })
 }
 
 /// What is on an order's button.
-pub fn draw(cell: &mut ChildSpawnerCommands, order: &Order) {
+pub fn draw(cell: &mut ChildSpawnerCommands, order: &Order, keys: &Keys) {
     let icon = Picture::icon(&order.icon);
     let works = matches!(
         order.state,
@@ -211,8 +219,8 @@ pub fn draw(cell: &mut ChildSpawnerCommands, order: &Order) {
         cell.spawn((cover(), Pickable::IGNORE))
             .with_child(label_in(BOLD, &text, size, color));
     }
-    if let Some(key) = order.key {
-        cell.spawn(key_mark(&key.to_string()));
+    if let Some(key) = order.key.and_then(|deed| keys.short(deed)) {
+        cell.spawn(key_mark(key));
     }
     let price = match order.price {
         Price::Costs(money) => money.to_string(),

@@ -462,10 +462,10 @@ fn setup(mut commands: Commands, menu: Res<Menu>, settings: Res<Settings>) {
         flex_shrink: 0.0,
         ..default()
     };
-    let apart = |top: f32, height: f32| Node {
+    let head = Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::SpaceBetween,
-        ..at(16.0, top, SIZE.x - 32.0, height)
+        ..at(16.0, 0.0, SIZE.x - 32.0, 80.0)
     };
     let button = |action: Action, width: f32, height: f32| {
         let node = Node {
@@ -490,7 +490,7 @@ fn setup(mut commands: Commands, menu: Res<Menu>, settings: Res<Settings>) {
         ))
         .with_children(|screen| {
             screen.spawn(board).with_children(|board| {
-                board.spawn(apart(0.0, 80.0)).with_children(|head| {
+                board.spawn(head).with_children(|head| {
                     head.spawn(label_in(TITLE, "Settings", 56.0, HEADING));
                     head.spawn(button(Action::Settings, 130.0, 54.0))
                         .with_child(label("Back", 21.0, TEXT));
@@ -507,7 +507,13 @@ fn setup(mut commands: Commands, menu: Res<Menu>, settings: Res<Settings>) {
                 });
                 add_graphics(board, &menu, &settings);
                 add_controls(board, &button);
-                let foot = (Tab::Controls, apart(678.0, 54.0));
+                // In the panel, below the keys.
+                let foot = Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..at(50.0, SIZE.y - 96.0, SIZE.x - 100.0, 54.0)
+                };
+                let foot = (Tab::Controls, foot);
                 board.spawn(foot).with_children(|foot| {
                     foot.spawn((Hint, label_in(BOLD, "", 19.0, TEXT)));
                     foot.spawn(button(Action::PutBack, 190.0, 54.0))
@@ -518,11 +524,11 @@ fn setup(mut commands: Commands, menu: Res<Menu>, settings: Res<Settings>) {
 }
 
 /// The panel of a tab, with columns beside each other.
-fn tab(tab: Tab, gap: f32) -> impl Bundle {
+fn tab(tab: Tab, gap: f32, height: f32) -> impl Bundle {
     let node = Node {
         column_gap: px(gap),
         padding: UiRect::axes(px(50), px(40)),
-        ..at(0.0, 160.0, SIZE.x, 500.0)
+        ..at(0.0, 160.0, SIZE.x, height)
     };
     (tab, node, Skin::Slab)
 }
@@ -539,7 +545,7 @@ fn column(gap: f32) -> Node {
 
 fn add_graphics(board: &mut ChildSpawnerCommands, menu: &Menu, settings: &Settings) {
     board
-        .spawn(tab(Tab::Graphics, 56.0))
+        .spawn(tab(Tab::Graphics, 56.0, 500.0))
         .with_children(|panel| {
             for items in Item::COLUMNS {
                 panel.spawn(column(18.0)).with_children(|column| {
@@ -556,7 +562,7 @@ fn add_controls<B: Bundle>(
     button: &impl Fn(Action, f32, f32) -> B,
 ) {
     board
-        .spawn(tab(Tab::Controls, 40.0))
+        .spawn(tab(Tab::Controls, 40.0, SIZE.y - 160.0))
         .with_children(|panel| {
             for (name, deeds) in keys::GROUPS {
                 panel.spawn(column(10.0)).with_children(|column| {

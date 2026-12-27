@@ -37,8 +37,12 @@ impl Fx {
 
     /// The square root, or zero for a negative number.
     pub fn sqrt(self) -> Self {
-        let scaled = u128::from(self.0.max(0) as u64) << FRACTION_BITS;
-        Self(scaled.isqrt() as i64)
+        let value = self.0.max(0) as u64;
+        // Nearly all fit in 64 bits, where it takes far less time.
+        if value.leading_zeros() >= FRACTION_BITS {
+            return Self((value << FRACTION_BITS).isqrt() as i64);
+        }
+        Self((u128::from(value) << FRACTION_BITS).isqrt() as i64)
     }
 
     /// For drawing and messages only: never feed the result back into the simulation.
@@ -83,6 +87,10 @@ impl Mul for Fx {
 impl Div for Fx {
     type Output = Self;
     fn div(self, other: Self) -> Self {
+        // As for roots: this way takes less time and gives the same.
+        if self.0.unsigned_abs().leading_zeros() > FRACTION_BITS {
+            return Self((self.0 << FRACTION_BITS) / other.0);
+        }
         Self(((i128::from(self.0) << FRACTION_BITS) / i128::from(other.0)) as i64)
     }
 }
@@ -211,6 +219,30 @@ mod tests {
     fn square_root_of_large_and_negative_numbers() {
         assert_eq!(Fx::from_int(1_000_000).sqrt(), Fx::from_int(1000));
         assert_eq!(Fx::from_int(-4).sqrt(), Fx::ZERO);
+        // Either side of what fits in 64 bits.
+        for bits in 40..62 {
+            for value in [(1i64 << bits) - 1, 1 << bits, (1 << bits) + 12_345] {
+                let exact = (u128::from(value as u64) << FRACTION_BITS).isqrt();
+                assert_eq!(Fx(value).sqrt(), Fx(exact as i64), "{value}");
+            }
+        }
+    }
+
+    #[test]
+    fn division_is_the_same_for_small_and_large_numbers() {
+        for bits in 40..62 {
+            for value in [
+                (1i64 << bits) - 1,
+                1 << bits,
+                -(1 << bits),
+                -(1 << bits) - 7,
+            ] {
+                for by in [3, -70_000, 1 << 20, 987_654_321] {
+                    let exact = (i128::from(value) << FRACTION_BITS) / i128::from(by);
+                    assert_eq!(Fx(value) / Fx(by), Fx(exact as i64), "{value} / {by}");
+                }
+            }
+        }
     }
 
     #[test]

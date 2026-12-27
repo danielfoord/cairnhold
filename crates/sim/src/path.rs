@@ -1,7 +1,6 @@
 //! Finding the way: one flow field serves every battalion with the same goal.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::hash::{Hash, Hasher};
 
 use crate::hash::stable_hash;
@@ -11,6 +10,8 @@ const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
 /// Added next to obstacles, so that formations keep some distance.
 const TIGHT: u32 = 12;
+/// The most that one step can cost.
+const DEAREST: u32 = DIAGONAL + TIGHT;
 /// How many cells ahead to look for a straight line.
 const LOOK_AHEAD: usize = 14;
 
@@ -24,6 +25,59 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, -1),
     (-1, 1),
 ];
+
+/// What is around each cell, looked up once, as finding the way asks for it many times.
+/// It has a closed edge around the map, so that every cell has all its neighbours.
+struct Grid {
+    across: i32,
+    open: Vec<bool>,
+    climb: Vec<u8>,
+    /// Next to something closed.
+    tight: Vec<bool>,
+}
+
+impl Grid {
+    fn new(map: Passage) -> Self {
+        let (across, along) = (map.width() + 2, map.height() + 2);
+        let cells = (across * along) as usize;
+        let mut grid = Self {
+            across,
+            open: vec![false; cells],
+            climb: vec![0; cells],
+            tight: vec![false; cells],
+        };
+        for y in 0..map.height() {
+            for x in 0..map.width() {
+                let cell = Cell::new(x, y);
+                let index = grid.index(cell);
+                grid.open[index] = map.passable(cell);
+                grid.climb[index] = map.climb(cell);
+            }
+        }
+        for y in 0..map.height() {
+            for x in 0..map.width() {
+                let is_shut =
+                    |(dx, dy): &(i32, i32)| !grid.open[grid.index(Cell::new(x + dx, y + dy))];
+                let index = grid.index(Cell::new(x, y));
+                grid.tight[index] = NEIGHBOURS.iter().any(is_shut);
+            }
+        }
+        grid
+    }
+
+    fn index(&self, cell: Cell) -> usize {
+        ((cell.y + 1) * self.across + cell.x + 1) as usize
+    }
+
+    /// Whether a step to a neighbour is possible. Diagonal steps don't cut corners.
+    fn can_step(&self, from: Cell, dx: i32, dy: i32) -> bool {
+        let at = |dx, dy| self.index(Cell::new(from.x + dx, from.y + dy));
+        let (from, to, sides) = (at(0, 0), at(dx, dy), [at(dx, 0), at(0, dy)]);
+        let is_level = |a: usize, b: usize| self.climb[a].abs_diff(self.climb[b]) <= 1;
+        let fits = |side: usize| self.open[side] && is_level(from, side) && is_level(side, to);
+        self.open[to] && sides.into_iter().all(fits)
+    }
+}
 
 /// The way to one cell from everywhere that can reach it.
 #[derive(Debug, PartialEq, Eq)]
@@ -54,11 +108,11 @@ impl FlowField {
             next: vec![None; cells],
             checksum: 0,
         };
-        let mut open = BinaryHeap::new();
+        let mut open = Vec::new();
         if map.passable(goal) {
             let index = field.index(goal);
             field.costs[index] = 0;
-            open.push(Reverse((0, goal)));
+            open.push(goal);
         }
         field.spread(map, open);
         field
@@ -90,13 +144,10 @@ impl FlowField {
             field.next[index] = None;
         }
         // On from the cells around them, whose way is still right.
-        let mut open = BinaryHeap::new();
-        for near in stale.iter().flat_map(|cell| around(map, *cell)) {
-            let cost = field.costs[field.index(near)];
-            if cost != u32::MAX {
-                open.push(Reverse((cost, near)));
-            }
-        }
+        let near = stale.iter().flat_map(|cell| around(map, *cell));
+        let open = near
+            .filter(|near| field.costs[field.index(*near)] != u32::MAX)
+            .collect();
         field.spread(map, open);
         field
     }
@@ -128,41 +179,68 @@ impl FlowField {
         stale
     }
 
-    /// Finds the way from all cells that are nearer through the open ones.
-    fn spread(&mut self, map: Passage, mut open: BinaryHeap<Reverse<(u32, Cell)>>) {
-        while let Some(Reverse((cost, cell))) = open.pop() {
-            if cost > self.costs[self.index(cell)] {
-                continue;
+    /// Finds the way from all cells that are nearer through the open ones. Those have
+    /// their cost already.
+    fn spread(&mut self, map: Passage, mut open: Vec<Cell>) {
+        let grid = Grid::new(map);
+        // The most expensive first, to be taken from the end.
+        open.sort_unstable_by_key(|cell| Reverse(self.costs[self.index(*cell)]));
+        // Cells by what they cost, round and round, as no step costs more than there are
+        // lists. In what order the cells of one list come makes no difference.
+        let mut waiting: [Vec<Cell>; DEAREST as usize + 1] = Default::default();
+        let mut count = 0;
+        let mut cost = 0;
+        loop {
+            if count == 0 {
+                // On to the next of the cells that were open at first.
+                let Some(cell) = open.last() else { break };
+                cost = self.costs[self.index(*cell)].max(cost);
             }
-            for (dx, dy) in NEIGHBOURS {
-                let from = Cell::new(cell.x + dx, cell.y + dy);
-                if !can_step(map, cell, dx, dy) {
+            while let Some(&cell) = open.last()
+                && self.costs[self.index(cell)] <= cost
+            {
+                open.pop();
+                // Its cost may have fallen since, and then it has been here.
+                if self.costs[self.index(cell)] == cost {
+                    waiting[(cost % (DEAREST + 1)) as usize].push(cell);
+                    count += 1;
+                }
+            }
+            for cell in std::mem::take(&mut waiting[(cost % (DEAREST + 1)) as usize]) {
+                count -= 1;
+                if cost > self.costs[self.index(cell)] {
                     continue;
                 }
-                let tight = NEIGHBOURS
-                    .iter()
-                    .any(|(dx, dy)| !map.passable(Cell::new(from.x + dx, from.y + dy)));
-                let step = if dx == 0 || dy == 0 {
-                    STRAIGHT
-                } else {
-                    DIAGONAL
-                };
-                let total = cost + step + if tight { TIGHT } else { 0 };
-                let index = self.index(from);
-                // Of equal ways, the first in this order, so that the result doesn't
-                // depend on which cells were worked out when.
-                let is_first = || {
-                    self.next[index]
-                        .is_some_and(|next| (cost, cell) < (self.costs[self.index(next)], next))
-                };
-                if total < self.costs[index] {
-                    self.costs[index] = total;
-                    self.next[index] = Some(cell);
-                    open.push(Reverse((total, from)));
-                } else if total == self.costs[index] && is_first() {
-                    self.next[index] = Some(cell);
+                for (dx, dy) in NEIGHBOURS {
+                    if !grid.can_step(cell, dx, dy) {
+                        continue;
+                    }
+                    let from = Cell::new(cell.x + dx, cell.y + dy);
+                    let step = if dx == 0 || dy == 0 {
+                        STRAIGHT
+                    } else {
+                        DIAGONAL
+                    };
+                    let tight = grid.tight[grid.index(from)];
+                    let total = cost + step + if tight { TIGHT } else { 0 };
+                    let index = self.index(from);
+                    // Of equal ways, the first in this order, so that the result doesn't
+                    // depend on which cells were worked out when.
+                    let is_first = || {
+                        self.next[index]
+                            .is_some_and(|next| (cost, cell) < (self.costs[self.index(next)], next))
+                    };
+                    if total < self.costs[index] {
+                        self.costs[index] = total;
+                        self.next[index] = Some(cell);
+                        waiting[(total % (DEAREST + 1)) as usize].push(from);
+                        count += 1;
+                    } else if total == self.costs[index] && is_first() {
+                        self.next[index] = Some(cell);
+                    }
                 }
             }
+            cost += 1;
         }
         self.checksum = stable_hash(&(self.goal, &self.next));
     }
@@ -201,15 +279,6 @@ fn around(map: Passage<'_>, cell: Cell) -> impl Iterator<Item = Cell> + use<> {
         .into_iter()
         .map(move |(dx, dy)| Cell::new(cell.x + dx, cell.y + dy))
         .filter(move |at| (0..width).contains(&at.x) && (0..height).contains(&at.y))
-}
-
-/// Whether a step to a neighbour is possible. Diagonal steps don't cut corners.
-fn can_step(map: Passage, from: Cell, dx: i32, dy: i32) -> bool {
-    let at = |dx, dy| Cell::new(from.x + dx, from.y + dy);
-    let (to, sides) = (at(dx, dy), [at(dx, 0), at(0, dy)]);
-    let open = |cell| map.passable(cell);
-    let level = |side| map.is_level(from, side) && map.is_level(side, to);
-    open(to) && sides.into_iter().all(|side| open(side) && level(side))
 }
 
 /// Whether a soldier could walk straight from one point to the other: every

@@ -53,6 +53,7 @@ pub use data::{
 };
 pub use economy::{Claim, Income};
 pub use ending::{Ending, Tally};
+pub use fight::ENGAGE;
 pub use fixed::{Fx, Vec2};
 pub use hash::first_difference;
 pub use hero::{Ability, Effect, HeroStats, Led, Return};

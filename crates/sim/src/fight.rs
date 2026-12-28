@@ -12,8 +12,8 @@ use crate::{
     PlayerId, Poison, Sim, Stance, TICKS_PER_SECOND, Vec2,
 };
 
-/// Metres within which a soldier goes for an enemy.
-const ENGAGE: Fx = Fx::from_int(4);
+/// Metres within which a soldier goes for an enemy, and archers no longer shoot.
+pub const ENGAGE: Fx = Fx::from_int(4);
 /// Metres from its post within which a defending battalion goes for an enemy one.
 const NOTICE: Fx = Fx::from_int(18);
 /// The same, for one that pursues.

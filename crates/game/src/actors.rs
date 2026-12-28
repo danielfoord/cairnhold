@@ -25,6 +25,8 @@ const STANDING: f32 = 0.3;
 
 /// How bright a Rootstag's fire can be. It cools through these after death.
 const FIRES: [f32; 8] = [18.0, 11.0, 7.0, 4.0, 2.0, 0.9, 0.3, 0.0];
+/// The same for burning arrows, which are cloth and pitch, and only show with that upgrade.
+const EMBERS: [f32; 8] = [3.5, 3.5, 3.5, 3.0, 2.0, 0.9, 0.3, 0.0];
 /// Which one they start with, and with better antlers.
 const PLAIN: usize = 2;
 const UPGRADED: usize = 0;
@@ -63,6 +65,8 @@ enum Clip {
     Ready,
     Rear,
     Run,
+    /// Drawing a bow, letting go, and taking the next arrow.
+    Shoot,
     Stab,
     Strike,
     Sweep,
@@ -81,6 +85,7 @@ impl Clip {
             Clip::GoreLeft
             | Clip::GoreRight
             | Clip::Rear
+            | Clip::Shoot
             | Clip::Stab
             | Clip::Strike
             | Clip::Sweep
@@ -113,6 +118,7 @@ pub enum Kind {
     Rootstag,
     Rootwright,
     Thornhedge,
+    Weirbow,
 }
 
 /// What the file of one kind has in it. The numbers are as in its `rig.py`.
@@ -127,7 +133,7 @@ struct Model {
     clips: &'static [Clip],
     /// Seconds that each blow takes, and when it lands. Builders have none.
     blows: &'static [(Clip, f32, f32)],
-    /// One of these is drawn by lot for each blow.
+    /// One of these is drawn by lot for each blow. For a shot it is always `Clip::Shoot`.
     lots: &'static [Clip],
     /// What a hero does when they use an ability, and the seconds that it takes.
     casts: &'static [(Clip, f32)],
@@ -173,7 +179,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 9] = [
+static MODELS: [Model; 10] = [
     Model {
         file: "models/bridgeward.glb",
         fast: Clip::Run,
@@ -501,6 +507,42 @@ static MODELS: [Model; 9] = [
         metal: 0.0,
         holes: true,
     },
+    Model {
+        file: "models/weirbow.glb",
+        fast: Clip::Run,
+        stride: 3.6,
+        walk: 1.4,
+        clips: &[
+            Clip::Die,
+            Clip::Down,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Shoot,
+            Clip::Stab,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Shoot, 1.9, 0.95), (Clip::Stab, 1.1, 0.45)],
+        lots: &[Clip::Stab],
+        casts: &[],
+        looks: &[geared(8), geared(16), geared(24), geared(0)],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 5,
+            rough: 6,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 1,
+            rough: 2,
+            normal: None,
+        },
+        fires: &EMBERS,
+        metal: 1.0,
+        holes: false,
+    },
 ];
 
 impl Kind {
@@ -522,7 +564,10 @@ impl Model {
     }
 
     /// `None` for those who don't fight.
-    fn next_blow(&self, id: u32, count: u32) -> Option<Clip> {
+    fn next_blow(&self, id: u32, count: u32, shoots: bool) -> Option<Clip> {
+        if shoots && self.has(Clip::Shoot) {
+            return Some(Clip::Shoot);
+        }
         let lot = dice(id, count) as usize;
         self.lots.get(lot % self.lots.len().max(1)).copied()
     }
@@ -845,7 +890,7 @@ fn choose(
     } else {
         Clip::Idle
     };
-    let next = model.next_blow(drawn.id, count);
+    let next = model.next_blow(drawn.id, count, drawn.shoots);
     if let Some(next) = next.filter(|_| gait != model.fast) {
         if let Some((length, lands)) = blow {
             // Another can start once this one has landed and mostly ended.
@@ -1012,7 +1057,7 @@ mod tests {
         world_serialization::WorldSerializationPlugin,
     };
 
-    use cairnhold_sim::{BattalionId, Fx};
+    use cairnhold_sim::{BattalionId, Fx, GameData};
     use serde_json::Value;
 
     use super::*;
@@ -1027,6 +1072,7 @@ mod tests {
         Kind::Rootstag,
         Kind::Rootwright,
         Kind::Thornhedge,
+        Kind::Weirbow,
     ];
 
     /// What the file says is in it.
@@ -1175,6 +1221,7 @@ mod tests {
                     Kind::Mossbound => (gear, &["Bound", "Blind", "Crowned", "Veiled"]),
                     Kind::Reedguard => (gear, &["Badge", "Band", "Patch", "Rush"]),
                     Kind::Thornhedge => (gear, &["Gate", "Nest", "Ribs", "Shut"]),
+                    Kind::Weirbow => (gear, &["Corks", "Duck", "Net", "Coil"]),
                     _ => ("", &[""]),
                 };
                 assert_eq!(kind.model().looks.len(), looks.len());
@@ -1293,6 +1340,7 @@ mod tests {
                 Kind::Thornhedge,
                 include_str!("../../../art/thornhedge/rig.py"),
             ),
+            (Kind::Weirbow, include_str!("../../../art/weirbow/rig.py")),
         ] {
             let model = kind.model();
             let line = format!("RUN, WALK = {:?}, {:?}", model.stride, model.walk);
@@ -1316,6 +1364,7 @@ mod tests {
                 Kind::Thornhedge,
                 include_str!("../../../art/thornhedge/rig.py"),
             ),
+            (Kind::Weirbow, include_str!("../../../art/weirbow/rig.py")),
         ] {
             for &(clip, length, lands) in kind.model().blows {
                 let name = format!("{clip:?}").to_uppercase();
@@ -1338,7 +1387,7 @@ mod tests {
                 // There are only ever a few builders, and one of each hero, but hundreds on foot.
                 // Thornhedge are few to a battalion, and all stems.
                 let most = match kind {
-                    Kind::Bridgeward | Kind::Mossbound | Kind::Reedguard => 4_000,
+                    Kind::Bridgeward | Kind::Mossbound | Kind::Reedguard | Kind::Weirbow => 4_000,
                     Kind::Regent => 16_000,
                     Kind::Fordwright | Kind::Rootwright | Kind::Thornhedge => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,
@@ -1356,7 +1405,7 @@ mod tests {
     fn a_blow_lands_when_the_simulation_strikes() {
         for model in MODELS.iter().filter(|model| !model.lots.is_empty()) {
             for count in 0..20 {
-                let blow = model.next_blow(7, count).unwrap();
+                let blow = model.next_blow(7, count, false).unwrap();
                 let (_, lands) = model.blow(blow).unwrap();
                 // Not yet.
                 let early = drawn(1.0, Some(lands + 0.1));
@@ -1369,6 +1418,42 @@ mod tests {
                 assert!((lands - from - (lands - 0.05)).abs() < 1e-5);
             }
         }
+    }
+
+    #[test]
+    fn an_archer_shoots_from_afar_and_stabs_up_close() {
+        let model = Kind::Weirbow.model();
+        let (length, lands) = model.blow(Clip::Shoot).unwrap();
+        let mut archer = drawn(1.0, Some(lands - 0.05));
+        archer.shoots = true;
+        let choose = |clip, since, archer: &Drawn| choose(model, Some(clip), since, 0, archer, 0.0);
+        // The arrow leaves the bow when the simulation shoots.
+        let (clip, from) = choose(Clip::Ready, 1.0, &archer).unwrap();
+        assert_eq!(clip, Clip::Shoot);
+        assert!((from - 0.05).abs() < 1e-5);
+        // The next arrow is on the string before the next shot, however soon that comes.
+        let data = GameData::builtin().unwrap();
+        let ranged = data.battalions["weirbow"].ranged.unwrap();
+        let every = ranged.every.to_f32();
+        assert!(length < every, "{length} s, but a shot each {every} s");
+        archer.next_blow = Some(lands - 0.01);
+        let (clip, _) = choose(Clip::Shoot, every - 0.01, &archer).unwrap();
+        assert_eq!(clip, Clip::Shoot);
+        // Between two shots the arrow stays on the string.
+        archer.next_blow = Some(lands + 0.3);
+        assert_eq!(
+            choose(Clip::Shoot, length, &archer),
+            Some((Clip::Ready, 0.0))
+        );
+        // There is no time for that once someone is upon them.
+        archer.shoots = false;
+        archer.next_blow = Some(0.2);
+        assert_eq!(choose(Clip::Ready, 1.0, &archer).unwrap().0, Clip::Stab);
+        // Others never shoot.
+        assert_ne!(
+            Kind::Bridgeward.model().next_blow(7, 0, true),
+            Some(Clip::Shoot)
+        );
     }
 
     #[test]

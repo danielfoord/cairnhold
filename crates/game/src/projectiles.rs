@@ -18,6 +18,9 @@ use crate::{
 /// Metres above the ground at which shots start and end.
 const HANDS: f32 = 1.4;
 const CHEST: f32 = 0.9;
+/// Where an arrow is as it leaves the bow of the Weirbow's model: how far ahead of the archer,
+/// and how high.
+const BOW: [f32; 2] = [0.6, 1.85];
 
 pub struct ProjectilesPlugin;
 
@@ -166,7 +169,12 @@ fn follow_match(
         };
         let is_rock = projectile.is_rock();
         // Engines and giants throw from high up.
-        let from = place(projectile.from, if is_rock { 6.0 } else { HANDS });
+        let to = place(projectile.to, CHEST);
+        let from = match projectile.faction {
+            _ if is_rock => place(projectile.from, 6.0),
+            Faction::Valemark => leaves_bow(place(projectile.from, 0.0), to),
+            _ => place(projectile.from, HANDS),
+        };
         let shape = match projectile.faction {
             _ if is_rock => &shapes.rock,
             Faction::Valemark | Faction::Neutral => &shapes.arrow,
@@ -181,7 +189,7 @@ fn follow_match(
             Flying {
                 id,
                 from,
-                to: place(projectile.to, CHEST),
+                to,
                 shot: projectile.shot as f32,
                 lands: projectile.lands as f32,
                 arc: if is_rock { 0.3 } else { 0.16 },
@@ -204,6 +212,13 @@ fn follow_match(
     }
 }
 
+/// Where an arrow leaves the bow of an archer who stands here.
+fn leaves_bow(archer: Vec3, to: Vec3) -> Vec3 {
+    let [ahead, high] = BOW;
+    let way = ((to - archer) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
+    archer + way * ahead + Vec3::Y * high
+}
+
 fn fly(current: Res<Match>, fixed: Res<Time<Fixed>>, mut flying: Query<(&Flying, &mut Transform)>) {
     let ticks = current.0.tick() as f32 + fixed.overstep_fraction();
     for (flying, mut transform) in &mut flying {
@@ -220,6 +235,20 @@ fn fly(current: Res<Match>, fixed: Res<Time<Fixed>>, mut flying: Query<(&Flying,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_arrow_starts_at_the_bow() {
+        // Uphill, to the north-east.
+        let archer = Vec3::new(10.0, 2.0, 10.0);
+        let from = leaves_bow(archer, Vec3::new(40.0, 8.0, -20.0));
+        let [ahead, high] = BOW;
+        let expected = Vec3::new(
+            10.0 + ahead / 2f32.sqrt(),
+            2.0 + high,
+            10.0 - ahead / 2f32.sqrt(),
+        );
+        assert!(from.distance(expected) < 1e-4, "{from}");
+    }
 
     #[test]
     fn flies_in_an_arc_from_the_archer_to_the_mark() {

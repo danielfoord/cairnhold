@@ -5,7 +5,8 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use cairnhold_sim::{
-    Battalion, BattalionId, BattalionStats, Cell, Effect, Faction, Fx, Visibility,
+    Battalion, BattalionId, BattalionStats, Cell, ENGAGE, Effect, Faction, Fx, Vec2 as SimVec2,
+    Visibility,
 };
 
 use crate::{
@@ -126,9 +127,8 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 6] = [
+const LOOKS: [Look; 5] = [
     (Faction::Valemark, Role::Hero),
-    (Faction::Valemark, Role::Shooter),
     (Faction::HollowCourt, Role::Shooter),
     (Faction::Valemark, Role::Crew),
     (Faction::HollowCourt, Role::Giant),
@@ -140,6 +140,7 @@ fn modelled(look: Look) -> Option<Kind> {
     match look {
         (Faction::Valemark, Role::Foot) => Some(Kind::Bridgeward),
         (Faction::Valemark, Role::Pike) => Some(Kind::Reedguard),
+        (Faction::Valemark, Role::Shooter) => Some(Kind::Weirbow),
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
         (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
@@ -155,7 +156,7 @@ fn modelled(look: Look) -> Option<Kind> {
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (_, Role::Rider | Role::Builder)
-        | (Faction::Valemark, Role::Foot | Role::Pike)
+        | (Faction::Valemark, Role::Foot | Role::Pike | Role::Shooter)
         | (Faction::HollowCourt, Role::Hero | Role::Foot | Role::Pike) => {
             unreachable!("they come from model files")
         }
@@ -207,6 +208,8 @@ pub struct Drawn {
     pub struck: f32,
     /// Seconds until their next one, if an enemy is in reach.
     pub next_blow: Option<f32>,
+    /// Whether that is a shot.
+    pub shoots: bool,
     /// Whether their pikes are down because riders come near.
     pub braced: bool,
     /// The ability that a hero used last, and how many seconds ago.
@@ -234,6 +237,7 @@ impl Drawn {
             crouch: 0.0,
             struck,
             next_blow,
+            shoots: false,
             braced: false,
             used: None,
             speed: 0.0,
@@ -270,6 +274,12 @@ fn last_used(battalion: &Battalion) -> Option<(Effect, f32)> {
         (left > Fx::ZERO).then_some((ability.does, ago))
     });
     used.min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Whether someone with such a foe shoots at them. The rules let nobody shoot who has an enemy
+/// upon them.
+fn shoots(stats: &BattalionStats, foe: Option<SimVec2>) -> bool {
+    stats.ranged.is_some() && foe.is_some_and(|way| way.length() > ENGAGE)
 }
 
 /// Whether they lower their pikes because enemy riders come near. The rules count them as
@@ -317,12 +327,18 @@ fn follow_match(
             let rest = facing.x.to_f32().atan2(facing.y.to_f32());
             let at = Vec2::new(soldier.position.x.to_f32(), soldier.position.y.to_f32());
             let next_blow = soldier.foe.map(|_| soldier.ready_in() as f32 * tick);
+            let shoots = shoots(battalion.stats(), soldier.foe);
             let about = (
                 at,
                 rest,
                 battalion.id(),
                 (look, gear),
-                (soldier.just_struck(), next_blow, soldier.is_down(), braced),
+                (
+                    soldier.just_struck(),
+                    (next_blow, shoots),
+                    soldier.is_down(),
+                    braced,
+                ),
                 used,
             );
             soldiers.insert(soldier.id, about);
@@ -330,11 +346,12 @@ fn follow_match(
     }
     for (entity, mut drawn, transform) in &mut drawn {
         match soldiers.remove(&drawn.id) {
-            Some((at, rest, _, (_, gear), (struck, next_blow, down, braced), used)) => {
+            Some((at, rest, _, (_, gear), (struck, (next_blow, shoots), down, braced), used)) => {
                 drawn.used = used;
                 drawn.down = down;
                 drawn.gear = gear;
                 drawn.next_blow = next_blow;
+                drawn.shoots = shoots;
                 drawn.braced = braced;
                 if struck {
                     drawn.struck = 0.0;
@@ -379,6 +396,7 @@ fn follow_match(
                 crouch: 0.0,
                 struck: LUNGE,
                 next_blow: None,
+                shoots: false,
                 braced: false,
                 used,
                 speed: 0.0,
@@ -640,11 +658,9 @@ fn reaver(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     f.build()
 }
 
-/// The Valemark on foot, in teal and ivory. Heroes have a crest, plated shoulders
-/// and a great round shield, pikemen a wide-brimmed helmet and a leaf-shaped one, and
-/// archers a hood and a bow as tall as they are.
+/// The Valemark on foot, in teal and ivory, as far as they don't come from model files. Heroes
+/// have a crest, plated shoulders and a great round shield.
 fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
-    let archer = role == Role::Shooter;
     let teal = Vec3::new(0.012, 0.130, 0.140);
     let ivory = Vec3::new(0.620, 0.560, 0.430);
     let steel = Vec3::new(0.330, 0.350, 0.370);
@@ -656,7 +672,6 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
     let leather = Vec3::new(0.095, 0.052, 0.028);
     let skin = Vec3::new(0.440, 0.250, 0.170);
     let brass = Vec3::new(0.480, 0.290, 0.070);
-    let wood = Vec3::new(0.210, 0.125, 0.060);
 
     let mut f = Builder {
         coarse,
@@ -672,12 +687,7 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         [0.095, 0.075, 0.060],
         [Vec3::new(0.110, 0.095, 0.075), leather],
     );
-    // Archers wear the same colours the other way round.
-    let (cloth, trim) = if archer {
-        (ivory * 0.8, teal)
-    } else {
-        (teal, ivory)
-    };
+    let (cloth, trim) = (teal, ivory);
     // Tabard: chest, and a skirt that flares over the legs.
     f.limb(
         at(0.0, 1.06, 0.0),
@@ -744,68 +754,6 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
                 brass,
             );
         }
-    }
-    if archer {
-        // A hood that falls onto the shoulders.
-        f.blob(
-            at(0.0, 1.62, -0.035),
-            Vec3::new(0.085, 0.110, 0.095),
-            none,
-            skin,
-        );
-        f.blob(
-            at(0.0, 1.68, 0.025),
-            Vec3::new(0.128, 0.140, 0.130),
-            none,
-            teal,
-        );
-        f.limb(
-            at(0.0, 1.66, 0.05),
-            at(0.0, 1.38, 0.05),
-            [0.120, 0.215],
-            teal,
-        );
-        f.limb(
-            at(0.0, 1.74, 0.10),
-            at(0.0, 1.60, 0.26),
-            [0.075, 0.010],
-            teal,
-        );
-        // A quiver across the back.
-        let (low, high) = (at(0.12, 1.02, 0.17), at(-0.13, 1.50, 0.20));
-        f.limb(low, high, [0.060, 0.075], leather);
-        for (x, z) in [(-0.03, 0.0), (0.03, 0.02), (0.0, -0.03)] {
-            let nock = high + Vec3::new(x - 0.06, 0.15, z);
-            f.limb(high + Vec3::new(x, 0.0, z), nock, [0.012, 0.012], wood);
-            f.blob(nock, Vec3::new(0.022, 0.050, 0.022), none, trim * 1.4);
-        }
-        // The bow, held out in the left hand.
-        let grip = at(-0.270, 1.22, -0.400);
-        f.limb(at(-0.215, 1.40, 0.0), grip, [0.070, 0.045], ivory * 0.85);
-        f.blob(grip, Vec3::splat(0.052), none, leather);
-        let tips = [-1.0, 1.0].map(|end: f32| {
-            let middle = grip + Vec3::new(0.0, 0.48 * end, 0.04);
-            let tip = grip + Vec3::new(0.0, 0.88 * end, 0.22);
-            f.limb(grip, middle, [0.030, 0.026], wood * 1.3);
-            f.limb(middle, tip, [0.026, 0.010], wood * 1.3);
-            tip
-        });
-        let string = at(0.02, 1.27, -0.120);
-        for tip in tips {
-            f.limb(tip, string, [0.006, 0.006], ivory);
-        }
-        // The right hand on the string.
-        let elbow = at(0.330, 1.33, 0.080);
-        f.limb(at(0.215, 1.40, 0.0), elbow, [0.070, 0.055], ivory * 0.85);
-        f.limb(elbow, string, [0.055, 0.042], ivory * 0.85);
-        f.blob(string, Vec3::splat(0.048), none, leather);
-        if gear.weapon {
-            // A burning arrow on the string.
-            let tip = string.lerp(grip, 1.45);
-            f.limb(string, tip, [0.014, 0.014], wood);
-            flame(&mut f, tip, 0.085);
-        }
-        return f.build();
     }
     // Head and helmet.
     f.blob(
@@ -1143,7 +1091,7 @@ pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
 #[cfg(test)]
 mod tests {
     use cairnhold_sim::{
-        Attack, Command, DamageType, Destination, PlayerId, Sim, TICKS_PER_SECOND, Vec2 as SimVec2,
+        Attack, Command, DamageType, Destination, PlayerId, Sim, TICKS_PER_SECOND,
     };
 
     use super::*;
@@ -1186,6 +1134,35 @@ mod tests {
             assert!(!lowered(pikes, "bridgeward", 1, 20, false), "on foot");
             assert!(!lowered("bridgeward", riders, 1, 20, false), "no pikes");
         }
+    }
+
+    #[test]
+    fn archers_shoot_unless_someone_is_upon_them() {
+        // Whether the first of them shoots, once in reach of someone so far ahead.
+        let seen = |kind: &str, ahead| {
+            let mut sim = Sim::new(0);
+            let north = SimVec2::from_ints(0, 1);
+            let [us, foe] = [kind, "mossbound"].map(|kind| sim.data().battalions[kind].clone());
+            let us = sim.spawn(PlayerId(0), &us, SimVec2::from_ints(100, 100), north);
+            sim.spawn(
+                PlayerId(1),
+                &foe,
+                SimVec2::from_ints(100, 100 + ahead),
+                north,
+            );
+            for _ in 0..TICKS_PER_SECOND * 5 {
+                sim.step();
+                let battalion = sim.battalion(us).unwrap();
+                let struck = battalion.soldiers().iter().find(|s| s.just_struck());
+                if let Some(soldier) = struck {
+                    return shoots(battalion.stats(), soldier.foe);
+                }
+            }
+            panic!("no {kind} did anything")
+        };
+        assert!(seen("weirbow", 20));
+        assert!(!seen("weirbow", 2), "with the enemy upon them");
+        assert!(!seen("bridgeward", 2), "without a bow");
     }
 
     #[test]

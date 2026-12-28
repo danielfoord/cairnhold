@@ -326,6 +326,11 @@ def over(line, clouds, gap, reach=.022, rounds=12):
     return line + n * (high + gap)[:, None], n
 
 
+# From the mouth of the quiver over the right shoulder, across the chest, round the left hip and back.
+STRAP = [(.128, -.158, 1.470), (.128, -.095, 1.512), (.122, -.020, 1.532), (.112, .055, 1.490), (.080, .112, 1.400), (.010, .125, 1.280), (-.075, .108, 1.165), (-.140, .040, 1.095),
+         (-.158, -.040, 1.070), (-.140, -.115, 1.058)]
+
+
 def strap(leather, brass, thread, path, clouds, wide=.036, clasp=.44, k=1.):
     """A strap along points of the upright trunk."""
     line = settle(S.trunk, S.put(spline(np.array(path), 150)), .004, 6)

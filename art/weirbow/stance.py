@@ -76,6 +76,12 @@ POSES = {
         feet={1: ((.030, -.262, .090), 82, 74), -1: ((-.040, .262, .090), 34, 40)}, anchor=(.090, .004, -.088),
         bow=(None, (0., .995, .080), (.10, 0., 1.), .735),
         left=dict(hold="bow", pole=(-.80, 0., -.62)), right=dict(hold="string", pole=(.10, -1., .25)), lift={1: (-.052, .046, -.004), -1: (.0, .034, .010)}),
+    # For the skeleton of the game's model: even on both sides, with the arms between hanging and raised.
+    "rest": dict(
+        pelvis=(.000, -.014, -.004, 0, 0.), chest=(.000, -.016, -.004, 0, 0.), head=((.000, .016, 1.678), (0, 0, 0)),
+        feet={1: ((.112, .000, .090), 12, 9), -1: ((-.112, .000, .090), -12, -9)},
+        bow=((-.480, .270, 1.130), (-.292, .842, -.454), (0., 0., 1.), 0.),  # An arrow would point where the forearm does, so that both wrists are straight.
+        left=dict(hold="bow", pole=(-.60, -.80, -.20)), right=dict(hold="arrow", arrow=(.480, .270, 1.130), way=(.149, .429, .891), reach=.30, pole=(.60, -.80, -.20))),
 }
 # Who has which build: how thick, how broad in the shoulders, and how wide in the hips.
 BUILDS = {"A": (.96, .955, 1.0), "B": (1.0, .98, 1.0), "C": (.90, .94, .97), "D": (1.09, 1.03, 1.03)}

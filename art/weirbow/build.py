@@ -1,9 +1,11 @@
 """Builds the high-detail Weirbow and saves it as a .blend file.
 
 Run: blender -b --factory-startup -P build.py -- OUT.blend [--from OLD.blend [WHO.]SECTION...] [--only WHO...]
+or:  blender -b --factory-startup -P build.py -- OUT.blend --rest OLD.blend
 
 With `--from` only some sections are built, for all or for one of them, and the rest is taken from an
-older file. `--only` leaves the others out.
+older file. `--only` leaves the others out. `--rest` makes what the game's model is derived from: look A in
+the pose of its skeleton, with the hands and the gear of the other looks. The rest is taken from the older file.
 
 Metres. They look along +Y, which glTF export turns into Bevy's forward, -Z. The cloth is simulated, and
 everything else is generated: no outside assets.
@@ -125,12 +127,7 @@ def make_cape():
     import garb
     import plumage
     plumage.cape(part("Cape", "Feather", "Cape"), part("CapeBase", "CapeBase", "Cape"), part("CapeRim", "SleeveTeal", "Cape"), part("CapeCord", "GoldCord", "Cape"), solid(), cloud("Hood"))
-    garb.strap(part("CapeStrap", "Strap", "Cape"), part("CapeStrapGold", "Gold", "Cape"), part("CapeStrapThread", "Thread", "Cape"), STRAP, [cloud("Cape", "CapeBase", "CapeRim", "CoatIvory", "CoatTeal", "Belt")])
-
-
-# From the mouth of the quiver over the right shoulder, across the chest, round the left hip and back.
-STRAP = [(.128, -.158, 1.470), (.128, -.095, 1.512), (.122, -.020, 1.532), (.112, .055, 1.490), (.080, .112, 1.400), (.010, .125, 1.280), (-.075, .108, 1.165), (-.140, .040, 1.095),
-         (-.158, -.040, 1.070), (-.140, -.115, 1.058)]
+    garb.strap(part("CapeStrap", "Strap", "Cape"), part("CapeStrapGold", "Gold", "Cape"), part("CapeStrapThread", "Thread", "Cape"), garb.STRAP, [cloud("Cape", "CapeBase", "CapeRim", "CoatIvory", "CoatTeal", "Belt")])
 
 
 def make_bow():
@@ -222,7 +219,7 @@ def make_fire():
 def make_straps():
     """The strap of the quiver again, over the breastplate."""
     import garb
-    garb.strap(part("PlateStrap", "Strap", "Ford Plate"), part("PlateStrapGold", "Gold", "Ford Plate"), part("PlateStrapThread", "Thread", "Ford Plate"), STRAP,
+    garb.strap(part("PlateStrap", "Strap", "Ford Plate"), part("PlateStrapGold", "Gold", "Ford Plate"), part("PlateStrapThread", "Thread", "Ford Plate"), garb.STRAP,
                [cloud("Cuirass", "CuirassStraps", "CoatIvory", "CoatTeal", "Belt", "Hood")])
 
 
@@ -342,6 +339,11 @@ def main():
         for w in set(WHO) - set(words[i + 1:]):
             del WHO[w]
         words = words[:i]
+    if "--rest" in words:
+        S.BUILDS.update({look: S.BUILDS["A"] for look in S.BUILDS})
+        del WHO["Drawn"]
+        WHO.update({look: (look, "rest") for look in WHO})
+        words = [out, "--from", words[words.index("--rest") + 1], "A.*", *(f"{look}.{s}" for look in "BCD" for s in ("hands", "gear"))]
     if "--from" in words:
         i = words.index("--from")
         old, chosen = words[i + 1], words[i + 2:]
@@ -349,7 +351,8 @@ def main():
     wanted = lambda w, s: chosen is None or s in chosen or f"{w}.{s}" in chosen or f"{w}.*" in chosen
     for ob in list(bpy.data.objects):
         w, _, s = ob.get("section", ".").partition(".")
-        if not s or wanted(w, s) or (w != "all" and w not in WHO):
+        gone = ob.name.split()[0] not in WHO or (w != "all" and WHO[w][1] == "rest")
+        if not s or wanted(w, s) or gone:
             bpy.data.objects.remove(ob)
     for m in list(bpy.data.materials):
         m.name = "old " + m.name

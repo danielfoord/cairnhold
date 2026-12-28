@@ -69,12 +69,13 @@ POSES = {
         feet={1: ((.118, -.052, .090), 24, 20), -1: ((-.150, .112, .090), -24, -19)},
         bow=((-.330, .372, .932), (-.30, .95, .10), (.075, -.085, 1.), 0.),
         left=dict(hold="bow", up=.348, pole=(-.70, -.30, -.90)), right=dict(hold="arrow", arrow=(.345, .235, 1.175), way=(.20, .16, .96), reach=.44, pole=(.40, -.50, -1.))),
-    # Full draw. The left side is towards the target, which is ahead.
+    # Full draw. The left side is towards the target, which is ahead. The shoulder that draws goes back
+    # towards the spine: only then can the forearm lie behind the arrow, with the elbow level with it.
     "drawn": dict(
-        pelvis=(.000, -.005, -.034, -62, 0.), chest=(-.004, -.030, -.034, -78, 1.5), head=((.004, .016, 1.644), (2, 3, -13)),
-        feet={1: ((.030, -.262, .090), 82, 74), -1: ((-.040, .262, .090), 34, 40)},
-        bow=(None, (0., .995, .080), (.25, 0., 1.), .668),
-        left=dict(hold="bow", pole=(-.80, 0., -.62)), right=dict(hold="string", pole=(.36, -.62, .52)), lift={1: (.0, -.030, .030), -1: (.0, .034, .016)}),
+        pelvis=(.000, -.005, -.034, -62, 0.), chest=(-.004, -.030, -.034, -78, 1.5), head=((.046, .012, 1.644), (2, 3, -7)),
+        feet={1: ((.030, -.262, .090), 82, 74), -1: ((-.040, .262, .090), 34, 40)}, anchor=(.090, .004, -.088),
+        bow=(None, (0., .995, .080), (.10, 0., 1.), .735),
+        left=dict(hold="bow", pole=(-.80, 0., -.62)), right=dict(hold="string", pole=(.10, -1., .25)), lift={1: (-.052, .046, -.004), -1: (.0, .034, .010)}),
 }
 # Who has which build: how thick, how broad in the shoulders, and how wide in the hips.
 BUILDS = {"A": (.96, .955, 1.0), "B": (1.0, .98, 1.0), "C": (.90, .94, .97), "D": (1.09, 1.03, 1.03)}
@@ -227,8 +228,8 @@ def take(name, look="A"):
     lift = p.get("lift", {})
     g["SHOULDER"] = {s: put(SHOULDER_REST[s]) + at(*lift.get(s, (0, 0, 0))) for s in SIDES}
     grip, aim, up, draw = p["bow"]
-    if grip is None:  # At full draw, the string comes to the corner of the mouth.
-        nock = HEAD + HEAD_FRAME @ at(.0440, .0760, -.0830)
+    if grip is None:  # At full draw, the string comes to the jaw.
+        nock = HEAD + HEAD_FRAME @ at(*p["anchor"])
         trial = Bow((0, 0, 0), aim, up, draw)
         grip = nock - trial.world(trial.nock)
     g["BOW"] = Bow(grip, aim, up, draw)

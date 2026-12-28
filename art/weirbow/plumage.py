@@ -4,8 +4,8 @@ that and dark at the edge. They lie on cloth that is simulated in each pose."""
 import numpy as np
 
 import stance as S
-from cloth import drape, finer, outside, smooth
-from kit import TAU, noise, say, unit
+from cloth import Solid, drape, finer, outside, smooth
+from kit import TAU, noise, rod, say, smin, unit
 from scales import longer, read
 from shapes import lengths, outward, ramp, sheet
 from stance import at
@@ -63,23 +63,50 @@ def cover(part, p, out, rows=ROWS, seed=5, across=11, down=17):
         part.add(top.reshape(-1, 3), (np.arange(count)[:, None, None] * (down * across) + f).reshape(-1, 4), flow.reshape(-1, 3), np.repeat(tones, down * across))
 
 
+def raised():
+    """The arms that are held up, so that the cape lies on them."""
+    return [s for s in S.SIDES if S.ELBOW[s][2] > S.SHOULDER[s][2] - .02]
+
+
+def shoulders():
+    """What the cape lies on when an arm is up: the trunk, and the upper arms in their sleeves. The
+    forearms are above it."""
+    def shape(p):
+        d = S.body(p)
+        for s in raised():
+            d = smin(d, rod(p, S.SHOULDER[s], S.SHOULDER[s] * .25 + S.ELBOW[s] * .75, .082, .074), .05)
+        return d
+    e = np.array([*S.SHOULDER.values(), *S.ELBOW.values()])
+    return Solid(shape, [*(e.min(0)[:2] - .20), 1.02], [*(e.max(0)[:2] + .20), 1.74], .008)
+
+
 def cape(feathers, base, rim, cord, solid, hood):
     """`hood` has the points of the hood, which goes under it at the neck."""
+    if raised():
+        solid = shoulders()
     columns, rows = 150, 44
     turn = (np.arange(columns) + .5) / columns * TAU
     t = np.linspace(0, 1, rows)[:, None]
     back = .5 - .5 * np.sin(turn)
     long = .225 + .045 * back + .012 * np.cos(turn * 2)
+    for s in raised():  # And it's longer there, to cover the shoulder, but not into the crook of a bent arm.
+        long = long + (.045 if S.FORE[s] @ (S.ELBOW[s] - S.SHOULDER[s]) > 0 else -.020) * np.clip(np.cos(turn) * s, 0, 1) ** 2
     neck = at(0, -.022, 1.520)
     r = .104 + .80 * long * t
     q = np.stack([np.cos(turn)[None] * r * 1.08, np.sin(turn)[None] * r * .98, np.broadcast_to(-.55 * long * t - .034 * np.sin(turn)[None] * (1 - t), r.shape)], -1) + neck
     start = S.put(q)
-    r = .104 + .74 * long * t
-    rest = np.stack(np.broadcast_arrays(np.cos(turn)[None] * r, np.sin(turn)[None] * r, -long * t * .70), -1)
+    # Over raised arms it needs a longer hem, or it's pulled up to the neck.
+    wide, steep, grip = (1.24, .10, .92) if raised() else (.74, .70, .25)
+    r = .104 + wide * long * t
+    rest = np.stack(np.broadcast_arrays(np.cos(turn)[None] * r, np.sin(turn)[None] * r, -long * t * steep), -1)
     held = np.zeros((rows, columns))
     held[:2] = 1
+    if raised():  # It begins as a wide cone above the arms, and falls on them.
+        r = .104 + .92 * long * t
+        q = np.stack([np.cos(turn)[None] * r * 1.08, np.sin(turn)[None] * r * .98, .62 * (r - .104) + .030 * ramp(t, 0., .2) - .034 * np.sin(turn)[None] * (1 - t)], -1) + neck
+        start = np.where(held[..., None] > 0, start, S.put(q))
     start = np.where(held[..., None] > 0, start, outside(start, solid, .024, 2))
-    p = drape(start, rest, held, solid, .023, steps=190, rounds=16, stiff=.12, weight=12., grip=.25)
+    p = drape(start, rest, held, solid, .023, steps=190, rounds=16, stiff=.12, weight=12., grip=grip)
     p = smooth(outside(finer(smooth(p, True, 3)), solid, .023, 2), True, 9)
     # It lies on the hood.
     out = outward(smooth(p, True, 4), True, S.put(at(0, -.02, 1.36)))
@@ -90,7 +117,7 @@ def cape(feathers, base, rim, cord, solid, hood):
             soft = soft * .5 + (np.roll(soft, 1, 0) + np.roll(soft, -1, 0)) * .25
         p[i] += (soft - p[i]) * (1 - i / 14)
     out = outward(smooth(p, True, 4), True, S.put(at(0, -.02, 1.36)))
-    p = S.off_string(p, gap=.018)
+    p = S.off_string(p, gap=.022 if raised() else .018)
     sheet(base, p[::2, ::2], out[::2, ::2], .0020, True, k=0., back=False)
     first = len(feathers.v)
     cover(feathers, p, out)

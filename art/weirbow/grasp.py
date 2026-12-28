@@ -184,8 +184,22 @@ class Grasp:
         return worn * (1 - self.nails(q))
 
 
+def elbow_bones(p, side, d):
+    """A bent elbow is not round: the end of the ulna makes its point, with a knob of the upper arm on each
+    side, and a ridge of bone runs from it along the forearm."""
+    b, way, up = S.ELBOW[side], S.FORE[side], unit(S.ELBOW[side] - S.SHOULDER[side])
+    out, hinge = unit(up - way), unit(np.cross(up, way))
+    d = d + .0125 * np.exp(-(np.linalg.norm(p - b - out * .016, axis=-1) / .036) ** 2)
+    tip = b + out * .0285 - way * .006
+    for s in (1, -1):
+        d = smin(d, egg(p, b + hinge * s * .0265 + out * .004, (.0135, .0135, .0135)), .014)
+    d = smin(d, rod(p, tip, tip + way * .030 - out * .002, .0125, .0110), .012)
+    ridge = b + way * S.LOWER * .55 + unit(out - way * (out @ way)) * .024
+    return smin(d, rod(p, tip + way * .030 - out * .002, ridge, .0090, .0070), .014)
+
+
 def arm(p, side):
-    d = smin(S.forearm(p, side), S.upper_arm(p, side), .018)
+    d = elbow_bones(p, side, smin(S.forearm(p, side), S.upper_arm(p, side), .018))
     way, inner = S.FORE[side], unit(S.ELBOW[side] - S.SHOULDER[side])
     crook = S.ELBOW[side] + unit(way - inner) * .034
     return d + .0010 * np.exp(-(((p - crook) @ unit(way + inner)) / .0012) ** 2) * np.exp(-(np.linalg.norm(p - crook, axis=-1) / .03) ** 2)

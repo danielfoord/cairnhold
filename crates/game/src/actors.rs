@@ -52,11 +52,15 @@ enum Clip {
     Die,
     /// Run down by a rider, and getting up again.
     Down,
+    /// Giving orders with a raised sword.
+    Drill,
     Gallop,
     GoreLeft,
     GoreRight,
     /// Taking hold of enemies with roots.
     Grasp,
+    /// Blowing a great horn.
+    Horn,
     Idle,
     Paw,
     /// Raising a building from the ground.
@@ -91,7 +95,7 @@ impl Clip {
             | Clip::Sweep
             | Clip::Thrust => 0.14,
             // What they do has already happened.
-            Clip::Call | Clip::Grasp | Clip::Raise => 0.18,
+            Clip::Call | Clip::Drill | Clip::Grasp | Clip::Horn | Clip::Raise => 0.18,
             Clip::Gallop | Clip::Run | Clip::Walk => 0.22,
             Clip::Ready | Clip::Work => 0.30,
             Clip::Idle | Clip::Paw => 0.35,
@@ -111,6 +115,7 @@ pub enum Kind {
     Bridgeward,
     Fordlance,
     Fordwright,
+    Marshal,
     Mossbound,
     Reedguard,
     Regent,
@@ -147,6 +152,8 @@ struct Model {
     metal: f32,
     /// Whether the textures have holes, such as those between petals.
     holes: bool,
+    /// Whether the red in `rough` says how much light gets to each place.
+    shaded: bool,
 }
 
 /// Where the meshes are, close by and far away: plain, with better weapons, with better
@@ -179,7 +186,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 10] = [
+static MODELS: [Model; 11] = [
     Model {
         file: "models/bridgeward.glb",
         fast: Clip::Run,
@@ -215,6 +222,7 @@ static MODELS: [Model; 10] = [
         fires: &[0.0],
         metal: 1.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/fordlance.glb",
@@ -262,6 +270,7 @@ static MODELS: [Model; 10] = [
         fires: &[0.0],
         metal: 1.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/fordwright.glb",
@@ -288,6 +297,44 @@ static MODELS: [Model; 10] = [
         fires: &[0.0],
         metal: 1.0,
         holes: false,
+        shaded: false,
+    },
+    Model {
+        file: "models/marshal.glb",
+        fast: Clip::Run,
+        stride: 3.4,
+        walk: 1.45,
+        clips: &[
+            Clip::Die,
+            Clip::Drill,
+            Clip::Horn,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Strike,
+            Clip::Sweep,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Strike, 1.2, 0.5), (Clip::Sweep, 1.2, 0.5)],
+        lots: &[Clip::Strike, Clip::Sweep],
+        casts: &[(Clip::Drill, 2.0), (Clip::Horn, 2.4)],
+        looks: &[[[1, 0]; 4]],
+        near: Textures {
+            fire: None,
+            normal: Some(2),
+            color: 3,
+            rough: 4,
+        },
+        far: Textures {
+            fire: None,
+            color: 0,
+            rough: 1,
+            normal: None,
+        },
+        fires: &[0.0],
+        metal: 1.0,
+        holes: false,
+        shaded: true,
     },
     Model {
         file: "models/mossbound.glb",
@@ -324,6 +371,7 @@ static MODELS: [Model; 10] = [
         fires: &FIRES,
         metal: 0.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/reedguard.glb",
@@ -360,6 +408,7 @@ static MODELS: [Model; 10] = [
         fires: &[0.0],
         metal: 1.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/regent.glb",
@@ -397,6 +446,7 @@ static MODELS: [Model; 10] = [
         fires: &FIRES,
         metal: 1.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/rootstag.glb",
@@ -444,6 +494,7 @@ static MODELS: [Model; 10] = [
         fires: &FIRES,
         metal: 0.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/rootwright.glb",
@@ -470,6 +521,7 @@ static MODELS: [Model; 10] = [
         fires: &FIRES,
         metal: 0.0,
         holes: false,
+        shaded: false,
     },
     Model {
         file: "models/thornhedge.glb",
@@ -506,6 +558,7 @@ static MODELS: [Model; 10] = [
         fires: &FIRES,
         metal: 0.0,
         holes: true,
+        shaded: false,
     },
     Model {
         file: "models/weirbow.glb",
@@ -542,6 +595,7 @@ static MODELS: [Model; 10] = [
         fires: &EMBERS,
         metal: 1.0,
         holes: false,
+        shaded: false,
     },
 ];
 
@@ -592,7 +646,9 @@ impl Model {
 fn gesture(effect: Effect) -> Option<Clip> {
     match effect {
         Effect::Call { .. } => Some(Clip::Call),
+        Effect::Drill { .. } => Some(Clip::Drill),
         Effect::Grasp { .. } => Some(Clip::Grasp),
+        Effect::Horn { .. } => Some(Clip::Horn),
         Effect::Raise { .. } => Some(Clip::Raise),
         _ => None,
     }
@@ -729,6 +785,7 @@ fn skin(assets: &AssetServer, model: &Model, textures: &Textures, fire: f32) -> 
         base_color_texture: Some(texture(textures.color)),
         normal_map_texture: textures.normal.map(texture),
         metallic_roughness_texture: Some(texture(textures.rough)),
+        occlusion_texture: model.shaded.then(|| texture(textures.rough)),
         perceptual_roughness: 1.0,
         metallic: model.metal,
         emissive: LinearRgba::rgb(fire, fire, fire),
@@ -1066,6 +1123,7 @@ mod tests {
         Kind::Bridgeward,
         Kind::Fordlance,
         Kind::Fordwright,
+        Kind::Marshal,
         Kind::Mossbound,
         Kind::Reedguard,
         Kind::Regent,
@@ -1095,11 +1153,12 @@ mod tests {
     fn textures_are_where_the_game_looks() {
         for kind in KINDS {
             let (file, model) = (contents(kind), kind.model());
+            let rough = if model.shaded { "orm" } else { "rough" };
             for (textures, name) in [(&model.near, "Near"), (&model.far, "Far")] {
                 for (texture, look) in [
                     (textures.fire, "fire"),
                     (Some(textures.color), "color"),
-                    (Some(textures.rough), "rough"),
+                    (Some(textures.rough), rough),
                     (textures.normal, "normal"),
                 ] {
                     let Some(texture) = texture else { continue };
@@ -1323,6 +1382,7 @@ mod tests {
                 Kind::Fordwright,
                 include_str!("../../../art/fordwright/rig.py"),
             ),
+            (Kind::Marshal, include_str!("../../../art/marshal/rig.py")),
             (
                 Kind::Mossbound,
                 include_str!("../../../art/mossbound/rig.py"),
@@ -1351,6 +1411,7 @@ mod tests {
                 Kind::Bridgeward,
                 include_str!("../../../art/bridgeward/rig.py"),
             ),
+            (Kind::Marshal, include_str!("../../../art/marshal/rig.py")),
             (
                 Kind::Mossbound,
                 include_str!("../../../art/mossbound/rig.py"),
@@ -1388,7 +1449,7 @@ mod tests {
                 // Thornhedge are few to a battalion, and all stems.
                 let most = match kind {
                     Kind::Bridgeward | Kind::Mossbound | Kind::Reedguard | Kind::Weirbow => 4_000,
-                    Kind::Regent => 16_000,
+                    Kind::Marshal | Kind::Regent => 16_000,
                     Kind::Fordwright | Kind::Rootwright | Kind::Thornhedge => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,
                 };
@@ -1612,6 +1673,22 @@ mod tests {
             0.0,
         );
         assert_eq!(rider, Some((Clip::Idle, 0.0)));
+    }
+
+    #[test]
+    fn each_ability_that_a_hero_uses_shows() {
+        let data = GameData::builtin().unwrap();
+        for (unit, kind) in [
+            ("ysolde_fenn", Kind::Marshal),
+            ("antler_regent", Kind::Regent),
+        ] {
+            let hero = data.battalions[unit].hero.as_ref().unwrap();
+            for ability in hero.abilities.iter().filter(|a| a.does.is_used()) {
+                let clip = gesture(ability.does);
+                let seconds = clip.and_then(|clip| kind.model().cast(clip));
+                assert!(seconds.is_some(), "{unit}: {}", ability.name);
+            }
+        }
     }
 
     #[test]

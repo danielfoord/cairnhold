@@ -136,6 +136,8 @@ are over GitHub's size limit: ask the repository owner for them. `build.py` in e
 folder in `art` made its first version, with no outside assets, and `render.py` takes its
 pictures. What the scripts share is in `art` itself.
 
+New models are made with the two prompts in [art/prompts.md](art/prompts.md).
+
 Each `rig.py` has a skeleton and its animations, for any level of detail. The game plays
 walks, runs and gallops by the metres covered, and starts a blow early enough to land
 when the simulation strikes. Those numbers are in `crates/game/src/actors.rs` too, and a

@@ -19,7 +19,6 @@ import os
 import struct
 import sys
 import time
-import zlib
 
 import bpy
 import numpy as np
@@ -30,7 +29,7 @@ sys.path[:0] = [HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE),
 import lowpoly  # noqa: E402
 import rig as rigging  # noqa: E402
 import twin  # noqa: E402
-from bake import arrays, object_of, output, saved, setup_cycles  # noqa: E402
+from bake import arrays, encoded, few_colors, object_of, output, saved, setup_cycles  # noqa: E402
 from bones import pieces  # noqa: E402
 from looks import LOOKS  # noqa: E402
 from stance import stance  # noqa: E402
@@ -534,45 +533,7 @@ def finish(m, far):
         tree.links.new(bend.outputs[0], shader.inputs["Normal"])
 
 
-def encoded(x):
-    return np.where(x < .0031308, x * 12.92, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - .055)
-
-
 CUT_OUT = {}  # The colour textures, as files.
-
-
-def few_colors(x):
-    """A PNG file with 256 colours, some of which let light through. With all of them it would be three times as large."""
-    clear = x[..., 3] < .97
-    rng = np.random.default_rng(1)
-
-    def nearest(p, to):
-        return ((p[:, None] - to) ** 2).sum(-1).argmin(1)
-
-    def chosen(p, count):
-        """The colours that stand for all of these."""
-        p = p[rng.integers(len(p), size=24000)]
-        to = p[rng.choice(len(p), count, False)]
-        for _ in range(14):
-            of = nearest(p, to)
-            much = np.bincount(of, minlength=count)[:, None]
-            total = np.stack([np.bincount(of, p[:, i], count) for i in range(3)], 1)
-            to = np.where(much > 0, total / np.maximum(much, 1), p[rng.integers(len(p), size=count)])
-        return to
-
-    steps = np.arange(10) / 10 + .02
-    solid, thin = chosen(x[~clear][:, :3], 216), chosen(x[clear][:, :3], 4)
-    index = np.empty(clear.shape, np.uint8)
-    rough, back = np.unique(np.round(x[~clear][:, :3] * 63).astype(int) @ [4096, 64, 1], return_inverse=True)
-    of = np.concatenate([nearest(np.stack([p // 4096, p // 64 % 64, p % 64], 1) / 63, solid) for p in np.array_split(rough, len(rough) // 20000 + 1)])
-    index[~clear] = of[back.ravel()]
-    index[clear] = 216 + 4 * np.abs(x[clear][:, 3:] - steps).argmin(1) + nearest(x[clear][:, :3], thin)
-    colors = np.vstack([solid, np.tile(thin, (10, 1))])
-    alpha = np.r_[np.ones(216), np.repeat(steps - .02, 4)]
-    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    rows = np.c_[np.zeros(len(index), np.uint8), index].tobytes()
-    eight = lambda y: np.clip(np.round(y * 255), 0, 255).astype(np.uint8).tobytes()
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", index.shape[1], index.shape[0], 8, 3, 0, 0, 0)) + chunk(b"PLTE", eight(colors)) + chunk(b"tRNS", eight(alpha)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
 
 
 # --- The file ----------------------------------------------------------------

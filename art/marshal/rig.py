@@ -13,7 +13,7 @@ import numpy as np
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 
 import bones as shared  # noqa: E402
-from bones import FPS, TAU, ease, keys  # noqa: E402
+from bones import FPS, TAU, curve, ease, gait, keys  # noqa: E402
 from kit import unit  # noqa: E402
 from skeleton import Stance, drape, mixed, spin, tilt  # noqa: E402
 
@@ -102,11 +102,6 @@ def ramped(x, a, b):
     return float(ease((x - a) / (b - a)))
 
 
-def curve(t, *points):
-    """A smooth way through (time, vector) points."""
-    return np.array([keys(t, *((when, p[i]) for when, p in points)) for i in range(len(points[0][1]))])
-
-
 # --- The horn ----------------------------------------------------------------------------------
 
 LIPS = np.array([0, .205, 1.690])  # At rest.
@@ -177,19 +172,6 @@ def ready(t):  # 2.4 seconds, a loop.
     p.head = (-4, -2 + 3 * slow, 0)
     p.sway, p.wave = 2 * np.sin(TAU * u - .8), 1.6 * np.sin(TAU * 2 * u)
     return p
-
-
-def gait(u, stride, down, front, lift, heel, toe):
-    """One foot in a cycle that starts when it lands: how far ahead, how high, and its pitch. It is on the
-    ground for a share `down` of the cycle, and goes back then as fast as he goes forward."""
-    u = u % 1
-    if u < down:
-        k = u / down
-        return front - stride * u, 0., keys(k, (0, toe), (.18, 0), (.55, 0), (1, -heel))
-    k = (u - down) / (1 - down)
-    back = front - stride * down
-    y = back + (front - back) * keys(k, (0, 0), (.12, -.01), (.80, 1.03), (1, 1))
-    return y, lift * np.sin(np.pi * np.clip(k, 0, 1)) ** 1.2, keys(k, (0, -heel), (.25, -heel * 1.25), (.72, toe * .8), (1, toe))
 
 
 def walk(u):

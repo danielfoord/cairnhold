@@ -322,13 +322,13 @@ static MODELS: [Model; 11] = [
         near: Textures {
             fire: None,
             normal: Some(2),
-            color: 3,
-            rough: 4,
+            color: 4,
+            rough: 3,
         },
         far: Textures {
             fire: None,
-            color: 0,
-            rough: 1,
+            color: 1,
+            rough: 0,
             normal: None,
         },
         fires: &[0.0],

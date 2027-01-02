@@ -35,12 +35,13 @@ def service(name):
 
 
 class Base:
-    """The base mesh in the shape of the Marshal: points, faces, UVs, groups and skeleton. Looks along +Y."""
+    """The base mesh in the shape of someone, the Marshal if nothing else is said: points, faces, UVs,
+    groups and skeleton. Looks along +Y."""
 
-    def __init__(self):
+    def __init__(self, who=WHO, shapes=SHAPES):
         human, target = service("HumanService"), service("TargetService")
-        ob = human.create_human(macro_detail_dict=dict(target.get_default_macro_info_dict(), **WHO, race=RACE))
-        for name, much in SHAPES.items():
+        ob = human.create_human(macro_detail_dict=dict(target.get_default_macro_info_dict(), **who, race=RACE))
+        for name, much in shapes.items():
             if not much:
                 continue
             for one in ([name.replace("*", s) for s in "lr"] if "*" in name else [name]):

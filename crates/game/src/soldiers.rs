@@ -128,8 +128,7 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 4] = [
-    (Faction::HollowCourt, Role::Shooter),
+const LOOKS: [Look; 3] = [
     (Faction::Valemark, Role::Crew),
     (Faction::HollowCourt, Role::Giant),
     (Faction::Neutral, Role::Foot),
@@ -144,6 +143,7 @@ fn modelled(look: Look) -> Option<Kind> {
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
         (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
         (Faction::Valemark, Role::Hero) => Some(Kind::Marshal),
+        (Faction::HollowCourt, Role::Shooter) => Some(Kind::Burrcaster),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
         (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
         (Faction::HollowCourt, Role::Hero) => Some(Kind::Regent),
@@ -157,13 +157,12 @@ fn modelled(look: Look) -> Option<Kind> {
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
         (_, Role::Rider | Role::Builder | Role::Hero)
-        | (Faction::Valemark, Role::Foot | Role::Pike | Role::Shooter)
-        | (Faction::HollowCourt, Role::Foot | Role::Pike) => {
+        | (Faction::Valemark | Faction::HollowCourt, Role::Foot | Role::Pike | Role::Shooter) => {
             unreachable!("they come from model files")
         }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
         (Faction::Valemark, _) => crew(phase, coarse),
-        (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
+        (Faction::HollowCourt, _) => hollow_court(phase, coarse, gear),
     }
 }
 
@@ -765,10 +764,9 @@ fn crew(phase: Option<f32>, coarse: bool) -> Mesh {
     f.build()
 }
 
-/// The Hollow Court on foot: bone and root under moss, with antlers. Giants have a
-/// thorny back and a stake as long as a pike, and slingers a basket of burrs.
-fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
-    let slinger = role == Role::Shooter;
+/// The Hollow Court's giants, as far as they don't come from model files: bone and root under
+/// moss, with antlers, a thorny back and a stake as long as a pike.
+fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     let bone = Vec3::new(0.520, 0.460, 0.330);
     let root = Vec3::new(0.105, 0.066, 0.040);
     let moss = Vec3::new(0.075, 0.115, 0.022);
@@ -869,33 +867,6 @@ fn hollow_court(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mes
             f.limb(points[i + 1], tine, [0.020, 0.004], bone * 1.1);
         }
     }
-    if slinger {
-        // A woven basket of burrs, high on the back.
-        let basket = at(0.0, 1.30, 0.30);
-        f.limb(basket, basket + Vec3::Y * 0.36, [0.150, 0.215], root * 1.9);
-        for (x, z) in [(-0.10, 0.0), (0.09, 0.05), (0.0, -0.09), (0.02, 0.12)] {
-            burr(&mut f, basket + Vec3::new(x, 0.40, z), 0.075);
-        }
-        // One arm back with the sling, the other out for balance.
-        let hands = [
-            (-1.0, at(-0.46, 1.18, -0.16), at(-0.50, 1.10, -0.50)),
-            (1.0, at(0.50, 1.32, 0.10), at(0.52, 1.66, 0.22)),
-        ];
-        for (side, elbow, hand) in hands {
-            f.limb(at(0.25 * side, 1.30, -0.02), elbow, [0.075, 0.050], root);
-            f.limb(elbow, hand, [0.050, 0.036], bone);
-            f.blob(hand, Vec3::splat(0.052), none, root);
-        }
-        let hand = hands[1].2;
-        let pouch = hand + Vec3::new(0.08, 0.10, 0.48);
-        f.limb(hand, pouch, [0.014, 0.014], bright_moss);
-        burr(&mut f, pouch, 0.095);
-        if gear.weapon {
-            flame(&mut f, pouch, 0.100);
-            flame(&mut f, basket + Vec3::Y * 0.42, 0.090);
-        }
-        return f.build();
-    }
     // Thorns stand out of the moss, all along the back.
     for i in 0..11 {
         let (across, down) = ((i * 4 % 11) as f32 / 10.0 - 0.5, (i % 4) as f32 / 3.0);
@@ -960,9 +931,9 @@ fn bark(f: &mut Builder, at: impl Fn(f32, f32, f32) -> Vec3) {
     }
 }
 
-/// A ball of thorns.
+/// A ball of thorns with a purple tuft behind, as the Burrcaster's model carries.
 pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
-    let shell = Vec3::new(0.230, 0.120, 0.030);
+    let shell = Vec3::new(0.150, 0.110, 0.040);
     figure.blob(center, Vec3::splat(size), Quat::IDENTITY, shell);
     for i in 0..9 {
         let up = 1.0 - (i as f32 + 0.5) / 4.5;
@@ -971,6 +942,9 @@ pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
         let (from, to) = (center + out * size * 0.7, center + out * size * 1.9);
         figure.limb(from, to, [size * 0.24, size * 0.02], shell * 1.6);
     }
+    let tuft = center + Vec3::Z * size * 1.7;
+    let purple = Vec3::new(0.210, 0.050, 0.330);
+    figure.limb(center, tuft, [size * 0.55, size * 1.05], purple);
 }
 
 #[cfg(test)]

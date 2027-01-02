@@ -129,8 +129,8 @@ The keys are those at first. Settings, Controls changes them.
 ## Models
 
 The Bridgeward, the Reedguard, the Weirbow, the Fordlance, the Fordwright, the Marshal,
-the Antler Regent, the Mossbound, the Thornhedge, the Rootstag and the Rootwright come from
-high-detail Blender models of one to three and a half million triangles, also used for
+the Antler Regent, the Mossbound, the Thornhedge, the Burrcaster, the Rootstag and the
+Rootwright come from high-detail Blender models of one to three and a half million triangles, also used for
 promotional pictures. Those files are the source of truth. They aren't here, because they
 are over GitHub's size limit: ask the repository owner for them. `build.py` in each one's
 folder in `art` made its first version, with no outside assets, and `render.py` takes its
@@ -151,8 +151,9 @@ blender -b fordlance.blend -P art/fordlance/derive.py -- \
   "$PWD/crates/game/assets/models/fordlance.glb"
 ```
 
-The Marshal is made by two scripts alone. `art/marshal/source.py` builds the whole
-high-detail model, and `art/marshal/export.py` the game's version from that:
+The Marshal and the Burrcaster are made by two scripts each, and nothing else. `source.py`
+builds the whole high-detail model, and `export.py` the game's version from that, with what
+they share in `art/marshal/lower.py`. Here for the Marshal:
 
 ```sh
 blender -b -P art/marshal/source.py -- marshal.blend
@@ -160,12 +161,12 @@ blender -b marshal.blend -P art/marshal/export.py -- \
   "$PWD/crates/game/assets/models/marshal.glb"
 ```
 
-His body, face, eyes and teeth start from the base mesh of
+Both bodies and faces, with the Marshal's eyes and teeth, start from the base mesh of
 [MPFB 2](https://static.makehumancommunity.org/mpfb.html) 2.0.18, the MakeHuman add-on for
 Blender, which `source.py` needs. The base mesh and its shapes are in the public domain
 ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). The add-on itself is GPL 3 and
-isn't part of this game. Everything else about him was made for it: armour, helm, feathers,
-hair, cloth, horn, sword, textures and animations.
+isn't part of this game. Everything else about them was made for it: armour, helm, feathers,
+hair, cloth, horn, sword, leaves, burrs, basket, sling, bark, textures and animations.
 
 ## Interface
 

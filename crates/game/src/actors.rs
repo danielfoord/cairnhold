@@ -69,7 +69,7 @@ enum Clip {
     Ready,
     Rear,
     Run,
-    /// Drawing a bow, letting go, and taking the next arrow.
+    /// Drawing a bow or swinging a sling, letting go, and taking the next arrow or burr.
     Shoot,
     Stab,
     Strike,
@@ -113,6 +113,7 @@ impl Clip {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     Bridgeward,
+    Burrcaster,
     Fordlance,
     Fordwright,
     Marshal,
@@ -186,7 +187,7 @@ impl Textures {
     }
 }
 
-static MODELS: [Model; 11] = [
+static MODELS: [Model; 12] = [
     Model {
         file: "models/bridgeward.glb",
         fast: Clip::Run,
@@ -223,6 +224,43 @@ static MODELS: [Model; 11] = [
         metal: 1.0,
         holes: false,
         shaded: false,
+    },
+    Model {
+        file: "models/burrcaster.glb",
+        fast: Clip::Run,
+        stride: 2.9,
+        walk: 1.2,
+        clips: &[
+            Clip::Die,
+            Clip::Down,
+            Clip::Idle,
+            Clip::Ready,
+            Clip::Run,
+            Clip::Shoot,
+            Clip::Strike,
+            Clip::Tumble,
+            Clip::Walk,
+        ],
+        blows: &[(Clip::Shoot, 2.2, 1.0), (Clip::Strike, 1.1, 0.45)],
+        lots: &[Clip::Strike],
+        casts: &[],
+        looks: &[geared(16), geared(0), geared(24), geared(8)],
+        near: Textures {
+            fire: Some(3),
+            normal: Some(4),
+            color: 6,
+            rough: 5,
+        },
+        far: Textures {
+            fire: Some(0),
+            color: 2,
+            rough: 1,
+            normal: None,
+        },
+        fires: &FIRES,
+        metal: 0.0,
+        holes: true,
+        shaded: true,
     },
     Model {
         file: "models/fordlance.glb",
@@ -1121,6 +1159,7 @@ mod tests {
 
     const KINDS: [Kind; MODELS.len()] = [
         Kind::Bridgeward,
+        Kind::Burrcaster,
         Kind::Fordlance,
         Kind::Fordwright,
         Kind::Marshal,
@@ -1276,6 +1315,7 @@ mod tests {
             ] {
                 let (gear, looks): (_, &[_]) = match kind {
                     Kind::Bridgeward => (gear, &["Key", "Horn", "Rope", "Scarf"]),
+                    Kind::Burrcaster => (gear, &["Hood", "Creel", "Knot", "Garland"]),
                     Kind::Fordlance => (gear, &[""]),
                     Kind::Mossbound => (gear, &["Bound", "Blind", "Crowned", "Veiled"]),
                     Kind::Reedguard => (gear, &["Badge", "Band", "Patch", "Rush"]),
@@ -1379,6 +1419,10 @@ mod tests {
                 include_str!("../../../art/bridgeward/rig.py"),
             ),
             (
+                Kind::Burrcaster,
+                include_str!("../../../art/burrcaster/rig.py"),
+            ),
+            (
                 Kind::Fordwright,
                 include_str!("../../../art/fordwright/rig.py"),
             ),
@@ -1410,6 +1454,10 @@ mod tests {
             (
                 Kind::Bridgeward,
                 include_str!("../../../art/bridgeward/rig.py"),
+            ),
+            (
+                Kind::Burrcaster,
+                include_str!("../../../art/burrcaster/rig.py"),
             ),
             (Kind::Marshal, include_str!("../../../art/marshal/rig.py")),
             (
@@ -1448,7 +1496,11 @@ mod tests {
                 // There are only ever a few builders, and one of each hero, but hundreds on foot.
                 // Thornhedge are few to a battalion, and all stems.
                 let most = match kind {
-                    Kind::Bridgeward | Kind::Mossbound | Kind::Reedguard | Kind::Weirbow => 4_000,
+                    Kind::Bridgeward
+                    | Kind::Burrcaster
+                    | Kind::Mossbound
+                    | Kind::Reedguard
+                    | Kind::Weirbow => 4_000,
                     Kind::Marshal | Kind::Regent => 16_000,
                     Kind::Fordwright | Kind::Rootwright | Kind::Thornhedge => 12_000,
                     Kind::Fordlance | Kind::Rootstag => 10_000,
@@ -1515,6 +1567,29 @@ mod tests {
             Kind::Bridgeward.model().next_blow(7, 0, true),
             Some(Clip::Shoot)
         );
+    }
+
+    #[test]
+    fn a_slinger_throws_from_afar_and_strikes_up_close() {
+        let model = Kind::Burrcaster.model();
+        let (length, lands) = model.blow(Clip::Shoot).unwrap();
+        let mut slinger = drawn(1.0, Some(lands - 0.05));
+        slinger.shoots = true;
+        let choose =
+            |clip, since, slinger: &Drawn| choose(model, Some(clip), since, 0, slinger, 0.0);
+        // The burr leaves the sling when the simulation shoots.
+        let (clip, from) = choose(Clip::Ready, 1.0, &slinger).unwrap();
+        assert_eq!(clip, Clip::Shoot);
+        assert!((from - 0.05).abs() < 1e-5);
+        // The next burr is in the sling before the next throw.
+        let data = GameData::builtin().unwrap();
+        let stats = &data.battalions["burrcaster"];
+        let every = stats.ranged.unwrap().every.to_f32();
+        assert!(length < every, "{length} s, but a throw each {every} s");
+        // Up close they swing it at whoever is there.
+        slinger.shoots = false;
+        slinger.next_blow = Some(0.2);
+        assert_eq!(choose(Clip::Ready, 1.0, &slinger).unwrap().0, Clip::Strike);
     }
 
     #[test]

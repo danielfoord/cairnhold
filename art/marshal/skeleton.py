@@ -79,9 +79,9 @@ def hang(high):
     _group(ob, {"pelvis": 1 - legs, "thigh_r": legs * right, "thigh_l": legs * (1 - right)})
 
 
-def make(bones):
-    data = mine(bpy.data.armatures.new("Marshal_Rig"))
-    rig = mine(bpy.data.objects.new("Marshal_Rig", data))
+def make(bones, name="Marshal_Rig"):
+    data = mine(bpy.data.armatures.new(name))
+    rig = mine(bpy.data.objects.new(name, data))
     bpy.data.collections["RIG"].objects.link(rig)
     with bpy.context.temp_override(object=rig, active_object=rig, selected_objects=[rig]):
         bpy.context.view_layer.objects.active = rig

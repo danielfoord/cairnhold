@@ -19,8 +19,10 @@ use crate::{
 const HANDS: f32 = 1.4;
 const CHEST: f32 = 0.9;
 /// Where an arrow is as it leaves the bow of the Weirbow's model: how far ahead of the archer,
-/// and how high.
-const BOW: [f32; 2] = [0.6, 1.85];
+/// how far to their right, and how high.
+const BOW: [f32; 3] = [0.6, 0.0, 1.85];
+/// The same for a burr and the sling of the Burrcaster's model.
+const SLING: [f32; 3] = [0.25, 0.8, 1.65];
 
 pub struct ProjectilesPlugin;
 
@@ -172,8 +174,9 @@ fn follow_match(
         let to = place(projectile.to, CHEST);
         let from = match projectile.faction {
             _ if is_rock => place(projectile.from, 6.0),
-            Faction::Valemark => leaves_bow(place(projectile.from, 0.0), to),
-            _ => place(projectile.from, HANDS),
+            Faction::Valemark => leaves(BOW, place(projectile.from, 0.0), to),
+            Faction::HollowCourt => leaves(SLING, place(projectile.from, 0.0), to),
+            Faction::Neutral => place(projectile.from, HANDS),
         };
         let shape = match projectile.faction {
             _ if is_rock => &shapes.rock,
@@ -212,11 +215,10 @@ fn follow_match(
     }
 }
 
-/// Where an arrow leaves the bow of an archer who stands here.
-fn leaves_bow(archer: Vec3, to: Vec3) -> Vec3 {
-    let [ahead, high] = BOW;
+/// Where a shot leaves the weapon of an archer who stands here.
+fn leaves([ahead, right, high]: [f32; 3], archer: Vec3, to: Vec3) -> Vec3 {
     let way = ((to - archer) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
-    archer + way * ahead + Vec3::Y * high
+    archer + way * ahead + way.cross(Vec3::Y) * right + Vec3::Y * high
 }
 
 fn fly(current: Res<Match>, fixed: Res<Time<Fixed>>, mut flying: Query<(&Flying, &mut Transform)>) {
@@ -240,13 +242,26 @@ mod tests {
     fn an_arrow_starts_at_the_bow() {
         // Uphill, to the north-east.
         let archer = Vec3::new(10.0, 2.0, 10.0);
-        let from = leaves_bow(archer, Vec3::new(40.0, 8.0, -20.0));
-        let [ahead, high] = BOW;
+        let from = leaves(BOW, archer, Vec3::new(40.0, 8.0, -20.0));
+        let [ahead, _, high] = BOW;
         let expected = Vec3::new(
             10.0 + ahead / 2f32.sqrt(),
             2.0 + high,
             10.0 - ahead / 2f32.sqrt(),
         );
+        assert!(from.distance(expected) < 1e-4, "{from}");
+    }
+
+    #[test]
+    fn a_burr_starts_at_the_sling() {
+        // To the north, so that right is east, and then to the east.
+        let [ahead, right, high] = SLING;
+        let slinger = Vec3::new(10.0, 2.0, 10.0);
+        let from = leaves(SLING, slinger, Vec3::new(10.0, 1.0, -20.0));
+        let expected = slinger + Vec3::new(right, high, -ahead);
+        assert!(from.distance(expected) < 1e-4, "{from}");
+        let from = leaves(SLING, slinger, Vec3::new(40.0, 1.0, 10.0));
+        let expected = slinger + Vec3::new(ahead, high, right);
         assert!(from.distance(expected) < 1e-4, "{from}");
     }
 

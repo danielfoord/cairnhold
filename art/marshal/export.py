@@ -799,6 +799,8 @@ def finished(images, places):
             rows, columns = open_[a].shape[:2]
             along = np.linspace(0, 1, columns)[None, :, None] if turned else np.linspace(0, 1, rows)[:, None, None]
             open_[a] = np.minimum(open_[a], .34 + .66 * ramp(along, .15, .75))
+        if name.startswith(("Cloak", "Tabard")):  # Folds move, and the sun darkens them too.
+            open_[a] = .60 + .40 * open_[a]
         if name == "Head":  # Under the brim there would be too little light to see his face.
             color[a] *= 1.22
             open_[a] = .30 + .70 * open_[a]

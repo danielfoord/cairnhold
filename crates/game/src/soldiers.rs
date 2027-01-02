@@ -39,6 +39,8 @@ pub const FLINT: Vec3 = Vec3::new(0.72, 1.00, 0.88);
 
 /// How much larger a giant is than a soldier.
 const GIANT: f32 = 3.4;
+/// And a hero of the Valemark, to be seen among them.
+const HERO: f32 = 1.3;
 
 /// Metres walked in one cycle.
 const CYCLE: f32 = 2.3;
@@ -215,7 +217,8 @@ pub struct Drawn {
     pub used: Option<(Effect, f32)>,
     /// Metres per second.
     pub speed: f32,
-    size: f32,
+    /// How large they are drawn, where 1 is as large as their model.
+    pub size: f32,
 }
 
 #[cfg(test)]
@@ -401,6 +404,7 @@ fn follow_match(
                 speed: 0.0,
                 size: match look.1 {
                     Role::Giant => GIANT,
+                    Role::Hero if look.0 == Faction::Valemark => HERO,
                     // Their models are as large as they should be.
                     Role::Hero => 1.0,
                     _ => 0.95 + 0.1 * vary,

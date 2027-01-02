@@ -1035,7 +1035,7 @@ fn act(
             && let Some(place) = model.place(clip)
             && let Some(playing) = player.animation_mut(shared.0[actor.kind as usize].nodes[place])
         {
-            playing.set_speed(actor.speed / stride);
+            playing.set_speed(actor.speed / (stride * drawn.size));
         }
     }
 }

@@ -250,7 +250,7 @@ const SOURCE: [Source; 15] = [
     },
     // Boromir
     Source {
-        unit: "ysolde_fenn",
+        unit: "aldric_fenn",
         cost: 1100,
         seconds: 50,
         points: 40,
@@ -346,7 +346,7 @@ type Hero = (&'static str, [i32; 10], i32, i32, [(u32, i32); 3]);
 
 const HEROES: [Hero; 2] = [
     (
-        "ysolde_fenn",
+        "aldric_fenn",
         [0, 40, 80, 120, 450, 780, 1110, 1390, 1670, 1950],
         175 + 8 * 10 + 20,
         3200 + 60 + 60 + 80 + 6 * 100,
@@ -773,7 +773,7 @@ const BOUNTIES: [(&str, u32); 25] = [
     ("stonebough", 250),
     ("fordwright", 125),
     ("rootwright", 125),
-    ("ysolde_fenn", 175),
+    ("aldric_fenn", 175),
     ("antler_regent", 625),
     ("bridgehold", 1250),
     ("heartwood", 1250),

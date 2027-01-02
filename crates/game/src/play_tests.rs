@@ -323,7 +323,7 @@ fn everything_fits_in_small_and_large_windows() {
     ] {
         let (mut sim, own) = busy_match();
         // Has every ability from the start.
-        let mut hero = sim.data().battalions["ysolde_fenn"].clone();
+        let mut hero = sim.data().battalions["aldric_fenn"].clone();
         let all = hero.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
         all.for_each(|ability| ability.level = 1);
         let at = sim.battalions()[0].position();

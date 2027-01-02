@@ -39,6 +39,7 @@ pub const FLINT: Vec3 = Vec3::new(0.72, 1.00, 0.88);
 
 /// How much larger a giant is than a soldier.
 const GIANT: f32 = 3.4;
+/// And a hero of the Valemark, to be seen among them.
 const HERO: f32 = 1.3;
 
 /// Metres walked in one cycle.
@@ -127,8 +128,7 @@ fn look(stats: &BattalionStats) -> Look {
 }
 
 /// All but those who come from model files: see `modelled`.
-const LOOKS: [Look; 5] = [
-    (Faction::Valemark, Role::Hero),
+const LOOKS: [Look; 4] = [
     (Faction::HollowCourt, Role::Shooter),
     (Faction::Valemark, Role::Crew),
     (Faction::HollowCourt, Role::Giant),
@@ -143,6 +143,7 @@ fn modelled(look: Look) -> Option<Kind> {
         (Faction::Valemark, Role::Shooter) => Some(Kind::Weirbow),
         (Faction::Valemark, Role::Rider) => Some(Kind::Fordlance),
         (Faction::Valemark, Role::Builder) => Some(Kind::Fordwright),
+        (Faction::Valemark, Role::Hero) => Some(Kind::Marshal),
         (Faction::HollowCourt, Role::Rider) => Some(Kind::Rootstag),
         (Faction::HollowCourt, Role::Builder) => Some(Kind::Rootwright),
         (Faction::HollowCourt, Role::Hero) => Some(Kind::Regent),
@@ -155,13 +156,13 @@ fn modelled(look: Look) -> Option<Kind> {
 /// Makes a figure in a phase of its walk, or standing. A coarse one is for far away.
 fn shape(look: Look, phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     match look {
-        (_, Role::Rider | Role::Builder)
+        (_, Role::Rider | Role::Builder | Role::Hero)
         | (Faction::Valemark, Role::Foot | Role::Pike | Role::Shooter)
-        | (Faction::HollowCourt, Role::Hero | Role::Foot | Role::Pike) => {
+        | (Faction::HollowCourt, Role::Foot | Role::Pike) => {
             unreachable!("they come from model files")
         }
         (Faction::Neutral, _) => reaver(phase, coarse, gear),
-        (Faction::Valemark, role) => valemark(phase, coarse, gear, role),
+        (Faction::Valemark, _) => crew(phase, coarse),
         (Faction::HollowCourt, role) => hollow_court(phase, coarse, gear, role),
     }
 }
@@ -216,7 +217,8 @@ pub struct Drawn {
     pub used: Option<(Effect, f32)>,
     /// Metres per second.
     pub speed: f32,
-    size: f32,
+    /// How large they are drawn, where 1 is as large as their model.
+    pub size: f32,
 }
 
 #[cfg(test)]
@@ -402,9 +404,9 @@ fn follow_match(
                 speed: 0.0,
                 size: match look.1 {
                     Role::Giant => GIANT,
+                    Role::Hero if look.0 == Faction::Valemark => HERO,
                     // Their models are as large as they should be.
-                    Role::Hero if modelled(look).is_some() => 1.0,
-                    Role::Hero => HERO,
+                    Role::Hero => 1.0,
                     _ => 0.95 + 0.1 * vary,
                 },
             },
@@ -658,17 +660,11 @@ fn reaver(phase: Option<f32>, coarse: bool, gear: Gear) -> Mesh {
     f.build()
 }
 
-/// The Valemark on foot, in teal and ivory, as far as they don't come from model files. Heroes
-/// have a crest, plated shoulders and a great round shield.
-fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
+/// The crews of the Valemark's engines, in teal and ivory. The others come from model files.
+fn crew(phase: Option<f32>, coarse: bool) -> Mesh {
     let teal = Vec3::new(0.012, 0.130, 0.140);
     let ivory = Vec3::new(0.620, 0.560, 0.430);
     let steel = Vec3::new(0.330, 0.350, 0.370);
-    let blade = if gear.weapon {
-        RIVER_STEEL
-    } else {
-        steel * 1.4
-    };
     let leather = Vec3::new(0.095, 0.052, 0.028);
     let skin = Vec3::new(0.440, 0.250, 0.170);
     let brass = Vec3::new(0.480, 0.290, 0.070);
@@ -728,33 +724,6 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         [0.150, 0.095],
         steel * 0.7,
     );
-    if gear.armour {
-        // A breastplate over a skirt of plates, and wide shoulders with brass rims.
-        f.blob(
-            at(0.0, 1.23, -0.01),
-            Vec3::new(0.232, 0.235, 0.180),
-            none,
-            steel * 1.2,
-        );
-        for (y, wide) in [(0.98, 0.215), (0.86, 0.240), (0.74, 0.262)] {
-            f.limb(
-                at(0.0, y + 0.06, 0.0),
-                at(0.0, y - 0.06, 0.0),
-                [wide - 0.015, wide],
-                steel * (0.55 + y * 0.5),
-            );
-        }
-        for side in [-1.0, 1.0] {
-            let shoulder = at(0.235 * side, 1.44, 0.0);
-            f.blob(shoulder, Vec3::new(0.150, 0.100, 0.150), none, steel * 1.2);
-            f.blob(
-                shoulder - Vec3::Y * 0.035,
-                Vec3::new(0.160, 0.032, 0.160),
-                none,
-                brass,
-            );
-        }
-    }
     // Head and helmet.
     f.blob(
         at(0.0, 1.64, -0.015),
@@ -780,102 +749,18 @@ fn valemark(phase: Option<f32>, coarse: bool, gear: Gear, role: Role) -> Mesh {
         none,
         brass,
     );
-    if role == Role::Crew {
-        // Both hands on the beam.
-        for side in [-1.0, 1.0] {
-            let elbow = at(0.27 * side, 1.12, -0.12);
-            let hand = at(0.20 * side, 1.20, -0.42);
-            f.limb(
-                at(0.215 * side, 1.40, 0.0),
-                elbow,
-                [0.070, 0.055],
-                ivory * 0.85,
-            );
-            f.limb(elbow, hand, [0.055, 0.045], ivory * 0.85);
-            f.blob(hand, Vec3::splat(0.055), none, leather);
-        }
-        return f.build();
-    }
-    if role == Role::Hero {
-        // A long cloak with a brass hem, a mantle, a tall plume and a horn at the hip.
-        let red = Vec3::new(0.300, 0.030, 0.025);
-        let sway = phase.map_or(0.0, |phase| phase.sin() * 0.05);
-        let hang = Quat::from_rotation_x(-0.16 + sway);
-        let middle = at(0.0, 0.92, 0.27);
-        f.blob(middle, Vec3::new(0.300, 0.560, 0.055), hang, red);
-        let hem = middle + hang * Vec3::new(0.0, -0.44, 0.0);
-        f.blob(hem, Vec3::new(0.205, 0.040, 0.062), hang, brass);
-        f.blob(
-            at(0.0, 1.45, 0.07),
-            Vec3::new(0.290, 0.085, 0.170),
-            none,
-            red,
+    // Both hands on the beam.
+    for side in [-1.0, 1.0] {
+        let elbow = at(0.27 * side, 1.12, -0.12);
+        let hand = at(0.20 * side, 1.20, -0.42);
+        f.limb(
+            at(0.215 * side, 1.40, 0.0),
+            elbow,
+            [0.070, 0.055],
+            ivory * 0.85,
         );
-        for i in 0..6 {
-            let back = i as f32 * 0.06;
-            let feather = at(0.0, 2.02 - back * back * 2.2, back - 0.04);
-            f.blob(feather, Vec3::new(0.030, 0.120, 0.050), none, red * 1.6);
-        }
-        let points = [(0.27, 0.98, 0.16), (0.31, 0.88, 0.04), (0.33, 0.88, -0.12)];
-        let points = points.map(|(x, y, z)| at(x, y, z));
-        f.limb(points[0], points[1], [0.020, 0.040], ivory);
-        f.limb(points[1], points[2], [0.040, 0.070], ivory);
-        f.blob(points[2], Vec3::splat(0.074), none, brass);
-        // Plates on the shoulders and a crest along the helmet.
-        for side in [-1.0, 1.0] {
-            let plate = Vec3::new(0.125, 0.085, 0.130);
-            f.blob(at(0.225 * side, 1.43, 0.0), plate, none, steel);
-        }
-        for i in 0..5 {
-            let back = i as f32 * 0.055 - 0.10;
-            let tall = 0.115 - (back * 2.2).powi(2);
-            let size = Vec3::new(0.026, tall, 0.045);
-            f.blob(at(0.0, 1.86, back), size, none, ivory * 1.2);
-        }
-        // The sword, held low and forward.
-        let swing = phase.map_or(0.0, |phase| phase.sin() * 0.08);
-        let hand = at(0.330, 1.04, -0.260 + swing);
-        let elbow = at(0.330, 1.12, 0.050);
-        f.limb(at(0.215, 1.40, 0.0), elbow, [0.075, 0.058], ivory * 0.85);
-        f.limb(elbow, hand, [0.058, 0.046], steel * 0.8);
+        f.limb(elbow, hand, [0.055, 0.045], ivory * 0.85);
         f.blob(hand, Vec3::splat(0.055), none, leather);
-        let along = Vec3::new(-0.10, 0.72, -0.69).normalize();
-        f.limb(
-            hand - along * 0.16,
-            hand + along * 0.08,
-            [0.024, 0.024],
-            leather,
-        );
-        f.blob(hand - along * 0.18, Vec3::splat(0.036), none, brass);
-        let guard = hand + along * 0.09;
-        f.limb(
-            guard - Vec3::X * 0.13,
-            guard + Vec3::X * 0.13,
-            [0.022, 0.022],
-            brass,
-        );
-        f.limb(guard, guard + along * 0.72, [0.040, 0.028], blade);
-        f.limb(
-            guard + along * 0.72,
-            guard + along * 0.88,
-            [0.028, 0.002],
-            blade,
-        );
-        // The shield covers them from chin to knee.
-        let grip = at(-0.290, 1.10, -0.200);
-        f.limb(at(-0.215, 1.40, 0.0), grip, [0.075, 0.050], ivory * 0.85);
-        let turn = Quat::from_rotation_y(0.30);
-        let shield = grip + Vec3::new(-0.02, 0.0, -0.05);
-        let front = |out: f32| shield + turn * Vec3::new(0.0, 0.0, -out);
-        f.blob(shield, Vec3::new(0.385, 0.385, 0.045), turn, brass);
-        f.blob(
-            front(0.012),
-            Vec3::new(0.350, 0.350, 0.046),
-            turn,
-            teal * 1.3,
-        );
-        f.blob(front(0.026), Vec3::new(0.195, 0.195, 0.044), turn, ivory);
-        f.blob(front(0.050), Vec3::new(0.085, 0.085, 0.050), turn, brass);
     }
     f.build()
 }

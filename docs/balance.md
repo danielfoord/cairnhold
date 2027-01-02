@@ -16,7 +16,7 @@ The numbers in `data/battalions.ron` and `data/damage.ron` are those of units in
 | Oak Ram | Isengard Battering Ram |
 | Spanbreaker | Gondor Trebuchet |
 | Stonebough | Mountain Giant |
-| Marshal Ysolde Fenn | Boromir |
+| Marshal Aldric Fenn | Boromir |
 | The Antler Regent | Goblin King |
 
 ## Source
@@ -236,7 +236,7 @@ and add for each soldier. See `data/ranks.ron`.
 
 | | Cost | Seconds | Health | Damage | Every | Command points |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Marshal Ysolde Fenn | 1100 | 50 | 3200 | 175 | 1.8 s | 40 |
+| Marshal Aldric Fenn | 1100 | 50 | 3200 | 175 | 1.8 s | 40 |
 | The Antler Regent | 1100 | 40 | 2200 | 190 | 1.2 s | 40 |
 
 - Hero weapons do 120% to pikes, 200% to other units, less to those with better armour,
@@ -251,7 +251,7 @@ and add for each soldier. See `data/ranks.ron`.
   level 4, 65% up to 7 and 80% from 8 on, and takes 60, 120 and 180 seconds for the
   marshal, or 40, 80 and 120 for the regent.
 
-Marshal Ysolde Fenn's abilities, after Boromir's:
+Marshal Aldric Fenn's abilities, after Boromir's:
 
 | Level | Ability | What it does | Ready again after |
 | ---: | --- | --- | ---: |

@@ -199,8 +199,8 @@ fn with_hero(hero: &str, faction: Faction) -> (Sim, BattalionId) {
 #[test]
 fn heroes_use_what_they_can() {
     for (hero, faction, ability, enemies) in [
-        ("ysolde_fenn", Faction::Valemark, "River Horn", true),
-        ("ysolde_fenn", Faction::Valemark, "Drill", false),
+        ("aldric_fenn", Faction::Valemark, "River Horn", true),
+        ("aldric_fenn", Faction::Valemark, "Drill", false),
         (
             "antler_regent",
             Faction::HollowCourt,

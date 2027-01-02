@@ -1679,7 +1679,7 @@ mod tests {
     fn each_ability_that_a_hero_uses_shows() {
         let data = GameData::builtin().unwrap();
         for (unit, kind) in [
-            ("ysolde_fenn", Kind::Marshal),
+            ("aldric_fenn", Kind::Marshal),
             ("antler_regent", Kind::Regent),
         ] {
             let hero = data.battalions[unit].hero.as_ref().unwrap();

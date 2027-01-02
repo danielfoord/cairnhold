@@ -17,7 +17,7 @@
         income: Some((amount: 25, every: 6.0)),
         command_points: 100,
         haven: true,
-        trains: ["fordwright", "ysolde_fenn"],
+        trains: ["fordwright", "aldric_fenn"],
         builders: [(0.1, 13.0), (3.0, 20.0)],
     ),
     "millstead": (

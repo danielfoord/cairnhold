@@ -1648,12 +1648,12 @@ mod tests {
         let mut sim = crate::first_match();
         let own = sim.battalions().iter().filter(|b| b.owner() == PLAYER);
         let mut all: Vec<_> = own.map(|b| b.id()).collect();
-        let stats = sim.data().battalions["ysolde_fenn"].clone();
+        let stats = sim.data().battalions["aldric_fenn"].clone();
         let at = sim.battalions()[0].position();
         let hero = sim.spawn(PLAYER, &stats, at, cairnhold_sim::Vec2::from_ints(0, 1));
         all.push(hero);
         let shown = look(&sim, &Selection::of(all.clone()), None);
-        assert_eq!((shown.icon.as_str(), shown.level), ("ysolde_fenn", Some(1)));
+        assert_eq!((shown.icon.as_str(), shown.level), ("aldric_fenn", Some(1)));
         let Content::Army(cards) = shown.middle else {
             panic!("{shown:?}");
         };

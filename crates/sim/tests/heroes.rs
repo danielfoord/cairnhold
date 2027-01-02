@@ -7,7 +7,7 @@ use cairnhold_sim::{
 
 const US: PlayerId = PlayerId(0);
 const THEM: PlayerId = PlayerId(1);
-const HERO: &str = "ysolde_fenn";
+const HERO: &str = "aldric_fenn";
 
 fn town() -> (Sim, BuildingId) {
     let mut sim = Sim::on_map(0, Map::from_drawing(&vec![".".repeat(120); 120]));

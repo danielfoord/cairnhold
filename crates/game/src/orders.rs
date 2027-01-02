@@ -782,14 +782,14 @@ mod tests {
     #[test]
     fn a_hero_alone_shows_what_is_still_to_learn() {
         let mut sim = playing(Faction::Valemark);
-        let hero = put(&mut sim, "ysolde_fenn");
+        let hero = put(&mut sim, "aldric_fenn");
         let soldiers = put(&mut sim, "bridgeward");
         let drill = |ids: &[BattalionId]| {
             let selection = Selection::of(ids.iter().copied());
             named(&orders(&sim, &selection, None), "Drill").cloned()
         };
         let alone = drill(&[hero]).unwrap();
-        let level = sim.data().battalions["ysolde_fenn"].hero.as_ref().unwrap();
+        let level = sim.data().battalions["aldric_fenn"].hero.as_ref().unwrap();
         let level = level.abilities.iter().find(|a| a.name == "Drill").unwrap();
         assert_eq!(alone.state, State::Locked(level.level as usize));
         assert_eq!(alone.does, None);
@@ -799,7 +799,7 @@ mod tests {
     #[test]
     fn an_ability_waits_after_its_use() {
         let mut sim = playing(Faction::Valemark);
-        let mut stats = sim.data().battalions["ysolde_fenn"].clone();
+        let mut stats = sim.data().battalions["aldric_fenn"].clone();
         let abilities = stats.hero.iter_mut().flat_map(|hero| &mut hero.abilities);
         abilities.for_each(|ability| ability.level = 1);
         let at = sim.map().nearest_open_point(own_fortress(&sim).position());

@@ -383,8 +383,8 @@
         )),
         grounded: true,
     ),
-    "ysolde_fenn": (
-        name: "Marshal Ysolde Fenn",
+    "aldric_fenn": (
+        name: "Marshal Aldric Fenn",
         faction: Valemark,
         cost: 1100,
         train_time: 50.0,
@@ -400,7 +400,7 @@
         reach: 2.0,
         attack_every: 1.833,
         morale: 1000.0,
-        ranks: "ysolde_fenn",
+        ranks: "aldric_fenn",
         bounty: 175,
         hero: Some((
             // Cost in percent of the price.

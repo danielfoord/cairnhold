@@ -12,6 +12,8 @@ Unit numbers are different: the owner wants the balance of *The Battle for
 Middle-earth II*, so they are taken from it. [docs/balance.md](docs/balance.md)
 says which, and from where. Don't tune them by feel.
 
+Make new models with the prompts in [art/prompts.md](art/prompts.md).
+
 ## The simulation
 
 `crates/sim` must give the same state for the same seed and commands, on every

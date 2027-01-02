@@ -943,7 +943,7 @@ pub fn burr(figure: &mut Builder, center: Vec3, size: f32) {
         figure.limb(from, to, [size * 0.24, size * 0.02], shell * 1.6);
     }
     let tuft = center + Vec3::Z * size * 1.7;
-    let purple = Vec3::new(0.210, 0.050, 0.330);
+    let purple = Vec3::new(0.085, 0.030, 0.210);
     figure.limb(center, tuft, [size * 0.55, size * 1.05], purple);
 }
 
